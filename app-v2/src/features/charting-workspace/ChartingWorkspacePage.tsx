@@ -1785,6 +1785,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
                     onSelectSlot={handleSelectSlot}
                     onNavigateHome={onNavigateHome}
                     onOpenBridgeWizard={() => ws.setActiveModal('bridgeWizard')}
+                    hideEmptyPrompt={Boolean(ws.activeModal)}
                     onOpenDataManagement={() => ws.setActiveModal('dataManagement')}
                     onRetryRestoration={ws.retryWorkspaceRestoration}
                     onRetryChartInit={ws.retryChartInitialization}
