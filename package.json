@@ -80,9 +80,15 @@
       "app-v2/dist/**/*",
       "app-v2/electron/**/*",
       "app-v2/mt5-bridge/**/*",
+      "!app-v2/mt5-bridge/**/__pycache__/**/*",
+      "!app-v2/mt5-bridge/**/*.pyc",
       "app-v2/shared/**/*",
       "app-v2/assets/**/*",
       "package.json"
+    ],
+    "asarUnpack": [
+      "app-v2/mt5-bridge/**/*",
+      "app-v2/shared/**/*"
     ],
     "win": {
       "target": "nsis",

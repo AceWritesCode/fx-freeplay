@@ -8,9 +8,10 @@ const { pythonProcessSupervisor } = require('./pythonProcessSupervisor.cjs');
 const { lifecycleManager } = require('./lifecycleManager.cjs');
 const { LiveTickStreamManager } = require('./liveTickStreamManager.cjs');
 const { PersistentDataBridgeWorker } = require('./persistentDataBridge.cjs');
+const { resolveUnpackedPath } = require('./resolveUnpackedPath.cjs');
 
-const DATA_BRIDGE_SCRIPT = path.join(__dirname, '..', 'mt5-bridge', 'mt5_data_bridge.py');
-const TIMEFRAMES_SPEC_PATH = path.join(__dirname, '..', 'shared', 'timeframes.spec.json');
+const DATA_BRIDGE_SCRIPT = resolveUnpackedPath(__dirname, '..', 'mt5-bridge', 'mt5_data_bridge.py');
+const TIMEFRAMES_SPEC_PATH = resolveUnpackedPath(__dirname, '..', 'shared', 'timeframes.spec.json');
 const DEFAULT_TIMEOUT_MS = 15000;
 const MAX_CONCURRENT_DATA_BRIDGES = 3;
 let activeBridgeSlots = 0;
@@ -2098,7 +2099,7 @@ function registerMt5DataHandlers(ipcMain, app) {
     }
     const { execFile } = require('node:child_process');
     const pythonExe = process.env.FX_PYTHON_PATH || 'python';
-    const scriptPath = path.join(__dirname, '..', 'mt5-bridge', 'mt5_journal_engine.py');
+    const scriptPath = resolveUnpackedPath(__dirname, '..', 'mt5-bridge', 'mt5_journal_engine.py');
     const args = ['--action', 'sync', '--path', exePath];
     if (params?.full) {
       args.push('--full');
