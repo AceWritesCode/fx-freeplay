@@ -1354,30 +1354,33 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
             <div
               data-testid="vela-chart-error"
               role="alert"
-              className="absolute inset-0 z-30 flex items-center justify-center p-6 bg-[#131722]/92"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--bg-app, #131722) 88%, transparent)',
+              }}
+              className="absolute inset-0 z-30 flex items-center justify-center p-6 backdrop-blur-sm"
             >
-              <div className="max-w-md w-full bg-[#181c27] border border-rose-500/35 rounded-2xl p-6 shadow-2xl flex flex-col gap-4 text-left">
+              <div className="max-w-md w-full bg-surface border border-status-error/35 rounded-2xl p-6 flex flex-col gap-4 text-left">
                 <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-status-error/10 border border-status-error/30 flex items-center justify-center text-status-error shrink-0">
                     <AlertCircle className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-rose-300">
+                    <h3 className="text-sm font-bold text-status-error">
                       Failed to Initialize Vela Chart
                     </h3>
-                    <p className="text-xs text-[#e3c2c8] mt-1 leading-relaxed">
+                    <p className="text-xs text-txt-secondary mt-1 leading-relaxed">
                       {effectiveError || 'Unable to mount the verified dataset on the charting canvas.'}
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#262b3d]">
+                <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-border-sub">
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleRetryMount();
                     }}
-                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-txt-inverse text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Chart Load</span>
@@ -1443,100 +1446,102 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
       ) : slotIndex === 0 && restorationStatus === 'restoring' ? (
         <div
           data-testid="workspace-restoration-loading"
-          className="flex flex-col items-center justify-center gap-3 px-6 text-center"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
         >
-          <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 flex items-center justify-center text-indigo-400">
+          <div className="w-11 h-11 rounded-2xl bg-accent-muted border border-accent/25 flex items-center justify-center text-accent">
             <RefreshCw className="w-5 h-5 animate-spin" />
           </div>
           <div className="space-y-1">
-            <p className="text-xs font-semibold text-white">
+            <p className="text-xs font-semibold text-txt-primary">
               Restoring saved chart from SQLite...
             </p>
-            <p className="text-[11px] text-[#848e9c]">
+            <p className="text-[11px] text-txt-secondary">
               Verifying stored market data cleanly without requiring an MT5 connection.
             </p>
           </div>
         </div>
       ) : slotIndex === 0 && restorationStatus === 'error' ? (
-        <div
-          data-testid="workspace-restoration-error"
-          role="alert"
-          className="max-w-md w-full mx-4 bg-[#181c27] border border-rose-500/35 rounded-2xl p-6 shadow-2xl flex flex-col gap-4 text-left"
-        >
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400 shrink-0">
-              <AlertCircle className="w-5 h-5" />
+        <div className="absolute inset-0 flex items-center justify-center p-6">
+          <div
+            data-testid="workspace-restoration-error"
+            role="alert"
+            className="max-w-md w-full bg-surface border border-status-error/35 rounded-2xl p-6 flex flex-col gap-4 text-left"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-status-error/10 border border-status-error/30 flex items-center justify-center text-status-error shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-status-error">
+                    Failed to Restore Saved Chart
+                  </h3>
+                  {restorationError?.code && (
+                    <span className="px-1.5 py-0.5 rounded bg-status-error/10 border border-status-error/30 text-[10px] font-mono text-status-error">
+                      {restorationError.code}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-txt-secondary mt-1 leading-relaxed">
+                  {restorationError?.message ||
+                    'Could not restore the active chart from local SQLite storage. Existing data was preserved.'}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-sm font-bold text-rose-300">
-                  Failed to Restore Saved Chart
-                </h3>
-                {restorationError?.code && (
-                  <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-[10px] font-mono text-rose-200">
-                    {restorationError.code}
-                  </span>
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-border-sub">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNavigateHome();
+                }}
+                className="px-3 py-2 rounded-xl border border-border-def text-txt-secondary hover:text-txt-primary hover:bg-surface-hover text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Home
+              </button>
+              <div className="flex items-center gap-2">
+                {onOpenDataManagement && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenDataManagement();
+                    }}
+                    className="px-3 py-2 rounded-xl border border-border-def text-txt-primary hover:bg-surface-hover text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Data Management
+                  </button>
+                )}
+                {onRetryRestoration && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRetryRestoration();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-txt-inverse text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Retry Restore</span>
+                  </button>
                 )}
               </div>
-              <p className="text-xs text-[#e3c2c8] mt-1 leading-relaxed">
-                {restorationError?.message ||
-                  'Could not restore the active chart from local SQLite storage. Existing data was preserved.'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#262b3d]">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onNavigateHome();
-              }}
-              className="px-3 py-2 rounded-xl border border-[#2a2e39] text-[#848e9c] hover:text-white hover:bg-[#1e2330] text-xs font-semibold transition-colors cursor-pointer"
-            >
-              Home
-            </button>
-            <div className="flex items-center gap-2">
-              {onOpenDataManagement && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenDataManagement();
-                  }}
-                  className="px-3 py-2 rounded-xl border border-[#2a2e39] text-slate-200 hover:bg-[#1e2330] text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Data Management
-                </button>
-              )}
-              {onRetryRestoration && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onRetryRestoration();
-                  }}
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Retry Restore</span>
-                </button>
-              )}
             </div>
           </div>
         </div>
       ) : slotIndex === 0 && isDatabaseLoading ? (
         <div
           data-testid="workspace-chart-loading"
-          className="flex flex-col items-center justify-center gap-3 px-6 text-center"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
         >
-          <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 flex items-center justify-center text-indigo-400">
+          <div className="w-11 h-11 rounded-2xl bg-accent-muted border border-accent/25 flex items-center justify-center text-accent">
             <RefreshCw className="w-5 h-5 animate-spin" />
           </div>
           <div className="space-y-1">
-            <p className="text-xs font-semibold text-white">
+            <p className="text-xs font-semibold text-txt-primary">
               Loading chart data...
             </p>
-            <p className="text-[11px] text-[#848e9c]">
+            <p className="text-[11px] text-txt-secondary">
               {slot.symbol} ({slot.timeframe || '15m'})
             </p>
           </div>
@@ -1544,56 +1549,58 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
       ) : slotIndex === 0 && !slot.symbol && restorationStatus && restorationStatus !== 'empty' ? (
         <div
           data-testid="workspace-chart-loading"
-          className="flex flex-col items-center justify-center gap-3 px-6 text-center"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center"
         >
-          <div className="w-11 h-11 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 flex items-center justify-center text-indigo-400">
+          <div className="w-11 h-11 rounded-2xl bg-accent-muted border border-accent/25 flex items-center justify-center text-accent">
             <RefreshCw className="w-5 h-5 animate-spin" />
           </div>
           <div className="space-y-1">
-            <p className="text-xs font-semibold text-white">
+            <p className="text-xs font-semibold text-txt-primary">
               Restoring saved chart from SQLite...
             </p>
-            <p className="text-[11px] text-[#848e9c]">
+            <p className="text-[11px] text-txt-secondary">
               Verifying stored market data cleanly without requiring an MT5 connection.
             </p>
           </div>
         </div>
       ) : slotIndex === 0 ? (
-        <div className="max-w-md w-full mx-4 bg-[#131722] border border-[#262b3d] rounded-2xl p-8 flex flex-col items-center gap-5 shadow-2xl text-center">
-          <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
-            <Database className="w-7 h-7" />
-          </div>
-          <div className="space-y-2">
-            <h3 className="text-base font-bold text-white tracking-tight">
-              No Market Data Imported Yet
-            </h3>
-            <p className="text-xs text-[#848e9c] leading-relaxed">
-              Connect MetaTrader 5 or complete the setup wizard to synchronize historical candles and
-              open the live Vela chart workspace.
-            </p>
-          </div>
-          <div className="flex items-center gap-3 w-full pt-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onNavigateHome();
-              }}
-              className="flex-1 py-2.5 rounded-xl border border-[#2a2e39] text-[#848e9c] hover:text-white hover:bg-[#1e2330] text-xs font-semibold transition-colors cursor-pointer"
-            >
-              Exit to Home
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenBridgeWizard();
-              }}
-              className="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition-all shadow-md shadow-indigo-600/30 cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <span>Connect MT5</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+        <div className="absolute inset-0 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-surface border border-border-def rounded-2xl p-8 flex flex-col items-center gap-5 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-accent-muted border border-accent/25 flex items-center justify-center text-accent">
+              <Database className="w-7 h-7" />
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-base font-bold text-txt-primary tracking-tight">
+                No Market Data Imported Yet
+              </h3>
+              <p className="text-xs text-txt-secondary leading-relaxed">
+                Connect MetaTrader 5 or complete the setup wizard to synchronize historical candles and
+                open the live Vela chart workspace.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 w-full pt-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onNavigateHome();
+                }}
+                className="flex-1 py-2.5 rounded-xl border border-border-def text-txt-secondary hover:text-txt-primary hover:bg-surface-hover text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Exit to Home
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBridgeWizard();
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-txt-inverse text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <span>Connect MT5</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       ) : slotIndex > 0 && slot.symbol ? (
@@ -1608,7 +1615,7 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
           />
         </div>
       ) : (
-        <div className="text-center px-6">
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
           <p className="text-xs font-semibold text-txt-primary">No Symbol Selected</p>
           <p className="text-[11px] text-txt-muted mt-1">
             Connect MT5 to synchronize symbols across workspace panes.
