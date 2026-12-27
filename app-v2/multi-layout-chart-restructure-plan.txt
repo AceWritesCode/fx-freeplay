@@ -1,0 +1,785 @@
+# FX Freeplay V2 — Multi-Chart Architecture Replacement Plan
+
+**Objective:** Replace the current fragmented multi-chart lifecycle with a coordinated system built around persistent chart instances, shared market data, controlled database synchronization, and explicit safety checks.
+
+**Scope:** `app-v2/` only. Both `custom` and `vela_native` modes must eventually use the same lifecycle and market-data ownership rules.
+
+**Core principle:**
+
+> Charts consume shared market data. Charts do not independently own MT5 streams, historical synchronization, or candle aggregation.
+
+---
+
+# Phase 1 — Preparation, Isolation & Migration Safety
+
+**Goal:** Prepare the application for the new architecture without allowing the existing implementation to interfere with it.
+
+This phase is mandatory. Do not start replacing the old implementation until the new architecture's boundaries and migration strategy are established.
+
+## 1.1 Audit and freeze the existing implementation
+
+- Identify every component that creates, destroys, initializes, or updates charts.
+- Identify every hook that sends MT5 subscription commands.
+- Identify every place that performs historical database queries, imports, or candle writes.
+- Document all existing IPC channels and their callers.
+- Identify all existing state stores, refs, coordinators, and lifecycle effects.
+- Mark which components currently work correctly and must be preserved.
+
+Pay particular attention to:
+
+- `useSingleChartLiveStream`
+- `useMultiChartLiveStream`
+- `useLiveSubscriptionCoordinator`
+- `useLayoutInitializationCoordinator`
+- `datasetSyncCoordinator.ts`
+- `chartOperationCoordinator`
+- `LiveTickStreamManager`
+- `VelaNativeMultiChart`
+- `VelaChartCanvas`
+- `WorkspaceGrid`
+- `VelaWorkspace`
+- `mt5_live_stream.py`
+- `mt5DataHandler.cjs`
+
+Produce an ownership map showing which existing components currently control each responsibility.
+
+## 1.2 Establish a strict isolation boundary
+
+Create a separate implementation namespace for the new architecture.
+
+Suggested structure (adapt names to the existing project conventions):
+
+```text
+app-v2/
+  src/
+    workspace/
+      lifecycle/
+        WorkspaceLifecycleController
+        LayoutTransitionManager
+        ChartIdentityManager
+
+      layout/
+        LayoutReconciler
+        ChartRetentionPolicy
+
+      market-data/
+        MarketDataManager
+        SymbolStreamManager
+        CandleAggregatorManager
+        SharedCandleStore
+
+      data-sync/
+        HistoricalDataManager
+        DatabaseVerification
+        GapRecoveryManager
+
+      chart/
+        ChartInstanceManager
+        ChartReadinessManager
+
+      safety/
+        TransitionGuard
+        OperationRegistry
+        LifecycleErrorManager
+```
+
+These are proposed responsibilities, not instructions to create empty files mechanically. The agent should adapt the structure to the actual codebase.
+
+**Isolation rules:**
+
+1. The new architecture must not depend on legacy React effects to control its lifecycle.
+2. Legacy hooks must not send MT5 commands on behalf of charts managed by the new system.
+3. Legacy and new systems must never write competing candle states to SQLite.
+4. No two systems may simultaneously own the same chart instance.
+5. New and legacy subscription managers must never independently overwrite MT5's desired subscription state.
+6. The new implementation must not modify V1 or unrelated application functionality.
+
+## 1.3 Introduce an explicit architecture switch
+
+Introduce a controlled feature flag or equivalent routing mechanism.
+
+It must support:
+
+- Legacy mode: existing implementation remains operational.
+- New mode: new lifecycle and market-data implementation owns the workspace.
+- Development testing: switching between implementations without running both simultaneously.
+
+Do not use a hybrid mode in which both systems manage the same charts.
+
+If a legacy-to-new transition is needed, it must have an explicit ownership handoff:
+
+1. Stop accepting new operations from the old controller.
+2. Wait for or invalidate its pending operations.
+3. Transfer the required chart and workspace state.
+4. Confirm the new controller owns the resources.
+5. Only then enable the new controller's operations.
+
+## 1.4 Define contracts before implementation
+
+Agree on the interfaces and ownership rules for:
+
+- Layout transitions.
+- Chart identities.
+- Active chart selection.
+- Symbol and timeframe changes.
+- Shared tick subscriptions.
+- Candle aggregation.
+- Historical database verification.
+- Chart readiness.
+- Error handling and rollback.
+
+No implementation should begin until these contracts are reviewed.
+
+## 1.5 Establish a baseline
+
+Record current behaviour and measurable performance:
+
+- Single-chart initialization time.
+- Multi-chart initialization time.
+- Layout switching time.
+- Number of Python processes spawned.
+- Number of MT5 subscriptions.
+- Number of database queries and writes.
+- Candle continuity during reconnects.
+- Chart instance preservation during layout changes.
+
+Create reproducible tests for the existing working single-chart stream.
+
+**Phase 1 completion criteria:**
+
+- Existing architecture ownership is documented.
+- New architecture boundaries are established.
+- Legacy and new systems cannot operate simultaneously on the same resources.
+- Feature switching and rollback are possible.
+- Existing single-chart behaviour has baseline tests.
+- New architecture contracts are approved.
+
+**No production behaviour should change in this phase.**
+
+---
+
+# Phase 2 — Shared Market Data Foundation
+
+**Goal:** Build the shared data layer independently of the chart layout.
+
+This is the foundation on which every chart will operate.
+
+## 2.1 One tick stream per unique symbol
+
+The target architecture must maintain one underlying MT5 tick subscription per unique symbol.
+
+Example:
+
+| Chart | Symbol | Timeframe |
+|---|---|---|
+| 1 | EURUSD | M1 |
+| 2 | EURUSD | M5 |
+| 3 | GBPUSD | M1 |
+| 4 | EURUSD | M15 |
+| 5 | GBPUSD | M5 |
+
+Expected underlying streams:
+
+- EURUSD: one stream.
+- GBPUSD: one stream.
+
+Changing a chart's timeframe must not create another symbol tick stream.
+
+The stream manager must reconcile the complete desired symbol set rather than allowing individual charts to issue independent subscription commands.
+
+Watchlist visibility must remain supported.
+
+## 2.2 Shared candle aggregation
+
+Create one aggregation state per unique `(symbol, timeframe)` pair.
+
+For example:
+
+```text
+EURUSD tick stream
+    ├── EURUSD M1 aggregator
+    ├── EURUSD M5 aggregator
+    └── EURUSD M15 aggregator
+
+GBPUSD tick stream
+    ├── GBPUSD M1 aggregator
+    └── GBPUSD M5 aggregator
+```
+
+Each aggregator:
+
+- Receives the same underlying symbol ticks.
+- Maintains its own forming candle.
+- Determines candle boundaries using the correct timeframe rules.
+- Detects missing candles.
+- Persists completed candles.
+- Publishes updates to every chart consuming that pair.
+
+Two charts displaying EURUSD M1 must share the same aggregation state and candle updates.
+
+They must not independently aggregate or persist identical candles.
+
+## 2.3 Separate streaming from timeframe-specific candle logic
+
+The existing implementation has chart stream commands containing both symbol and timeframe.
+
+The new design must establish a clear distinction:
+
+- Symbol subscription: receives market ticks.
+- Timeframe aggregator: converts ticks into candles.
+- Chart consumer: displays candles.
+
+Investigate and modify the Python worker and Electron IPC contract accordingly.
+
+Do not assume the existing `set_chart_streams` implementation already provides this separation.
+
+## 2.4 Shared data distribution
+
+Create a central distribution mechanism that sends forming candle updates to all matching chart instances.
+
+Use the existing efficient batching mechanisms where appropriate.
+
+Do not introduce unnecessary IPC messages or duplicate candle processing.
+
+**Phase 2 completion criteria:**
+
+- One MT5 tick stream per unique symbol.
+- One aggregator per unique symbol/timeframe.
+- Multiple charts can consume the same aggregator.
+- One completed candle produces one logical database write.
+- Changing timeframe does not create another symbol stream.
+- Existing single-chart streaming remains functional.
+
+---
+
+# Phase 3 — Workspace Lifecycle & Layout Management
+
+**Goal:** Make layout changes predictable, preserve existing charts, and eliminate unnecessary chart destruction.
+
+## 3.1 One workspace lifecycle controller
+
+Create one authoritative controller responsible for:
+
+- Layout selection.
+- Active chart identity.
+- Chart creation and removal.
+- Chart reassignment.
+- Transition IDs.
+- Readiness tracking.
+- Operation cancellation.
+- Error handling.
+
+Every layout change must receive a monotonically increasing transition ID.
+
+Operations belonging to older transitions must not modify the current workspace.
+
+## 3.2 Stable chart identities
+
+A chart must have an identity independent of its visual position.
+
+Do not treat slot index as chart identity.
+
+A chart can move from position 2 to position 1 without becoming a different chart.
+
+Maintain a clear distinction between:
+
+- Chart identity.
+- Visual slot position.
+- Active chart identity.
+- Symbol/timeframe data identity.
+
+This is particularly important for `vela_native`, where existing cell IDs and React slot indices currently become misaligned.
+
+## 3.3 Layout expansion without Sync Symbol
+
+Example: 4 charts expanded to 6.
+
+- Preserve all four existing chart instances.
+- Preserve their data and aggregators.
+- Preserve their existing symbol subscriptions.
+- Identify the active chart.
+- Create charts 5 and 6 using the active chart's symbol and timeframe.
+- Attach both to the existing aggregator.
+- Do not perform unnecessary historical imports.
+- Do not create duplicate streams.
+
+Only create new chart instances and their required visual resources.
+
+## 3.4 Layout expansion with Sync Symbol enabled
+
+Under the agreed behaviour, Sync Symbol also synchronizes the new charts to the active chart's timeframe.
+
+Example:
+
+Existing charts:
+- Charts 1, 3, 4: EURUSD M1.
+- Chart 2: GBPUSD M5.
+
+The user selects a 6-chart layout with Sync Symbol enabled.
+
+Expected sequence:
+
+1. Preserve chart 2.
+2. Retire the other existing charts.
+3. Release their resources only when no remaining consumer needs them.
+4. Create the additional chart instances using GBPUSD M5.
+5. Perform one shared database verification for GBPUSD M5.
+6. Reuse the existing GBPUSD tick stream and aggregator.
+7. Load the new chart instances.
+8. Attach them to the shared data source.
+
+Do not repeat the same database check independently for each identical chart.
+
+## 3.5 Layout reduction
+
+The active chart always survives.
+
+All other charts are removed in reverse visual order, starting from the last chart.
+
+Example:
+
+```text
+Before:
+1 EURUSD M1
+2 EURUSD M5
+3 GBPUSD M1
+4 GBPUSD M5
+5 GBPUSD M15  ← Active
+6 XAUUSD M1
+
+Target: 1 chart
+
+Preserve chart 5.
+
+Remove:
+6 → 4 → 3 → 2 → 1
+
+After:
+5 GBPUSD M15
+```
+
+Resource release must be reference-aware:
+
+- Remove a chart's consumer registration.
+- Remove its aggregator only if no other chart needs that pair.
+- Remove its symbol stream only if no remaining chart or visible watchlist requires that symbol.
+
+Never terminate a shared stream just because one chart using it was removed.
+
+## 3.6 Preserve the chart instance
+
+The active chart must not be destroyed and recreated merely because the layout changed.
+
+In `custom` mode:
+
+- Keep the root DOM structure stable.
+- Preserve the existing `VelaChartCanvas` instance.
+- Avoid unnecessary WebGL context recreation.
+
+In `vela_native` mode:
+
+- Preserve the active native cell.
+- Use consistent cell identity.
+- Synchronize React and native workspace state atomically.
+
+Both modes must follow the same retention rules.
+
+**Phase 3 completion criteria:**
+
+- Active chart survives every layout transition.
+- Layout expansion preserves existing chart instances.
+- Layout reduction removes charts in reverse order, excluding the active chart.
+- Sync Symbol behaviour matches the agreed rules.
+- No unnecessary stream or database operations occur.
+- Rapid layout switching does not produce stale chart operations.
+
+---
+
+# Phase 4 — Controlled Symbol and Timeframe Switching
+
+**Goal:** Implement the pilot-style transition process for individual chart changes.
+
+A chart must never become partially switched.
+
+## 4.1 Symbol/timeframe transition sequence
+
+When a user changes a chart's symbol or timeframe:
+
+1. Validate the requested symbol/timeframe.
+2. Create a new chart operation ID.
+3. Detach the chart from its previous aggregation.
+4. Preserve the previous chart state for rollback.
+5. Check whether the target dataset exists.
+6. Verify historical coverage and the latest completed candle.
+7. If required, synchronize missing historical data.
+8. Verify the database update succeeded.
+9. Initialize the target candle aggregator.
+10. Verify aggregator initialization.
+11. Load the target dataset into the chart.
+12. Verify the chart rendered successfully.
+13. Attach the chart to the target shared tick stream.
+14. Verify subscription and live data delivery.
+15. Remove the loading overlay.
+
+Every step must return an explicit success or failure result.
+
+The next step must not begin until the previous step is confirmed successful.
+
+## 4.2 Example: EURUSD M5 → GBPUSD M5
+
+Assume other charts are still using EURUSD.
+
+Expected behaviour:
+
+- Detach only the changing chart from EURUSD M5.
+- Do not stop the EURUSD symbol stream.
+- Verify GBPUSD M5 history.
+- Import missing history if necessary.
+- Initialize or reuse GBPUSD M5 aggregation.
+- Load and verify the chart.
+- Attach it to the existing GBPUSD symbol stream if one already exists.
+- Otherwise, create and verify the GBPUSD stream.
+- Resume chart updates.
+
+The other EURUSD charts must remain uninterrupted.
+
+## 4.3 Example: EURUSD M1 → EURUSD M5
+
+- Detach the chart from EURUSD M1 aggregation.
+- Keep the EURUSD tick stream running.
+- Verify EURUSD M5 database coverage.
+- Update the database only if necessary.
+- Initialize or reuse EURUSD M5 aggregation.
+- Load the M5 chart.
+- Attach it to the M5 aggregation.
+
+No new MT5 symbol subscription is required.
+
+## 4.4 Failure and rollback
+
+Every operation must have:
+
+- A timeout.
+- An explicit success condition.
+- An explicit failure condition.
+- A safe cleanup procedure.
+- A retry policy where appropriate.
+- A transition ID check.
+
+If any step fails:
+
+- Stop the transition.
+- Do not continue to later steps.
+- Keep the previous chart visible where possible.
+- Do not attach the chart to an unverified data source.
+- Display a meaningful error.
+- Allow a safe retry.
+
+A timeout must never automatically mark a chart ready.
+
+**Phase 4 completion criteria:**
+
+- Symbol and timeframe changes follow the exact gated sequence.
+- Other charts using the same symbol continue streaming.
+- Existing aggregators are reused when possible.
+- Failed transitions do not leave partially initialized charts.
+- Stale operations cannot overwrite newer chart selections.
+
+---
+
+# Phase 5 — Historical Data Integrity & Recovery
+
+**Goal:** Guarantee that shared live candles remain continuous and database history remains correct.
+
+## 5.1 Database verification
+
+Implement one verification operation per unique symbol/timeframe dataset.
+
+Verification must establish:
+
+- Dataset existence.
+- Historical coverage.
+- Latest completed candle.
+- Missing intervals.
+- Data validity.
+- Whether an import is actually required.
+
+Multiple charts requesting the same pair must share the same verification and synchronization operation.
+
+## 5.2 Candle continuity
+
+The aggregator must maintain an accurate relationship between:
+
+- Last verified historical candle.
+- Latest server-confirmed closed candle.
+- Current forming candle.
+- Incoming ticks.
+
+Fix the existing stale `lastHistoricalClosedMs` issue.
+
+A failed or skipped incremental synchronization must never be marked as successfully completed.
+
+## 5.3 Per-pair gap recovery
+
+Replace active-chart-only recovery.
+
+If GBPUSD M5 detects a gap, the recovery system must synchronize GBPUSD M5 regardless of which chart is active.
+
+The recovery operation must be shared by every chart consuming that pair.
+
+## 5.4 Correct candle boundaries
+
+Investigate and validate:
+
+- Broker timezone normalization.
+- DST changes.
+- W1 candle boundaries.
+- MN1 variable-length periods.
+- Quiet-market candle rollover.
+- Reconnects across candle boundaries.
+- Stream pauses during historical imports.
+
+Do not rely exclusively on fixed-duration calculations for variable-length periods.
+
+## 5.5 Persistence safety
+
+Preserve the existing SQLite safeguards:
+
+- Idempotent candle upserts.
+- Protection of verified historical rows.
+- Serialized completed-candle writes.
+- Duplicate-write prevention.
+
+The new architecture must not create competing writers.
+
+**Phase 5 completion criteria:**
+
+- No missing completed candles after reconnects.
+- No duplicate logical writes.
+- Historical data is not overwritten by forming-candle updates.
+- Recovery works for active and inactive charts.
+- Multiple charts share the same recovery operation.
+
+---
+
+# Phase 6 — Unified Integration & Controlled Cutover
+
+**Goal:** Connect the new workspace, chart and market-data managers into one operational system.
+
+## 6.1 Single ownership of subscriptions
+
+Only the new Market Data Manager may reconcile desired symbol subscriptions.
+
+The old calls from:
+
+- `useSingleChartLiveStream`
+- `useMultiChartLiveStream`
+- `useLiveSubscriptionCoordinator`
+
+must no longer independently control the same streams.
+
+They should be removed from the new execution path or reduced to non-owning presentation/consumer responsibilities.
+
+## 6.2 Remove competing lifecycle ownership
+
+The new Workspace Lifecycle Controller must become the only authority for layout transitions.
+
+Remove or disable competing layout mutation paths once the replacement is verified.
+
+Both `custom` and `vela_native` must delegate lifecycle decisions to the same controller.
+
+## 6.3 Preserve existing working infrastructure
+
+Reuse existing components where they are correct:
+
+- Persistent MT5 worker.
+- SQLite schema and existing verified-history safeguards.
+- Dataset query/import deduplication.
+- Serialized historical imports.
+- Idempotent candle upserts.
+- Efficient tick batching and chart fan-out.
+
+Do not rewrite working infrastructure merely to make the architecture look different.
+
+## 6.4 Remove legacy paths gradually
+
+Do not delete old components simply because the new system exists.
+
+For each legacy component:
+
+1. Identify its current responsibilities.
+2. Confirm the new system has replaced those responsibilities.
+3. Confirm no remaining consumer depends on it.
+4. Remove or simplify it.
+5. Run regression tests.
+
+No duplicate lifecycle or streaming owner should remain after cutover.
+
+**Phase 6 completion criteria:**
+
+- New architecture owns all chart lifecycle operations.
+- New architecture owns all chart-driven subscriptions.
+- No legacy hook can overwrite the new subscription state.
+- Both chart modes use the same lifecycle rules.
+- Single-chart functionality still works.
+
+---
+
+# Phase 7 — Performance & Resource Optimization
+
+**Goal:** Make the architecture efficient after correctness and data integrity are established.
+
+Investigate the existing per-operation Python subprocess spawning for SQLite reads and writes.
+
+Evaluate:
+
+- Persistent Python database worker.
+- Direct Electron-side SQLite access.
+- Reusable database connections.
+- Query batching.
+- Shared dataset caching.
+- Reduced IPC round trips.
+
+Do not change the database execution architecture without benchmarks.
+
+Optimize:
+
+- Chart creation and destruction.
+- Layout resizing.
+- Shared candle fan-out.
+- Database verification.
+- Historical imports.
+- Memory usage.
+- WebGL context allocation.
+- Unused symbol and aggregator cleanup.
+
+**Phase 7 completion criteria:**
+
+- Measured improvements over the Phase 1 baseline.
+- No unnecessary Python process spawning on routine chart reads/writes.
+- No chart or stream resource leaks.
+- No regression in candle continuity.
+
+---
+
+# Phase 8 — Full Validation & Legacy Retirement
+
+**Goal:** Prove the new architecture works under realistic and stressful conditions.
+
+## 8.1 Layout tests
+
+Test both `custom` and `vela_native`:
+
+- 1 → 4.
+- 4 → 1.
+- 4 → 6.
+- 6 → 2.
+- 6 → 1.
+- 2 → 6.
+- 1 → 3 → 1 → 4 → 2.
+- Rapid repeated layout changes during historical imports.
+
+Verify active chart preservation and reverse-order removal.
+
+## 8.2 Sync Symbol tests
+
+Test:
+
+- Expansion with Sync Symbol disabled.
+- Expansion with Sync Symbol enabled.
+- Reduction with mixed symbols/timeframes.
+- Active chart in the first, middle and last position.
+- Watchlist sharing a symbol with charts.
+
+## 8.3 Market-data tests
+
+Test:
+
+- Same symbol, same timeframe across multiple charts.
+- Same symbol, different timeframes.
+- Different symbols.
+- Symbol changes while other charts remain connected.
+- Timeframe changes while the symbol remains connected.
+- Multiple charts sharing the same aggregator.
+- Stream disconnect and reconnect.
+
+## 8.4 Failure injection tests
+
+Deliberately simulate:
+
+- MT5 unavailable.
+- Historical import failure.
+- Database query failure.
+- Stale asynchronous responses.
+- Chart rendering failure.
+- Subscription failure.
+- Stream interruption.
+- Rapid symbol/timeframe changes.
+- Layout changes while another transition is running.
+
+Verify that every failure stops the sequence safely and reports the correct error.
+
+## 8.5 Final acceptance requirements
+
+The new architecture is complete only when:
+
+- The active chart survives layout changes.
+- Existing charts remain untouched when they should survive.
+- New charts reuse existing data and streams.
+- One tick stream exists per unique symbol.
+- One aggregator exists per unique symbol/timeframe.
+- Database verification is shared.
+- Symbol/timeframe changes follow verified steps.
+- No stale operation can alter the current layout.
+- No chart can falsely report readiness.
+- No missing or duplicate completed candles occur.
+- Legacy components no longer interfere.
+
+Only after all acceptance requirements pass should the legacy implementation be retired.
+
+---
+
+# Implementation Rules — Mandatory Throughout All Phases
+
+1. **One phase at a time.** Do not begin the next phase until the current phase passes its acceptance criteria.
+2. **Investigate before modifying.** Read the actual implementation and identify dependencies before changing files.
+3. **No blind rewrites.** Preserve working code and infrastructure wherever possible.
+4. **No parallel ownership.** Never let legacy and new systems control the same chart, stream, aggregator or database writes.
+5. **No false readiness.** A timeout or missing callback must never be interpreted as success.
+6. **Transition-aware operations.** Every asynchronous operation must know which chart and transition it belongs to.
+7. **Explicit error handling.** Every critical operation must return a verifiable result.
+8. **Test both chart modes.** Neither `custom` nor `vela_native` can be considered complete based on the other mode's results.
+9. **Evidence-based completion.** The coding agent must provide changed files, tests, logs and verification evidence.
+10. **No unrelated modifications.** Stay within the current phase's scope.
+
+# Final Architecture
+
+```text
+                 WORKSPACE LIFECYCLE CONTROLLER
+                              |
+                 LAYOUT & CHART MANAGER
+                              |
+                 CHART INSTANCE REGISTRY
+                              |
+                 HISTORICAL DATA MANAGER
+                              |
+                    SHARED MARKET DATA
+                              |
+                +-------------+-------------+
+                |                           |
+          EURUSD TICKS                 GBPUSD TICKS
+                |                           |
+         +------+------+              +-----+------+
+         |      |      |              |            |
+        M1     M5     M15             M1           M5
+         |      |      |              |            |
+         +------+------+              +------------+
+                |                           |
+           SHARED CANDLE DISTRIBUTION TO CHARTS
+                              |
+                 VERIFIED CANDLE PERSISTENCE
+                              |
+                       SQLITE DATABASE
+```
+
+**The intended result:** the number of charts should not determine the number of market-data streams or database operations. Charts are simply visual consumers of shared, verified market data.

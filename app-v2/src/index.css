@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+:root {
+  --bg-app: #131722;
+  --bg-slot: #181b26;
+  --bg-surface: #1e222d;
+  --bg-surface-elevated: #2a2e39;
+  --bg-modal: #1e222d;
+  --bg-overlay: rgba(0, 0, 0, 0.65);
+
+  --text-primary: #ffffff;
+  --text-secondary: #b2b5be;
+  --text-muted: #6b7280;
+  --text-inverse: #ffffff;
+
+  --border-default: #363c4e;
+  --border-subdued: #282d3b;
+  --border-focus: #6366f1;
+
+  --accent-primary: #6366f1;
+  --accent-hover: #4f46e5;
+  --accent-muted: rgba(99, 102, 241, 0.15);
+  --surface-hover: #2a2e39;
+  --surface-active: #363a45;
+
+  --status-success: #089981;
+  --status-error: #F23645;
+  --status-warning: #FF6D00;
+  --status-info: #2962FF;
+}
+
+@theme {
+  --color-app-bg: var(--bg-app);
+  --color-slot-bg: var(--bg-slot);
+  --color-surface: var(--bg-surface);
+  --color-surface-elevated: var(--bg-surface-elevated);
+  --color-modal-bg: var(--bg-modal);
+  --color-overlay-bg: var(--bg-overlay);
+
+  --color-txt-primary: var(--text-primary);
+  --color-txt-secondary: var(--text-secondary);
+  --color-txt-muted: var(--text-muted);
+  --color-txt-inverse: var(--text-inverse);
+
+  --color-border-def: var(--border-default);
+  --color-border-sub: var(--border-subdued);
+  --color-border-focus: var(--border-focus);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-muted: var(--accent-muted);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-active: var(--surface-active);
+
+  --color-status-success: var(--status-success);
+  --color-status-error: var(--status-error);
+  --color-status-warning: var(--status-warning);
+  --color-status-info: var(--status-info);
+
+  /* Trade Journal (Vantage Metrics) semantic utility tokens */
+  --color-background: var(--j-bg, var(--bg-app));
+  --color-surface-subtle: var(--j-surface-low, var(--bg-slot));
+  --color-surface-inset: var(--j-surface-low, var(--bg-app));
+  --color-border: var(--j-border, var(--border-default));
+  --color-border-subtle: var(--j-border-subtle, var(--border-subdued));
+  --color-border-light: var(--j-border-strong, var(--border-default));
+  --color-accent-light: var(--j-primary-container, var(--accent-hover));
+  --color-win: var(--j-profit, var(--status-success));
+  --color-win-muted: var(--j-profit-container, color-mix(in srgb, var(--status-success) 12%, transparent));
+  --color-win-border: color-mix(in srgb, var(--j-profit, var(--status-success)) 25%, transparent);
+  --color-win-light: var(--j-profit, var(--status-success));
+  --color-loss: var(--j-loss, var(--status-error));
+  --color-loss-muted: var(--j-loss-container, color-mix(in srgb, var(--status-error) 12%, transparent));
+  --color-loss-border: color-mix(in srgb, var(--j-loss, var(--status-error)) 25%, transparent);
+  --color-loss-light: var(--j-loss, var(--status-error));
+  --color-amber: var(--j-tertiary, var(--status-warning));
+  --color-amber-muted: var(--j-tertiary-container, color-mix(in srgb, var(--status-warning) 12%, transparent));
+  --color-primary: var(--j-on-surface, var(--text-primary));
+  --color-secondary: var(--j-on-surface-variant, var(--text-secondary));
+  --color-muted: var(--j-outline, var(--text-muted));
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-app);
+  color: var(--text-secondary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+::-webkit-scrollbar {
+  display: none;
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  box-sizing: border-box;
+}
+
+@keyframes fx-bouncing-dot {
+  0%, 80%, 100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.45;
+  }
+  40% {
+    transform: translateY(-7px) scale(1);
+    opacity: 1;
+  }
+}
+
+.fx-bouncing-dot {
+  animation: fx-bouncing-dot 1.2s ease-in-out infinite;
+}
+
+.fx-bouncing-dot-1 {
+  animation-delay: -0.24s;
+}
+
+.fx-bouncing-dot-2 {
+  animation-delay: -0.12s;
+}
+
+.fx-bouncing-dot-3 {
+  animation-delay: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-bouncing-dot {
+    animation: none;
+    opacity: 0.85;
+  }
+}
+
+/* Host owns the top header & toolbars cleanly without duplicate empty Vela topbar chrome */
+.vela-workspace > .vela-widget-topbar {
+  display: none !important;
+}
+
+/* Suppress Vela's built-in 7px unblurred dots; host owns the unified centered blurred loader */
+.vela-loading,
+.vela-loading * {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+
+/* Suppress Vela's built-in cell controls; host owns TradingView-style chart controls */
+.vela-cc-btn,
+div:has(> .vela-cc-btn),
+.vela-cell > div:has(.vela-cc-btn) {
+  display: none !important;
+}
+
+/* Suppress browser focus ring on chart canvases and chart viewport hosts so holding modifier
+   keys (e.g. Ctrl for snapping during drawing) does not produce focus-visible outline artifacts.
+   Scoped strictly to charting surfaces to preserve keyboard accessibility indicators across the app. */
+[data-testid="vela-chart-container"],
+[data-testid="vela-chart-container"] canvas,
+[data-testid="vela-native-multichart-viewport"],
+[data-testid="vela-native-multichart-viewport"] canvas,
+.vela-workspace canvas,
+.vela-cell canvas,
+canvas[tabindex] {
+  outline: none !important;
+}

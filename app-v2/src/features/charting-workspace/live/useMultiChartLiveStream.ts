@@ -1,0 +1,355 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { OHLCV } from '@luxalgo/vela';
+import { getZoneOffsetMs } from '../vela/velaCanvasSettings';
+import {
+  SingleChartCandleState,
+  deduplicateChartPairs,
+  makePairKey,
+  type MultiChartStreamDescriptor,
+  type ServerBarSnapshot,
+} from './candleAggregator';
+
+export type { MultiChartStreamDescriptor };
+export { deduplicateChartPairs, makePairKey };
+
+export type MultiChartLiveStatus =
+  | 'idle'
+  | 'synchronizing'
+  | 'live'
+  | 'stale'
+  | 'disconnected';
+
+export interface UseMultiChartLiveStreamParams {
+  enabled?: boolean;
+  isActiveView: boolean;
+  suppressDeactivateClear?: boolean;
+  isConnected: boolean;
+  isReplayMode: boolean;
+  exePath: string | null;
+  brokerTimezone?: string | null;
+  charts: MultiChartStreamDescriptor[];
+  onApplyFormingBar: (chartId: string, bar: OHLCV) => void;
+  onClosedBarPersisted?: (symbol: string, timeframe: string, bar: ServerBarSnapshot) => void;
+  onRequestIncrementalSync?: (symbol: string, timeframe: string) => void;
+}
+
+const MAX_PERSIST_RETRY_QUEUE = 64;
+
+export function useMultiChartLiveStream({
+  enabled = true,
+  isActiveView,
+  suppressDeactivateClear = false,
+  isConnected,
+  isReplayMode,
+  exePath,
+  brokerTimezone = null,
+  charts,
+  onApplyFormingBar,
+  onClosedBarPersisted,
+  onRequestIncrementalSync,
+}: UseMultiChartLiveStreamParams): MultiChartLiveStatus {
+  const [status, setStatus] = useState<MultiChartLiveStatus>('idle');
+  const pairStatesRef = useRef<Map<string, SingleChartCandleState>>(new Map());
+  const persistedClosedKeysRef = useRef<Set<string>>(new Set());
+  const syncedHeadGuardRef = useRef<Map<string, string>>(new Map());
+  const retryQueueRef = useRef<
+    Array<{ symbol: string; timeframe: string; candle: ServerBarSnapshot }>
+  >([]);
+  const pendingBarsByChartRef = useRef<Map<string, OHLCV>>(new Map());
+  const rafRef = useRef<number | null>(null);
+
+  const callbacksRef = useRef({
+    onApplyFormingBar,
+    onClosedBarPersisted,
+    onRequestIncrementalSync,
+  });
+  callbacksRef.current = {
+    onApplyFormingBar,
+    onClosedBarPersisted,
+    onRequestIncrementalSync,
+  };
+
+  const uniquePairs = useMemo(() => deduplicateChartPairs(charts), [charts]);
+  const pairsSignature = useMemo(
+    () =>
+      uniquePairs
+        .map((p) => `${p.key}[${p.chartIds.join(',')}]`)
+        .sort()
+        .join('|'),
+    [uniquePairs]
+  );
+  const streamSignature = useMemo(
+    () => uniquePairs.map((p) => p.key).sort().join('|'),
+    [uniquePairs]
+  );
+
+  // Keep latest chartIds map accessible to event listeners without re-subscribing
+  const chartIdsByPairRef = useRef<Map<string, string[]>>(new Map());
+  useEffect(() => {
+    const map = new Map<string, string[]>();
+    for (const p of uniquePairs) {
+      map.set(p.key, p.chartIds);
+    }
+    chartIdsByPairRef.current = map;
+  }, [uniquePairs, pairsSignature]);
+
+  useEffect(() => {
+    if (!enabled) {
+      pairStatesRef.current.clear();
+      return;
+    }
+    const api = typeof window !== 'undefined' ? window.mt5DataAPI : undefined;
+
+    const flushPending = () => {
+      rafRef.current = null;
+      const entries = Array.from(pendingBarsByChartRef.current.entries());
+      pendingBarsByChartRef.current.clear();
+      for (const [chartId, bar] of entries) {
+        const offsetMs = brokerTimezone ? getZoneOffsetMs(bar.time, brokerTimezone) : 0;
+        const chartBar = offsetMs !== 0 ? { ...bar, time: bar.time - offsetMs } : bar;
+        callbacksRef.current.onApplyFormingBar(chartId, chartBar);
+      }
+    };
+
+    const fanOutFormingBar = (pairKey: string, bar: OHLCV | null) => {
+      if (!bar) return;
+      const ids = chartIdsByPairRef.current.get(pairKey) ?? [];
+      if (ids.length === 0) return;
+      for (const chartId of ids) {
+        pendingBarsByChartRef.current.set(chartId, bar);
+      }
+      if (rafRef.current === null && typeof requestAnimationFrame === 'function') {
+        rafRef.current = requestAnimationFrame(flushPending);
+      } else if (typeof requestAnimationFrame !== 'function') {
+        flushPending();
+      }
+    };
+
+    const persistClosedOnce = async (
+      symbol: string,
+      timeframe: string,
+      candle: ServerBarSnapshot
+    ) => {
+      if (!api || typeof api.upsertLiveClosedCandle !== 'function') return;
+      const dedupeKey = `${symbol}::${timeframe}::${candle.open_time_ms}`;
+      if (persistedClosedKeysRef.current.has(dedupeKey)) return;
+      persistedClosedKeysRef.current.add(dedupeKey);
+      if (persistedClosedKeysRef.current.size > 500) {
+        const first = persistedClosedKeysRef.current.values().next().value;
+        if (first) persistedClosedKeysRef.current.delete(first);
+      }
+
+      try {
+        const res = await api.upsertLiveClosedCandle({ symbol, timeframe, candle });
+        if (!res?.ok) {
+          throw new Error(res?.error_message || 'Failed to persist live closed candle.');
+        }
+        callbacksRef.current.onClosedBarPersisted?.(symbol, timeframe, candle);
+
+        while (retryQueueRef.current.length > 0) {
+          const next = retryQueueRef.current[0];
+          const retryRes = await api.upsertLiveClosedCandle(next);
+          if (!retryRes?.ok) break;
+          retryQueueRef.current.shift();
+        }
+      } catch {
+        persistedClosedKeysRef.current.delete(dedupeKey);
+        if (retryQueueRef.current.length < MAX_PERSIST_RETRY_QUEUE) {
+          retryQueueRef.current.push({ symbol, timeframe, candle });
+        }
+        setStatus('stale');
+      }
+    };
+
+    if (!isActiveView || isReplayMode || uniquePairs.length === 0) {
+      pairStatesRef.current.clear();
+      setStatus(charts.some((c) => c.isSyncing) ? 'synchronizing' : 'idle');
+      if (!suppressDeactivateClear && api && typeof api.setLiveChartStreams === 'function') {
+        void api.setLiveChartStreams({ streams: [], exePath });
+      }
+      return;
+    }
+
+    if (!isConnected) {
+      pairStatesRef.current.clear();
+      setStatus('disconnected');
+      if (api && typeof api.setLiveChartStreams === 'function') {
+        void api.setLiveChartStreams({ streams: [], exePath: null });
+      }
+      return;
+    }
+
+    if (!api || typeof api.setLiveChartStreams !== 'function') {
+      setStatus('idle');
+      return;
+    }
+
+    // Reconcile pairStatesRef: preserve existing active pairs, create only new ones
+    const activeKeys = new Set(uniquePairs.map((p) => p.key));
+    for (const key of Array.from(pairStatesRef.current.keys())) {
+      if (!activeKeys.has(key)) {
+        pairStatesRef.current.delete(key);
+        syncedHeadGuardRef.current.delete(key);
+      }
+    }
+    for (const p of uniquePairs) {
+      if (!pairStatesRef.current.has(p.key)) {
+        pairStatesRef.current.set(
+          p.key,
+          new SingleChartCandleState(
+            p.symbol,
+            p.timeframe,
+            p.durationMs,
+            p.lastHistoricalClosedMs
+          )
+        );
+      }
+    }
+
+    const maybeTriggerGapSync = (
+      pairKey: string,
+      symbol: string,
+      timeframe: string,
+      headTs: number | undefined
+    ) => {
+      const guardVal = String(headTs ?? 'none');
+      if (syncedHeadGuardRef.current.get(pairKey) === guardVal) {
+        setStatus('live');
+        return;
+      }
+      syncedHeadGuardRef.current.set(pairKey, guardVal);
+      setStatus('stale');
+      callbacksRef.current.onRequestIncrementalSync?.(symbol, timeframe);
+    };
+
+    const unsubHead =
+      typeof api.onLiveChartHead === 'function'
+        ? api.onLiveChartHead((payload) => {
+            const key = makePairKey(payload.symbol, payload.timeframe);
+            const state = pairStatesRef.current.get(key);
+            if (!state) return;
+
+            const seeded = state.seedFromServerHead(
+              payload.latest_closed,
+              payload.forming
+            );
+            if (seeded.gapDetected) {
+              maybeTriggerGapSync(
+                key,
+                payload.symbol,
+                payload.timeframe,
+                payload.latest_closed?.open_time_ms
+              );
+            } else {
+              if (seeded.formingBar) {
+                fanOutFormingBar(key, seeded.formingBar);
+              }
+              if (seeded.closedToPersist) {
+                void persistClosedOnce(payload.symbol, payload.timeframe, seeded.closedToPersist);
+              }
+              setStatus('live');
+            }
+          })
+        : () => {};
+
+    const unsubBar =
+      typeof api.onLiveChartBar === 'function'
+        ? api.onLiveChartBar((payload) => {
+            const key = makePairKey(payload.symbol, payload.timeframe);
+            const state = pairStatesRef.current.get(key);
+            if (!state) return;
+
+            const updated = state.applyServerBarUpdate(
+              payload.forming,
+              payload.closed_bar
+            );
+            if (updated.formingBar) {
+              fanOutFormingBar(key, updated.formingBar);
+            }
+            if (updated.gapDetected) {
+              maybeTriggerGapSync(
+                key,
+                payload.symbol,
+                payload.timeframe,
+                payload.closed_bar?.open_time_ms
+              );
+            } else {
+              if (updated.closedToPersist) {
+                void persistClosedOnce(payload.symbol, payload.timeframe, updated.closedToPersist);
+              }
+              setStatus('live');
+            }
+          })
+        : () => {};
+
+    const unsubTicks =
+      typeof api.onLiveTickBatch === 'function'
+        ? api.onLiveTickBatch((batch) => {
+            if (!batch?.items) return;
+            for (const tick of batch.items) {
+              for (const [key, state] of pairStatesRef.current.entries()) {
+                if (state.symbol !== tick.symbol) continue;
+                const updatedBar = state.applyFallbackTick(tick.bid, tick.time_msc);
+                if (updatedBar) {
+                  fanOutFormingBar(key, updatedBar);
+                }
+              }
+            }
+          })
+        : () => {};
+
+    const unsubStatus =
+      typeof api.onLiveStreamStatus === 'function'
+        ? api.onLiveStreamStatus((ev) => {
+            if (ev.status === 'disconnected' || ev.status === 'error') {
+              setStatus('disconnected');
+            } else if (ev.status === 'paused') {
+              setStatus('synchronizing');
+            }
+          })
+        : () => {};
+
+    void api.setLiveChartStreams({
+      streams: uniquePairs.map((p) => ({ symbol: p.symbol, timeframe: p.timeframe })),
+      exePath,
+      forceHead: true,
+    });
+
+    let lastBlurAt = 0;
+    const onWindowBlur = () => {
+      lastBlurAt = Date.now();
+    };
+    const onWindowFocus = () => {
+      if (lastBlurAt > 0 && Date.now() - lastBlurAt >= 5000) {
+        lastBlurAt = 0;
+        void api.setLiveChartStreams({
+          streams: uniquePairs.map((p) => ({ symbol: p.symbol, timeframe: p.timeframe })),
+          exePath,
+          forceHead: true,
+        });
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('blur', onWindowBlur);
+      window.addEventListener('focus', onWindowFocus);
+    }
+
+    return () => {
+      unsubHead();
+      unsubBar();
+      unsubTicks();
+      unsubStatus();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('blur', onWindowBlur);
+        window.removeEventListener('focus', onWindowFocus);
+      }
+      if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      pendingBarsByChartRef.current.clear();
+    };
+  }, [isActiveView, isConnected, isReplayMode, exePath, brokerTimezone, streamSignature]);
+
+  return status;
+}

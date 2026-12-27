@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Montserrat:wght@400;500;700;800&family=Red+Hat+Text:wght@600;700&family=Radio+Canada+Big:wght@400;500;600;700&family=Source+Code+Pro:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>FX Freeplay</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('fx_v2_theme_mode') || 'light';
+          var resolved = mode;
+          if (mode === 'system') {
+            resolved =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light';
+          }
+          var root = document.documentElement;
+          root.dataset.theme = mode;
+          root.dataset.effectiveTheme = resolved;
+          if (resolved === 'dark') {
+            root.style.setProperty('--bg-app', '#131722');
+            root.style.setProperty('--bg-surface', '#1e222d');
+            root.style.setProperty('--text-primary', '#ffffff');
+          } else if (resolved === 'amoled') {
+            root.style.setProperty('--bg-app', '#000000');
+            root.style.setProperty('--bg-surface', '#0a0a0a');
+            root.style.setProperty('--text-primary', '#ffffff');
+          } else {
+            root.style.setProperty('--bg-app', '#ffffff');
+            root.style.setProperty('--bg-surface', '#f8fafc');
+            root.style.setProperty('--text-primary', '#0f172a');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

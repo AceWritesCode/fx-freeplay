@@ -23,3 +23,19 @@ release
 *.njsproj
 *.sln
 *.sw?
+
+# Python bytecode caches
+__pycache__/
+*.pyc
+*.pyo
+
+# Standalone nested prototype repository
+Trade_journal_dashboard-prototype/
+
+# Local legacy backups, helper docs, and agent rules
+archive/
+app-v2/docs/
+app-v2/ARCHITECTURE.md
+app-v2/FOLLOWUP_ARCHITECTURE_INVESTIGATION.md
+app-v2/PROJECT_HANDBOOK.md
+.agents/

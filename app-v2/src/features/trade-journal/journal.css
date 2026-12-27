@@ -1,0 +1,156 @@
+/* Vantage Metrics — Light Theme (Default) */
+@layer base {
+  .fx-journal-root *,
+  .fx-journal-root ::before,
+  .fx-journal-root ::after {
+    border-color: var(--j-border);
+  }
+}
+
+.fx-journal-root {
+  --j-bg: #F5F2FF;
+  --j-surface: #FFFFFF;
+  --j-surface-low: #F8F6FC;
+  --j-surface-container: #F0ECF9;
+  --j-surface-hover: #EAE6F4;
+  --j-on-surface: #1B1B24;
+  --j-on-surface-variant: #464555;
+  --j-outline: #777587;
+  --j-border-strong: #C7C4D8;
+  --j-border: color-mix(in srgb, #C7C4D8 65%, transparent);
+  --j-border-subtle: color-mix(in srgb, #C7C4D8 40%, transparent);
+  --j-primary: #3525CD;
+  --j-primary-container: #4F46E5;
+  --j-on-primary: #FFFFFF;
+  --j-profit: #10B981;
+  --j-profit-container: #D1FAE5;
+  --j-loss: #F43F5E;
+  --j-loss-container: #FFE4E6;
+  --j-tertiary: #7E3000;
+  --j-tertiary-container: #FFDBCC;
+
+  /* Map FX Freeplay shared tokens inside journal scope */
+  --bg-app: var(--j-bg);
+  --bg-slot: var(--j-surface-low);
+  --bg-surface: var(--j-surface);
+  --bg-surface-elevated: var(--j-surface-container);
+  --bg-modal: var(--j-surface);
+  --text-primary: var(--j-on-surface);
+  --text-secondary: var(--j-on-surface-variant);
+  --text-muted: var(--j-outline);
+  --text-inverse: var(--j-on-primary);
+  --border-default: var(--j-border);
+  --border-subdued: var(--j-border-subtle);
+  --accent-primary: var(--j-primary);
+  --accent-hover: var(--j-primary-container);
+  --accent-muted: color-mix(in srgb, var(--j-primary) 12%, transparent);
+  --surface-hover: var(--j-surface-hover);
+  --surface-active: var(--j-surface-container);
+  --status-success: var(--j-profit);
+  --status-error: var(--j-loss);
+  --status-warning: var(--j-tertiary);
+
+  background-color: var(--j-bg);
+  color: var(--j-on-surface);
+  font-family: 'Radio Canada Big', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  scrollbar-width: thin;
+  scrollbar-color: var(--j-border-strong) var(--j-bg);
+}
+
+/* Vantage Metrics — Dark / AMOLED / Custom Dark */
+:root[data-effective-theme="dark"] .fx-journal-root,
+:root[data-effective-theme="amoled"] .fx-journal-root {
+  --j-bg: #13121B;
+  --j-surface: #1B1B24;
+  --j-surface-low: #1F1F28;
+  --j-surface-container: #2A2933;
+  --j-surface-hover: #35343E;
+  --j-on-surface: #E4E1EE;
+  --j-on-surface-variant: #C7C4D8;
+  --j-outline: #918FA1;
+  --j-border-strong: #464555;
+  --j-border: color-mix(in srgb, #464555 75%, transparent);
+  --j-border-subtle: color-mix(in srgb, #464555 45%, transparent);
+  --j-primary: #4F46E5;
+  --j-primary-container: #6366F1;
+  --j-on-primary: #FFFFFF;
+  --j-profit: #34D399;
+  --j-profit-container: #064E3B;
+  --j-loss: #F87171;
+  --j-loss-container: #7F1D1D;
+  --j-tertiary: #FFB695;
+  --j-tertiary-container: #571F00;
+}
+
+.fx-journal-root .font-mono {
+  font-family: 'Source Code Pro', 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.fx-journal-root::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+  height: 6px;
+}
+
+.fx-journal-root::-webkit-scrollbar-track {
+  background: var(--j-bg);
+}
+
+.fx-journal-root::-webkit-scrollbar-thumb {
+  background: var(--j-border-strong);
+  border-radius: 3px;
+}
+
+.fx-journal-root .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tonal Bento Cards — hairline border, no heavy drop shadows */
+.fx-journal-root .bento-card {
+  background-color: var(--j-surface);
+  border: 1px solid var(--j-border);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.fx-journal-root .grid-cols-13 {
+  grid-template-columns: repeat(13, minmax(0, 1fr));
+}
+
+/* React Grid Layout Styling */
+.fx-journal-root .react-grid-placeholder {
+  background: var(--accent-muted) !important;
+  border: 1.5px dashed var(--accent-primary) !important;
+  border-radius: 12px !important;
+  transition-duration: 100ms;
+  z-index: 2;
+  user-select: none;
+}
+
+.fx-journal-root .react-resizable-handle {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+}
+
+.fx-journal-root .react-resizable-handle-se {
+  bottom: 4px;
+  right: 4px;
+  cursor: se-resize;
+  background-image: none !important;
+}
+
+.fx-journal-root .react-resizable-handle-se::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--accent-primary);
+  border-bottom: 2px solid var(--accent-primary);
+  border-bottom-right-radius: 2px;
+  opacity: 0.65;
+}

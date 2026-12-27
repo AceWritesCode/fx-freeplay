@@ -1,0 +1,305 @@
+import React, { useState } from 'react';
+import {
+  ChevronDown,
+  Database,
+  LayoutGrid,
+  RefreshCw,
+  Search,
+  Settings,
+  UserCog,
+} from 'lucide-react';
+import { CaptureButton } from '../capture/CaptureButton';
+import { ChartStyleIcon } from '../components/ToolIcons';
+import { ChartTypePopover } from '../menus/ChartTypePopover';
+import { LayoutPopover } from '../menus/LayoutPopover';
+import { TimeframePopover } from '../menus/TimeframePopover';
+import { HEADER_TIMEFRAMES } from '../state/workspaceDefaults';
+import type {
+  CaptureSettingsState,
+  CaptureType,
+  ChartStyle,
+  LayoutType,
+  ScreenshotDestination,
+  SyncOptions,
+} from '../types/workspace';
+
+interface VelaHeaderProps {
+  activeSymbol: string | null;
+  activeTimeframe: string;
+  activeChartStyle: ChartStyle;
+  layoutType: LayoutType;
+  sync: SyncOptions;
+  customTimeframes?: unknown;
+  captureSettings: CaptureSettingsState;
+  onNavigateHome: () => void;
+  onOpenSymbolSearch: () => void;
+  onSelectTimeframe: (tf: string) => void;
+  onAddCustomTimeframe?: unknown;
+  onSelectChartStyle: (style: ChartStyle) => void;
+  onOpenIndicators?: () => void;
+  onRefreshChart: () => void;
+  onCancelRefresh?: () => void;
+  isRefreshing?: boolean;
+  hasActiveDataset?: boolean;
+  onSelectLayout: (layout: LayoutType) => void;
+  onToggleSync: (key: keyof SyncOptions) => void;
+  isLayoutUnlocked?: boolean;
+  onToggleUnlockLayout?: () => void;
+  onSelectScreenshotDest: (dest: ScreenshotDestination) => void;
+  onOpenCaptureModal: (mode: CaptureType) => void;
+  onExecuteCapture: (mode: CaptureType, destination?: ScreenshotDestination) => void;
+  onOpenDataManagement: () => void;
+  onOpenAccountSettings?: () => void;
+  onOpenSettings: () => void;
+  multiChartInterface?: 'custom' | 'vela_native';
+  onOpenNativeLayoutPicker?: (triggerEl: HTMLElement) => void;
+}
+
+type OpenMenu = 'tf' | 'style' | 'layout' | null;
+
+export const VelaHeader: React.FC<VelaHeaderProps> = ({
+  activeSymbol,
+  activeTimeframe,
+  activeChartStyle,
+  layoutType,
+  sync,
+  captureSettings,
+  onNavigateHome: _onNavigateHome,
+  onOpenSymbolSearch,
+  onSelectTimeframe,
+  onSelectChartStyle,
+  onOpenIndicators,
+  onRefreshChart,
+  onCancelRefresh,
+  isRefreshing = false,
+  hasActiveDataset = true,
+  onSelectLayout,
+  onToggleSync,
+  isLayoutUnlocked,
+  onToggleUnlockLayout,
+  onSelectScreenshotDest,
+  onOpenCaptureModal,
+  onExecuteCapture,
+  onOpenDataManagement,
+  onOpenAccountSettings,
+  onOpenSettings,
+  multiChartInterface = 'custom',
+  onOpenNativeLayoutPicker,
+}) => {
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+
+  const toggleMenu = (menu: Exclude<OpenMenu, null>) => {
+    setOpenMenu((prev) => (prev === menu ? null : menu));
+  };
+
+  return (
+    <header className="h-12 w-full bg-surface border-b border-border-def px-4 flex items-center justify-between gap-2 select-none flex-shrink-0 z-40">
+      {/* Left: Symbol Search */}
+      <div className="flex items-center gap-2.5 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenSymbolSearch}
+          className="h-8 px-2.5 rounded-lg bg-app-bg/60 hover:bg-surface-hover border border-border-sub hover:border-border-def flex items-center gap-2 text-xs font-bold text-txt-primary transition-colors cursor-pointer shrink-0"
+          title="Search Symbols (Ctrl+K)"
+        >
+          <span className={activeSymbol ? 'text-txt-primary' : 'text-txt-muted font-semibold'}>
+            {activeSymbol ?? 'Select Symbol'}
+          </span>
+          <Search className="w-3.5 h-3.5 text-txt-muted" />
+        </button>
+      </div>
+
+      {/* Center: Timeframes + Chart Type + Refresh */}
+      <div className="flex items-center gap-1.5 min-w-0">
+        <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5">
+          {HEADER_TIMEFRAMES.map((tf) => {
+            const isActive = activeTimeframe === tf;
+            return (
+              <button
+                key={tf}
+                type="button"
+                onClick={() => onSelectTimeframe(tf)}
+                className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-accent text-txt-inverse shadow-xs'
+                    : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                }`}
+              >
+                {tf}
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => toggleMenu('tf')}
+            data-testid="timeframe-more-button"
+            className={`px-1.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+              openMenu === 'tf'
+                ? 'bg-surface-elevated text-txt-primary'
+                : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
+            title="More Timeframes"
+          >
+            {!HEADER_TIMEFRAMES.includes(activeTimeframe as (typeof HEADER_TIMEFRAMES)[number]) && (
+              <span className="text-accent" data-testid="active-extra-timeframe">{activeTimeframe}</span>
+            )}
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+
+          {openMenu === 'tf' && (
+            <TimeframePopover
+              activeTimeframe={activeTimeframe}
+              onSelectTimeframe={onSelectTimeframe}
+              onClose={() => setOpenMenu(null)}
+            />
+          )}
+        </div>
+
+        <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
+
+        {/* Chart Type */}
+        <div className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => toggleMenu('style')}
+            className={`h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              openMenu === 'style'
+                ? 'bg-accent-muted border-accent text-accent'
+                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
+            title="Chart Style"
+          >
+            <ChartStyleIcon styleType={activeChartStyle} className="w-4 h-4" />
+            <ChevronDown className="w-3 h-3 opacity-75" />
+          </button>
+
+          {openMenu === 'style' && (
+            <ChartTypePopover
+              activeStyle={activeChartStyle}
+              onSelectStyle={onSelectChartStyle}
+              onClose={() => setOpenMenu(null)}
+            />
+          )}
+        </div>
+
+        <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
+
+        {onOpenIndicators && (
+          <>
+            <button
+              type="button"
+              onClick={onOpenIndicators}
+              data-testid="indicators-button"
+              className="h-8 px-2.5 rounded-lg border border-transparent hover:border-border-def flex items-center gap-1.5 text-xs font-semibold text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+              title="Indicators & Pine Scripts"
+            >
+              <span className="font-serif italic text-[14px] leading-none text-accent">fx</span>
+              <span className="hidden lg:inline">Indicators</span>
+            </button>
+            <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
+          </>
+        )}
+
+        {/* Refresh Chart */}
+        <button
+          type="button"
+          onClick={isRefreshing ? onCancelRefresh : onRefreshChart}
+          disabled={!isRefreshing && !hasActiveDataset}
+          aria-busy={isRefreshing}
+          aria-label={isRefreshing ? 'Cancel Chart Refresh' : 'Refresh Chart Data'}
+          data-testid="refresh-chart-button"
+          className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+            isRefreshing
+              ? 'border-accent/50 bg-accent/15 text-accent hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-400 cursor-pointer'
+              : hasActiveDataset
+                ? 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover cursor-pointer'
+                : 'border-transparent text-txt-muted/40 cursor-not-allowed'
+          }`}
+          title={
+            isRefreshing
+              ? 'Refreshing chart data... Click to cancel'
+              : hasActiveDataset
+                ? 'Refresh Chart Data'
+                : 'Import chart data before refreshing'
+          }
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+
+      {/* Right: Layout Grid + Capture (Original single Camera icon) + Data Management + Settings */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={(e) => {
+              if (multiChartInterface === 'vela_native') {
+                onOpenNativeLayoutPicker?.(e.currentTarget);
+              } else {
+                toggleMenu('layout');
+              }
+            }}
+            className={`h-8 px-2 rounded-lg border flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer ${
+              openMenu === 'layout'
+                ? 'bg-accent-muted border-accent text-accent'
+                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
+            title="Select Layout & Chart Sync"
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <ChevronDown className="w-3 h-3 opacity-75" />
+          </button>
+
+          {openMenu === 'layout' && (
+            <LayoutPopover
+              layoutType={layoutType}
+              sync={sync}
+              isLayoutUnlocked={isLayoutUnlocked}
+              onSelectLayout={onSelectLayout}
+              onToggleSync={onToggleSync}
+              onToggleUnlockLayout={onToggleUnlockLayout}
+              onClose={() => setOpenMenu(null)}
+            />
+          )}
+        </div>
+
+        <CaptureButton
+          settings={captureSettings}
+          onSelectDestination={onSelectScreenshotDest}
+          onOpenModal={onOpenCaptureModal}
+          onExecuteCapture={onExecuteCapture}
+        />
+
+        <button
+          type="button"
+          onClick={onOpenDataManagement}
+          className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+          title="Storage & Data Management"
+        >
+          <Database className="w-4 h-4" />
+        </button>
+
+        {onOpenAccountSettings && (
+          <button
+            type="button"
+            onClick={onOpenAccountSettings}
+            className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+            title="MT5 Account Management"
+          >
+            <UserCog className="w-4 h-4" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+          title="Chart Settings"
+        >
+          <Settings className="w-4 h-4" />
+        </button>
+      </div>
+    </header>
+  );
+};
