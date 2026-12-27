@@ -66,6 +66,7 @@ export interface VelaChartCanvasProps {
   onSelectSlot: (index: number) => void;
   onNavigateHome: () => void;
   onOpenBridgeWizard: () => void;
+  hideEmptyPrompt?: boolean;
   onOpenDataManagement?: () => void;
   onRetryRestoration?: () => void;
   onRetryChartInit?: () => void;
@@ -110,6 +111,7 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
   onSelectSlot,
   onNavigateHome,
   onOpenBridgeWizard,
+  hideEmptyPrompt = false,
   onOpenDataManagement,
   onRetryRestoration,
   onRetryChartInit,
@@ -1564,45 +1566,47 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
           </div>
         </div>
       ) : slotIndex === 0 ? (
-        <div className="absolute inset-0 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-surface border border-border-def rounded-2xl p-8 flex flex-col items-center gap-5 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-accent-muted border border-accent/25 flex items-center justify-center text-accent">
-              <Database className="w-7 h-7" />
-            </div>
-            <div className="space-y-2">
-              <h3 className="text-base font-bold text-txt-primary tracking-tight">
-                No Market Data Imported Yet
-              </h3>
-              <p className="text-xs text-txt-secondary leading-relaxed">
-                Connect MetaTrader 5 or complete the setup wizard to synchronize historical candles and
-                open the live Vela chart workspace.
-              </p>
-            </div>
-            <div className="flex items-center gap-3 w-full pt-2">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onNavigateHome();
-                }}
-                className="flex-1 py-2.5 rounded-xl border border-border-def text-txt-secondary hover:text-txt-primary hover:bg-surface-hover text-xs font-semibold transition-colors cursor-pointer"
-              >
-                Exit to Home
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onOpenBridgeWizard();
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-txt-inverse text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <span>Connect MT5</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+        hideEmptyPrompt ? null : (
+          <div className="absolute inset-0 flex items-center justify-center p-6">
+            <div className="max-w-md w-full bg-surface border border-border-def rounded-2xl p-8 flex flex-col items-center gap-5 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-accent-muted border border-accent/25 flex items-center justify-center text-accent">
+                <Database className="w-7 h-7" />
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-base font-bold text-txt-primary tracking-tight">
+                  No Market Data Imported Yet
+                </h3>
+                <p className="text-xs text-txt-secondary leading-relaxed">
+                  Connect MetaTrader 5 or complete the setup wizard to synchronize historical candles and
+                  open the live Vela chart workspace.
+                </p>
+              </div>
+              <div className="flex items-center gap-3 w-full pt-2">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onNavigateHome();
+                  }}
+                  className="flex-1 py-2.5 rounded-xl border border-border-def text-txt-secondary hover:text-txt-primary hover:bg-surface-hover text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Exit to Home
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenBridgeWizard();
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-txt-inverse text-xs font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <span>Connect MT5</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        )
       ) : slotIndex > 0 && slot.symbol ? (
         <div className="relative h-full w-full min-w-0 min-h-0 overflow-hidden">
           <div
