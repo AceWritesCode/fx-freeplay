@@ -4,8 +4,9 @@ const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
 const { centralLogger } = require('./logger.cjs');
 const { pythonProcessSupervisor } = require('./pythonProcessSupervisor.cjs');
+const { resolveUnpackedPath } = require('./resolveUnpackedPath.cjs');
 
-const LIVE_STREAM_SCRIPT = path.join(__dirname, '..', 'mt5-bridge', 'mt5_live_stream.py');
+const LIVE_STREAM_SCRIPT = resolveUnpackedPath(__dirname, '..', 'mt5-bridge', 'mt5_live_stream.py');
 const RESPAWN_BACKOFF_MS = [1000, 2000, 5000, 10000];
 
 function setsEqual(a, b) {

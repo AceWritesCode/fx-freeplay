@@ -5,8 +5,9 @@ const { centralLogger } = require('./logger.cjs');
 const { pythonProcessSupervisor } = require('./pythonProcessSupervisor.cjs');
 const { lifecycleManager } = require('./lifecycleManager.cjs');
 const { withLiveStreamPaused } = require('./mt5DataHandler.cjs');
+const { resolveUnpackedPath } = require('./resolveUnpackedPath.cjs');
 
-const BRIDGE_SCRIPT = path.join(__dirname, '..', 'mt5-bridge', 'mt5_discovery_bridge.py');
+const BRIDGE_SCRIPT = resolveUnpackedPath(__dirname, '..', 'mt5-bridge', 'mt5_discovery_bridge.py');
 const DEFAULT_TIMEOUT_MS = 18000;
 
 // Active child processes keyed by requestId for cancellation & cleanup
