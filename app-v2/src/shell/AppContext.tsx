@@ -40,7 +40,7 @@ const INITIAL_MT5_CONNECTION: Mt5UnifiedConnection = {
   activeExePath: null,
 };
 
-const FALLBACK_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.1';
+const FALLBACK_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '2.0.0';
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isInitialized, setIsInitialized] = useState(false);

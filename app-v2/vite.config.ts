@@ -29,6 +29,6 @@ export default defineConfig({
     },
   },
   define: {
-    __APP_VERSION__: JSON.stringify(rootPkg.version || '2.0.1'),
+    __APP_VERSION__: JSON.stringify(rootPkg.version || '2.0.0'),
   },
 });
