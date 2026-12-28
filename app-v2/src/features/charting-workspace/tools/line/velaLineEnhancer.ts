@@ -59,6 +59,9 @@ export const SPLIT_LINE_TYPES = new Set<string>([
 export const LINE_TEXT_ANCHOR_OFFSET = 7.5;
 export const LINE_TEXT_VERTICAL_GAP = 3;
 export const LINE_TEXT_GAP_PAD = 3;
+export const ANCHOR_HANDLE_RADIUS = 4.5;
+export const ANCHOR_HANDLE_FILL = '#ffffff';
+export const ANCHOR_HANDLE_BORDER = '#2196F3';
 
 let trendLineProtoPatched = false;
 let painterProtoPatched = false;
@@ -484,6 +487,7 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
   const proto = Object.getPrototypeOf(painter) as {
     paintOne?: (ctx: CanvasRenderingContext2D, d: DrawingLike, proj: ProjectorLike, theme: ThemeLike) => void;
     paintLabel?: (ctx: CanvasRenderingContext2D, d: DrawingLike, proj: ProjectorLike, theme: ThemeLike) => void;
+    paintHandles?: (ctx: CanvasRenderingContext2D, points: Array<[number, number]>) => void;
     stroke?: (ctx: CanvasRenderingContext2D, style: DrawingLike['style'], build: () => void) => void;
     paintArrowhead?: (
       ctx: CanvasRenderingContext2D,
@@ -495,6 +499,25 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
   };
   if (!proto || typeof proto.paintOne !== 'function' || typeof proto.paintLabel !== 'function') {
     return;
+  }
+
+  // Render anchor handles with solid white fill and blue outline for every drawing tool.
+  if (typeof proto.paintHandles === 'function') {
+    proto.paintHandles = function (ctx, points) {
+      if (!Array.isArray(points) || points.length === 0) return;
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 1.5;
+      ctx.fillStyle = ANCHOR_HANDLE_FILL;
+      ctx.strokeStyle = ANCHOR_HANDLE_BORDER;
+      for (const [x, y] of points) {
+        ctx.beginPath();
+        ctx.arc(x, y, ANCHOR_HANDLE_RADIUS, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
   }
 
   const origPaintOne = proto.paintOne;
