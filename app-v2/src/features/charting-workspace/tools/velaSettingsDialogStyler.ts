@@ -72,7 +72,7 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
-const STYLE_REV = '4';
+const STYLE_REV = '5';
 
 const lastTabByToolType = new Map<string, SettingsTabId>();
 let panelStylerPatched = false;
@@ -148,6 +148,36 @@ export function velaBandsToVisibilityState(showOn?: readonly string[] | null): V
     weeks: { show: set.has('W'), min: 1, max: 52 },
     months: { show: set.has('M'), min: 1, max: 12 },
   };
+}
+
+const INTRADAY_BANDS = ['s', '1', '5', '15'] as const;
+const HIGHER_BANDS = ['60', '240', 'D', 'W', 'M'] as const;
+
+export type VisibilityPresetMode = 'all' | 'intraday' | 'higher' | 'custom';
+
+/**
+ * Resolves the active Visibility tab preset button. Explicit `Custom` selection takes precedence
+ * even when the underlying `showOn` bands still match `All`, `Intraday`, or `1H+`.
+ */
+export function resolveVisibilityPresetMode(
+  showOn?: readonly string[] | null,
+  pickedCustom = false
+): VisibilityPresetMode {
+  if (pickedCustom) return 'custom';
+  if (!showOn || showOn.length === VELA_TIMEFRAME_BANDS.length) return 'all';
+  if (
+    showOn.length === INTRADAY_BANDS.length &&
+    INTRADAY_BANDS.every((k) => showOn.includes(k))
+  ) {
+    return 'intraday';
+  }
+  if (
+    showOn.length === HIGHER_BANDS.length &&
+    HIGHER_BANDS.every((k) => showOn.includes(k))
+  ) {
+    return 'higher';
+  }
+  return 'custom';
 }
 
 export function visibilityStateToVelaBands(state: VisibilityDialogState): string[] | undefined {
@@ -724,7 +754,7 @@ function ensureDialogStyles(): void {
   cursor: not-allowed;
 }
 
-/* Visibility presets & Vela timeframe band chips (restores all default Vela options) */
+/* Visibility presets */
 .fx-dsp-vis-presets {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -755,55 +785,6 @@ function ensureDialogStyles(): void {
   background: var(--vela-fg-bright);
   border-color: var(--vela-fg-bright);
   color: var(--vela-bg);
-}
-.fx-dsp-vis-bands-wrap {
-  margin-top: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--vela-border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.fx-dsp-vis-bands {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-}
-.fx-dsp-vis-band {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
-  position: relative;
-  height: 30px;
-  border-radius: 7px;
-  border: 1px solid var(--vela-border-strong, var(--vela-border));
-  background: var(--vela-bg);
-  color: var(--vela-fg-muted);
-  font-size: 12px;
-  font-weight: 500;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.fx-dsp-vis-band:hover {
-  background: var(--vela-hover);
-  color: var(--vela-fg-bright);
-}
-.fx-dsp-vis-band[aria-pressed='true'] {
-  background: var(--vela-hover-strong, rgba(41, 98, 255, 0.14));
-  border-color: var(--vela-fg-bright);
-  color: var(--vela-fg-bright);
-  font-weight: 600;
-}
-.fx-dsp-vis-band[data-current='true']::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #2962ff;
 }
 
 /* Text tab */
@@ -1799,49 +1780,12 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
     };
   }
 
-  // 5. Visibility tab: clean dual-range sliders + restored Vela presets & exact band chips (no Ranges)
+  // 5. Visibility tab: clean dual-range sliders + quick presets (no Ranges, no Timeframe Bands)
   if (typeof panelProto.showOnFold === 'function') {
-    const INTRADAY_BANDS = ['s', '1', '5', '15'];
-    const HIGHER_BANDS = ['60', '240', 'D', 'W', 'M'];
-    const BAND_SHORT_LABELS: Record<string, string> = {
-      s: 'Sec',
-      '1': '1m',
-      '5': '5m',
-      '15': '15m',
-      '60': '1H',
-      '240': '4H',
-      D: 'D',
-      W: 'W',
-      M: 'M',
-    };
-    const resolveCurrentBand = (barMs: number): string | null => {
-      if (!(barMs > 0)) return null;
-      const MIN = 60_000;
-      const HOUR = 60 * MIN;
-      const DAY = 24 * HOUR;
-      const thresholds: Array<[string, number]> = [
-        ['s', 0],
-        ['1', MIN],
-        ['5', 5 * MIN],
-        ['15', 15 * MIN],
-        ['60', HOUR],
-        ['240', 4 * HOUR],
-        ['D', DAY],
-        ['W', 7 * DAY],
-        ['M', 28 * DAY],
-      ];
-      let found: string | null = null;
-      for (const [k, from] of thresholds) {
-        if (barMs >= from) found = k;
-      }
-      return found;
-    };
-
     panelProto.showOnFold = function (this: PanelProtoLike, b) {
       const list = document.createElement('div');
       list.className = 'fx-dsp-vis-list';
 
-      const currentBand = resolveCurrentBand(this.env?.chartBarMs?.() ?? 0);
       let pickedCustom = false;
 
       const getState = (): VisibilityDialogState => {
@@ -2029,76 +1973,15 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         });
       }
 
-      // Per-band toggle chips (exact Vela showOn bands with active-chart indicator dot)
-      const bandsWrap = document.createElement('div');
-      bandsWrap.className = 'fx-dsp-vis-bands-wrap';
-      const bandsLab = document.createElement('div');
-      bandsLab.className = 'fx-dsp-subheading';
-      bandsLab.textContent = 'Timeframe Bands';
-      const bandsGrid = document.createElement('div');
-      bandsGrid.className = 'fx-dsp-vis-bands';
-      const bandButtons: Array<{ key: string; btn: HTMLButtonElement }> = [];
-      for (const band of VELA_TIMEFRAME_BANDS) {
-        const bBtn = document.createElement('button');
-        bBtn.type = 'button';
-        bBtn.className = 'fx-dsp-vis-band';
-        bBtn.textContent = BAND_SHORT_LABELS[band.key] ?? band.label;
-        if (band.key === currentBand) {
-          bBtn.dataset.current = 'true';
-          bBtn.title = `${band.label} (current chart timeframe)`;
-        } else {
-          bBtn.title = band.label;
-        }
-        bBtn.addEventListener('click', () => {
-          pickedCustom = true;
-          const cur = b.live().showOn ?? VELA_TIMEFRAME_BANDS.map((t) => t.key);
-          const set = new Set(cur);
-          if (set.has(band.key)) set.delete(band.key);
-          else set.add(band.key);
-          const next = VELA_TIMEFRAME_BANDS.map((t) => t.key).filter((k) => set.has(k));
-          const finalBands = next.length === VELA_TIMEFRAME_BANDS.length ? undefined : next;
-          const d = b.live();
-          if (d && typeof d === 'object') {
-            visibilityStateByDrawing.set(d, velaBandsToVisibilityState(finalBands));
-          }
-          b.edit({ showOn: finalBands });
-          syncAll();
-        });
-        bandsGrid.appendChild(bBtn);
-        bandButtons.push({ key: band.key, btn: bBtn });
-      }
-      bandsWrap.append(bandsLab, bandsGrid);
-      list.appendChild(bandsWrap);
-
-      const getPresetMode = (showOn?: readonly string[] | null): string => {
-        if (!showOn || showOn.length === VELA_TIMEFRAME_BANDS.length) return pickedCustom ? 'custom' : 'all';
-        if (
-          showOn.length === INTRADAY_BANDS.length &&
-          INTRADAY_BANDS.every((k) => showOn.includes(k))
-        ) {
-          return 'intraday';
-        }
-        if (
-          showOn.length === HIGHER_BANDS.length &&
-          HIGHER_BANDS.every((k) => showOn.includes(k))
-        ) {
-          return 'higher';
-        }
-        return 'custom';
-      };
-
       const syncAll = () => {
         const showOn = b.live().showOn;
-        const mode = getPresetMode(showOn);
+        const mode = resolveVisibilityPresetMode(showOn, pickedCustom);
         for (const [id, pBtn] of presetButtons.entries()) {
           pBtn.setAttribute('aria-pressed', String(id === mode));
         }
         const state = getState();
         ticksCtl.setChecked(state.ticks);
         for (const fn of unitSyncers) fn(state);
-        for (const { key, btn } of bandButtons) {
-          btn.setAttribute('aria-pressed', String(!showOn || showOn.includes(key)));
-        }
       };
       syncAll();
       b.watch(syncAll);

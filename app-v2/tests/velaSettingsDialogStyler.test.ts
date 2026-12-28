@@ -7,6 +7,7 @@ import {
   fontSizeValueToLabel,
   lineDashArrayForStyle,
   resolveInitialSettingsTab,
+  resolveVisibilityPresetMode,
   velaBandsToVisibilityState,
   visibilityStateToVelaBands,
 } from '../src/features/charting-workspace/tools/velaSettingsDialogStyler.ts';
@@ -91,4 +92,14 @@ test('velaSettingsDialogStyler - visibility slider state maps cleanly to and fro
   assert.equal(roundTrip.days.show, true);
   assert.equal(roundTrip.weeks.show, false);
   assert.equal(roundTrip.months.show, false);
+});
+
+test('velaSettingsDialogStyler - Custom preset activates from All, Intraday, and 1H+', () => {
+  assert.equal(resolveVisibilityPresetMode(undefined, false), 'all');
+  assert.equal(resolveVisibilityPresetMode(undefined, true), 'custom');
+  assert.equal(resolveVisibilityPresetMode(['s', '1', '5', '15'], false), 'intraday');
+  assert.equal(resolveVisibilityPresetMode(['s', '1', '5', '15'], true), 'custom');
+  assert.equal(resolveVisibilityPresetMode(['60', '240', 'D', 'W', 'M'], false), 'higher');
+  assert.equal(resolveVisibilityPresetMode(['60', '240', 'D', 'W', 'M'], true), 'custom');
+  assert.equal(resolveVisibilityPresetMode(['15', '60'], false), 'custom');
 });
