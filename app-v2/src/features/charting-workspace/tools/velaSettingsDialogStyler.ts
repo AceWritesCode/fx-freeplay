@@ -2544,13 +2544,7 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         saveTemplate: (name: string) => {
           const d = b.live();
           if (d?.type && name.trim()) {
-            const fullSnap = captureFullTemplateSnapshot({
-              type: d.type,
-              style: d.style as Record<string, unknown> | undefined,
-              text: d.text as Record<string, unknown> | undefined,
-              showOn: d.showOn,
-              serialize: d.serialize,
-            });
+            const fullSnap = captureFullTemplateSnapshot(d);
             saveDrawingTemplateSnapshot(d.type, name, fullSnap);
           }
           origActions.saveTemplate?.(name);
