@@ -43,6 +43,10 @@ import {
   registerVelaPositionLayerContext,
 } from '../tools/rr/velaPositionEnhancer.ts';
 import {
+  installVelaLineEnhancements,
+  registerVelaLineEnhancements,
+} from '../tools/line/velaLineEnhancer.ts';
+import {
   applyPrependedBarsToChart,
   clearExhaustedHistory,
   getLatestChartBars,
@@ -1340,6 +1344,7 @@ export const VelaNativeMultiChart = forwardRef<
                 mintick: prep.mintick,
                 pricescale: prep.pricescale,
               });
+              registerVelaLineEnhancements(targetCell.chart ?? cellCast.inner);
               const isLatestApply = verifiedApplySeqRef.current.get(cellId) === seq;
               if (isLatestApply) {
                 applyingVerifiedDatasetRef.current.delete(cellId);
@@ -2274,6 +2279,7 @@ export const VelaNativeMultiChart = forwardRef<
         workspaceRef.current = ws;
         disableVelaBuiltInHistoryShortcuts(ws);
         installVelaPositionEnhancements();
+        installVelaLineEnhancements();
 
         // Clear inline c1Data market.data reference once seeded so DrawingSeriesService (Magnifier)
         // sees an active DataProvider feed instead of offline-data mode.
@@ -2286,6 +2292,7 @@ export const VelaNativeMultiChart = forwardRef<
                 registerVelaPositionLayerContext(c.chart, {
                   symbol: c.symbol || seedSymbol,
                 });
+                registerVelaLineEnhancements(c.chart);
               }
             }
           }

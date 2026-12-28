@@ -21,6 +21,10 @@ import {
   installVelaPositionEnhancements,
   registerVelaPositionLayerContext,
 } from '../tools/rr/velaPositionEnhancer.ts';
+import {
+  installVelaLineEnhancements,
+  registerVelaLineEnhancements,
+} from '../tools/line/velaLineEnhancer.ts';
 import { installLeftEdgeBackfillOnChart } from './leftEdgeBackfill.ts';
 import { loadVelaSymbolConfig } from './velaSymbolSettings.ts';
 import {
@@ -841,6 +845,7 @@ export async function mountVelaChart(
 
   ensureRendererDefaults(deps?.registerDefaults);
   installVelaPositionEnhancements();
+  installVelaLineEnhancements();
 
   const feed = createVelaMarketDataFeed(dataset);
   const providerAdapter = useCustomFactory ? null : createVelaDataProvider(dataset);
@@ -911,6 +916,7 @@ export async function mountVelaChart(
     mintick: dataset.mintick,
     pricescale: dataset.pricescale,
   });
+  registerVelaLineEnhancements(chart);
   installLeftEdgeBackfillOnChart(chart, () => ({
     symbol: dataset.symbol,
     timeframe: dataset.velaTimeframe,
