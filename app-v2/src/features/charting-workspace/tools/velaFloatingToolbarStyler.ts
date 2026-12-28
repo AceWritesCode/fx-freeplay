@@ -1,5 +1,5 @@
 const TOOLBAR_STYLE_ID = 'fx-vela-dpop-theme';
-const TOOLBAR_STYLE_REV = '1';
+const TOOLBAR_STYLE_REV = '2';
 
 // 2x2 grid with "+" icon matching TradingView's Templates toolbar button.
 const TEMPLATE_ICON_SVG =
@@ -90,6 +90,112 @@ function ensureToolbarStyles(): void {
 
 .fx-dpop-template-btn {
   color: var(--vela-fg-bright) !important;
+}
+
+/* Styles for Vela's native templates menu (needed when opened before the settings dialog) */
+.vela-dsp-menu {
+  min-width: 210px !important;
+  max-height: 320px !important;
+  overflow-y: auto !important;
+  padding: 5px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--vela-border-strong, var(--vela-border)) !important;
+  background: var(--vela-bg) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2) !important;
+  color: var(--vela-fg-bright) !important;
+}
+.vela-dsp-mh {
+  padding: 6px 8px 4px !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.05em !important;
+  text-transform: uppercase !important;
+  color: var(--vela-fg-muted) !important;
+}
+.vela-dsp-mi {
+  all: unset;
+  box-sizing: border-box !important;
+  cursor: pointer !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  padding: 0 8px !important;
+  height: 32px !important;
+  border-radius: 7px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: var(--vela-fg-bright) !important;
+  text-align: left !important;
+}
+.vela-dsp-mi:hover,
+.vela-dsp-mi:focus-visible {
+  background: var(--vela-hover-strong, var(--vela-hover)) !important;
+}
+.vela-dsp-mi[data-current] {
+  background: var(--vela-hover) !important;
+  font-weight: 600 !important;
+}
+.vela-dsp-mi-t {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+.vela-dsp-mi-dot {
+  flex: none !important;
+  width: 14px !important;
+  height: 14px !important;
+  border-radius: 4px !important;
+  border: 1px solid var(--vela-border-strong, var(--vela-border)) !important;
+}
+.vela-dsp-mi-x {
+  all: unset;
+  cursor: pointer !important;
+  flex: none !important;
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 5px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: var(--vela-fg-muted) !important;
+}
+.vela-dsp-mi-x:hover {
+  background: var(--vela-hover) !important;
+  color: #ef4444 !important;
+}
+.vela-dsp-msep {
+  height: 1px !important;
+  background: var(--vela-border) !important;
+  margin: 4px 2px !important;
+}
+.vela-dsp-mname {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 4px !important;
+}
+.vela-dsp-mname > input {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 30px !important;
+  box-sizing: border-box !important;
+  padding: 0 8px !important;
+  border-radius: 7px !important;
+  border: 1px solid var(--vela-border-strong, var(--vela-border)) !important;
+  background: var(--vela-bg) !important;
+  color: var(--vela-fg-bright) !important;
+  font: inherit !important;
+  outline: none !important;
+}
+.vela-dsp-mname > input:focus {
+  border-color: #2962ff !important;
+  box-shadow: 0 0 0 1px #2962ff !important;
 }
 `;
   if (!existing) {
