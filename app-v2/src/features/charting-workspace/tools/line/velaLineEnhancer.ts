@@ -553,15 +553,16 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
   };
 
   proto.paintOne = function (ctx, d, proj, theme) {
+    const strokeFn = this.stroke;
     const canSplit =
-      d?.type &&
-      SPLIT_LINE_TYPES.has(d.type) &&
+      Boolean(d?.type) &&
+      SPLIT_LINE_TYPES.has(d.type!) &&
       resolveLineTextSide(d.text?.side) === 'on' &&
       Boolean(d.text?.value?.trim()) &&
       d.id !== this.targets?.mutedLabel &&
-      typeof this.stroke === 'function';
+      typeof strokeFn === 'function';
 
-    if (!canSplit) {
+    if (!canSplit || !strokeFn) {
       return origPaintOne.call(this, ctx, d, proj, theme);
     }
 
@@ -590,7 +591,7 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
 
     const segments = splitLineAroundGap(geom.renderedLine, geom.gapStartDist, geom.gapEndDist);
     if (segments.length > 0) {
-      this.stroke(ctx, d.style, () => {
+      strokeFn.call(this, ctx, d.style, () => {
         for (const seg of segments) {
           ctx.moveTo(seg.x1, seg.y1);
           ctx.lineTo(seg.x2, seg.y2);
