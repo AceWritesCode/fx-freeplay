@@ -26,6 +26,7 @@ import {
   registerVelaLineEnhancements,
 } from '../tools/line/velaLineEnhancer.ts';
 import { registerVelaSettingsDialogStyler } from '../tools/velaSettingsDialogStyler.ts';
+import { registerVelaFloatingToolbarStyler } from '../tools/velaFloatingToolbarStyler.ts';
 import { installLeftEdgeBackfillOnChart } from './leftEdgeBackfill.ts';
 import { loadVelaSymbolConfig } from './velaSymbolSettings.ts';
 import {
@@ -919,6 +920,7 @@ export async function mountVelaChart(
   });
   registerVelaLineEnhancements(chart);
   registerVelaSettingsDialogStyler(chart);
+  registerVelaFloatingToolbarStyler(chart);
   installLeftEdgeBackfillOnChart(chart, () => ({
     symbol: dataset.symbol,
     timeframe: dataset.velaTimeframe,

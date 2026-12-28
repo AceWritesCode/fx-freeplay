@@ -47,6 +47,7 @@ import {
   registerVelaLineEnhancements,
 } from '../tools/line/velaLineEnhancer.ts';
 import { registerVelaSettingsDialogStyler } from '../tools/velaSettingsDialogStyler.ts';
+import { registerVelaFloatingToolbarStyler } from '../tools/velaFloatingToolbarStyler.ts';
 import {
   applyPrependedBarsToChart,
   clearExhaustedHistory,
@@ -1347,6 +1348,7 @@ export const VelaNativeMultiChart = forwardRef<
               });
               registerVelaLineEnhancements(targetCell.chart ?? cellCast.inner);
               registerVelaSettingsDialogStyler(targetCell.chart ?? cellCast.inner);
+              registerVelaFloatingToolbarStyler(targetCell.chart ?? cellCast.inner);
               const isLatestApply = verifiedApplySeqRef.current.get(cellId) === seq;
               if (isLatestApply) {
                 applyingVerifiedDatasetRef.current.delete(cellId);
@@ -2296,6 +2298,7 @@ export const VelaNativeMultiChart = forwardRef<
                 });
                 registerVelaLineEnhancements(c.chart);
                 registerVelaSettingsDialogStyler(c.chart);
+                registerVelaFloatingToolbarStyler(c.chart);
               }
             }
           }
