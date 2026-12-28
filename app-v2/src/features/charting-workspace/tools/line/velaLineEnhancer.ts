@@ -62,10 +62,13 @@ export const LINE_TEXT_GAP_PAD = 3;
 export const ANCHOR_HANDLE_RADIUS = 4.5;
 export const ANCHOR_HANDLE_FILL = '#ffffff';
 export const ANCHOR_HANDLE_BORDER = '#2196F3';
+export const LINE_PLACEHOLDER_TEXT = '+ Add text';
+export const LINE_PLACEHOLDER_COLOR = 'rgba(132, 142, 156, 0.85)';
 
 let trendLineProtoPatched = false;
 let painterProtoPatched = false;
 let linePanelProtoPatched = false;
+let lineLayerProtoPatched = false;
 
 export function lineFontSize(size?: string | null): number {
   switch (size) {
@@ -346,9 +349,65 @@ export function computeLineLabelGeometry(params: ComputeLineLabelParams): LineLa
   };
 }
 
+interface PainterTargetsLike {
+  selected?: Set<string>;
+  hovered?: string | null;
+  dragged?: string | null;
+  mutedLabel?: string | null;
+}
+
+/**
+ * Hit-tests a canvas point against a rotated line label / `+ Add text` placeholder box.
+ */
+export function hitTestLineLabel(
+  px: number,
+  py: number,
+  geom: LineLabelGeometry,
+  maxWidth: number,
+  lineCount: number,
+  fontSize: number,
+  pad = 4
+): boolean {
+  const dx = px - geom.anchorX;
+  const dy = py - geom.anchorY;
+  const cos = Math.cos(-geom.angle);
+  const sin = Math.sin(-geom.angle);
+  const lx = dx * cos - dy * sin;
+  const ly = dx * sin + dy * cos;
+
+  const w = Math.max(8, maxWidth);
+  let left = -w / 2;
+  let right = w / 2;
+  if (geom.align === 'left') {
+    left = 0;
+    right = w;
+  } else if (geom.align === 'right') {
+    left = -w;
+    right = 0;
+  }
+
+  const lines = Math.max(1, lineCount);
+  const top = geom.firstLineY - fontSize / 2;
+  const bottom = geom.firstLineY + (lines - 1) * geom.lineHeight + fontSize / 2;
+
+  return lx >= left - pad && lx <= right + pad && ly >= top - pad && ly <= bottom + pad;
+}
+
+export function shouldShowLinePlaceholder(
+  d: DrawingLike | null | undefined,
+  targets?: PainterTargetsLike
+): boolean {
+  if (!d?.id || !d.type || !ENHANCED_LINE_TYPES.has(d.type)) return false;
+  if (d.text?.value && d.text.value.trim() !== '') return false;
+  if (targets?.mutedLabel === d.id) return false;
+  return Boolean(targets?.selected?.has(d.id) || targets?.hovered === d.id);
+}
+
 interface DrawingLike {
   id?: string;
   type?: string;
+  locked?: boolean;
+  visible?: boolean;
   style?: {
     lineColor?: string;
     lineWidth?: number;
@@ -369,6 +428,8 @@ interface DrawingLike {
   };
   extension?: () => 'none' | 'left' | 'right' | 'both';
   handlePoints?: (proj: unknown) => Array<[number, number]>;
+  applySettings?: (patch: Record<string, unknown>) => void;
+  serialize?: () => unknown;
 }
 
 interface ProjectorLike {
@@ -397,9 +458,10 @@ function getLineExtension(d: DrawingLike): 'none' | 'left' | 'right' | 'both' {
 function measureDrawingText(
   ctx: CanvasRenderingContext2D,
   d: DrawingLike,
-  theme: ThemeLike
+  theme: ThemeLike,
+  overrideValue?: string
 ): { lines: string[]; font: string; fontSize: number; maxWidth: number } | null {
-  const value = d.text?.value;
+  const value = overrideValue !== undefined ? overrideValue : d.text?.value;
   if (!value || !value.trim()) return null;
   const fs = lineFontSize(d.text?.size);
   const font = `${d.text?.bold ? 'bold ' : ''}${d.text?.italic ? 'italic ' : ''}${fs}px ${theme.fontFamily}`;
@@ -495,7 +557,8 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
       to: [number, number],
       style: DrawingLike['style']
     ) => void;
-    targets?: { mutedLabel?: string | null };
+    targets?: PainterTargetsLike;
+    _fxMutedLineLabelId?: string | null;
   };
   if (!proto || typeof proto.paintOne !== 'function' || typeof proto.paintLabel !== 'function') {
     return;
@@ -527,9 +590,18 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     if (!d?.type || !ENHANCED_LINE_TYPES.has(d.type)) {
       return origPaintLabel.call(this, ctx, d, proj, theme);
     }
-    if (!d.text?.value || d.id === this.targets?.mutedLabel) return;
+    if (d.id === this.targets?.mutedLabel || d.id === this._fxMutedLineLabelId) return;
+    const hasActualText = Boolean(d.text?.value && d.text.value.trim() !== '');
+    const isPlaceholder = !hasActualText && shouldShowLinePlaceholder(d, this.targets);
+    if (!hasActualText && !isPlaceholder) return;
+
     const pts = d.handlePoints?.(proj) ?? [];
-    const measured = measureDrawingText(ctx, d, theme);
+    const measured = measureDrawingText(
+      ctx,
+      d,
+      theme,
+      isPlaceholder ? LINE_PLACEHOLDER_TEXT : undefined
+    );
     if (!measured) return;
 
     const geom = computeLineLabelGeometry({
@@ -538,8 +610,8 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
       extend: getLineExtension(d),
       width: proj.width,
       height: proj.height,
-      place: d.text.place,
-      side: d.text.side,
+      place: d.text?.place,
+      side: d.text?.side,
       fontSize: measured.fontSize,
       lineCount: measured.lines.length,
       lineWidth: d.style?.lineWidth ?? 1,
@@ -547,7 +619,7 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     });
     if (!geom) return;
 
-    const side = resolveLineTextSide(d.text.side);
+    const side = resolveLineTextSide(d.text?.side);
     const shouldHalo = side === 'on' && !SPLIT_LINE_TYPES.has(d.type);
 
     ctx.save();
@@ -568,7 +640,7 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
       });
     }
 
-    ctx.fillStyle = d.text.color ?? theme.textColor;
+    ctx.fillStyle = isPlaceholder ? LINE_PLACEHOLDER_COLOR : (d.text?.color ?? theme.textColor);
     measured.lines.forEach((line, i) => {
       ctx.fillText(line, 0, geom.firstLineY + i * geom.lineHeight);
     });
@@ -577,12 +649,15 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
 
   proto.paintOne = function (ctx, d, proj, theme) {
     const strokeFn = this.stroke;
+    const isMuted = d.id === this.targets?.mutedLabel || d.id === this._fxMutedLineLabelId;
+    const hasActualText = Boolean(d.text?.value && d.text.value.trim() !== '');
+    const isPlaceholder = !hasActualText && !isMuted && shouldShowLinePlaceholder(d, this.targets);
     const canSplit =
       Boolean(d?.type) &&
       SPLIT_LINE_TYPES.has(d.type!) &&
       resolveLineTextSide(d.text?.side) === 'on' &&
-      Boolean(d.text?.value?.trim()) &&
-      d.id !== this.targets?.mutedLabel &&
+      (hasActualText || isPlaceholder) &&
+      !isMuted &&
       typeof strokeFn === 'function';
 
     if (!canSplit || !strokeFn) {
@@ -590,7 +665,12 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     }
 
     const pts = d.handlePoints?.(proj) ?? [];
-    const measured = measureDrawingText(ctx, d, theme);
+    const measured = measureDrawingText(
+      ctx,
+      d,
+      theme,
+      isPlaceholder ? LINE_PLACEHOLDER_TEXT : undefined
+    );
     if (!measured) {
       return origPaintOne.call(this, ctx, d, proj, theme);
     }
@@ -785,6 +865,303 @@ function installLinePanelEnhancements(userDrawings: { popup?: { panel?: object }
   linePanelProtoPatched = true;
 }
 
+interface LineInlineEditorState {
+  el: HTMLTextAreaElement;
+  id: string;
+  initial: string;
+  stored: string;
+}
+
+interface DrawingLayerLike {
+  painter?: { _fxMutedLineLabelId?: string | null };
+  popup?: { panel?: object; contains?: (target: EventTarget | null) => boolean };
+  ctx?: CanvasRenderingContext2D | null;
+  overlayHost?: HTMLElement | null;
+  activeTool?: string | null;
+  eraserMode?: boolean;
+  measureMode?: boolean;
+  hoveredId?: string | null;
+  selectedIds?: Set<string>;
+  drawings?: DrawingLike[];
+  deps?: {
+    projector?: () => ProjectorLike;
+    theme?: () => ThemeLike;
+  };
+  interaction?: {
+    isPlacing?: () => boolean;
+    isDragging?: () => boolean;
+  };
+  onScreen?: () => DrawingLike[];
+  render?: () => void;
+  emit?: (event: { kind: string; doc?: unknown }) => void;
+  updateHover?: (x: number, y: number, mod?: boolean) => void;
+  cursorAt?: (x: number, y: number) => string | null;
+  pointerDown?: (x: number, y: number, snap?: string, shift?: boolean, mod?: boolean) => void;
+}
+
+const activeLineEditors = new WeakMap<object, LineInlineEditorState>();
+
+function findLinePlaceholderAt(
+  layer: DrawingLayerLike,
+  x: number,
+  y: number,
+  extraHoveredId?: string | null
+): DrawingLike | null {
+  const ctx = layer.ctx;
+  const proj = layer.deps?.projector?.();
+  const theme = layer.deps?.theme?.();
+  const drawings = layer.onScreen?.();
+  if (!ctx || !proj || !theme || !Array.isArray(drawings)) return null;
+
+  const targets: PainterTargetsLike = {
+    selected: layer.selectedIds,
+    hovered: layer.hoveredId ?? extraHoveredId ?? null,
+  };
+
+  for (let i = drawings.length - 1; i >= 0; i -= 1) {
+    const d = drawings[i];
+    if (!d?.visible || d.locked || !shouldShowLinePlaceholder(d, targets)) continue;
+    const pts = d.handlePoints?.(proj) ?? [];
+    const measured = measureDrawingText(ctx, d, theme, LINE_PLACEHOLDER_TEXT);
+    if (!measured) continue;
+    const geom = computeLineLabelGeometry({
+      type: d.type!,
+      pts,
+      extend: getLineExtension(d),
+      width: proj.width,
+      height: proj.height,
+      place: d.text?.place,
+      side: d.text?.side,
+      fontSize: measured.fontSize,
+      lineCount: measured.lines.length,
+      lineWidth: d.style?.lineWidth ?? 1,
+      textWidth: measured.maxWidth,
+    });
+    if (geom && hitTestLineLabel(x, y, geom, measured.maxWidth, measured.lines.length, measured.fontSize, 5)) {
+      return d;
+    }
+  }
+  return null;
+}
+
+function positionLineEditorEl(
+  layer: DrawingLayerLike,
+  el: HTMLTextAreaElement,
+  d: DrawingLike
+): boolean {
+  const ctx = layer.ctx;
+  const proj = layer.deps?.projector?.();
+  const theme = layer.deps?.theme?.();
+  if (!ctx || !proj || !theme || !d.type) return false;
+
+  const displayText = el.value || LINE_PLACEHOLDER_TEXT;
+  const measured = measureDrawingText(ctx, d, theme, displayText);
+  if (!measured) return false;
+
+  const pts = d.handlePoints?.(proj) ?? [];
+  const geom = computeLineLabelGeometry({
+    type: d.type,
+    pts,
+    extend: getLineExtension(d),
+    width: proj.width,
+    height: proj.height,
+    place: d.text?.place,
+    side: d.text?.side,
+    fontSize: measured.fontSize,
+    lineCount: measured.lines.length,
+    lineWidth: d.style?.lineWidth ?? 1,
+    textWidth: measured.maxWidth,
+  });
+  if (!geom) return false;
+
+  const lineCount = measured.lines.length;
+  const widthPx = Math.max(40, Math.ceil(measured.maxWidth + 10));
+  const heightPx = Math.max(measured.fontSize + 4, lineCount * geom.lineHeight);
+  const topOffset = geom.firstLineY - geom.lineHeight / 2;
+  const tx = geom.align === 'left' ? '0%' : geom.align === 'right' ? '-100%' : '-50%';
+  const originX = geom.align === 'left' ? '0%' : geom.align === 'right' ? '100%' : '50%';
+
+  el.style.position = 'absolute';
+  el.style.left = `${geom.anchorX}px`;
+  el.style.top = `${geom.anchorY}px`;
+  el.style.width = `${widthPx}px`;
+  el.style.height = `${heightPx}px`;
+  el.style.transformOrigin = `${originX} 0%`;
+  el.style.transform = `rotate(${geom.angle}rad) translate(${tx}, ${topOffset}px)`;
+  el.style.font = measured.font;
+  el.style.lineHeight = `${geom.lineHeight}px`;
+  el.style.textAlign = geom.align;
+  el.style.color = d.text?.color ?? theme.textColor;
+  el.style.background = 'transparent';
+  el.style.border = 'none';
+  el.style.outline = 'none';
+  el.style.padding = '0';
+  el.style.margin = '0';
+  el.style.resize = 'none';
+  el.style.overflow = 'hidden';
+  el.style.whiteSpace = 'pre';
+  el.style.zIndex = '25';
+  el.style.pointerEvents = 'auto';
+  el.style.boxSizing = 'border-box';
+  return true;
+}
+
+function closeLineInlineEditor(layer: DrawingLayerLike, commit: boolean): void {
+  const ed = activeLineEditors.get(layer);
+  if (!ed) return;
+  activeLineEditors.delete(layer);
+  ed.el.remove();
+
+  const d = layer.drawings?.find((item) => item.id === ed.id);
+  if (d) {
+    const nextValue = commit ? ed.el.value : ed.initial;
+    d.applySettings?.({ 'text.value': nextValue });
+    if (nextValue !== ed.stored) {
+      layer.emit?.({ kind: 'edit', doc: d.serialize?.() });
+    }
+  }
+  layer.render?.();
+}
+
+function openLineInlineEditor(layer: DrawingLayerLike, d: DrawingLike): void {
+  if (!d.id || !layer.overlayHost) return;
+  closeLineInlineEditor(layer, true);
+
+  const initial = d.text?.value ?? '';
+  const ta = document.createElement('textarea');
+  ta.value = initial;
+  ta.placeholder = LINE_PLACEHOLDER_TEXT;
+  ta.spellcheck = false;
+
+  if (!positionLineEditorEl(layer, ta, d)) return;
+
+  const syncLive = () => {
+    const ed = activeLineEditors.get(layer);
+    const liveDrawing = layer.drawings?.find((item) => item.id === ed?.id);
+    if (!ed || !liveDrawing) return;
+    liveDrawing.applySettings?.({ 'text.value': ta.value });
+    positionLineEditorEl(layer, ta, liveDrawing);
+    layer.render?.();
+  };
+
+  ta.addEventListener('input', syncLive);
+  ta.addEventListener('pointerdown', (e) => e.stopPropagation());
+  ta.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      closeLineInlineEditor(layer, true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeLineInlineEditor(layer, false);
+    }
+  });
+  ta.addEventListener('blur', (e) => {
+    if (layer.popup?.contains?.(e.relatedTarget)) {
+      const ed = activeLineEditors.get(layer);
+      const liveDrawing = layer.drawings?.find((item) => item.id === ed?.id);
+      if (ed && liveDrawing) {
+        liveDrawing.applySettings?.({ 'text.value': ta.value });
+        if (ta.value !== ed.stored) {
+          ed.stored = ta.value;
+          layer.emit?.({ kind: 'edit', doc: liveDrawing.serialize?.() });
+        }
+      }
+      return;
+    }
+    closeLineInlineEditor(layer, true);
+  });
+
+  layer.overlayHost.appendChild(ta);
+  activeLineEditors.set(layer, { el: ta, id: d.id, initial, stored: initial });
+  layer.render?.();
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+
+function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): void {
+  if (lineLayerProtoPatched) return;
+  const proto = Object.getPrototypeOf(userDrawings) as DrawingLayerLike;
+  if (
+    !proto ||
+    typeof proto.updateHover !== 'function' ||
+    typeof proto.cursorAt !== 'function' ||
+    typeof proto.pointerDown !== 'function' ||
+    typeof proto.render !== 'function'
+  ) {
+    return;
+  }
+
+  const origUpdateHover = proto.updateHover;
+  const origCursorAt = proto.cursorAt;
+  const origPointerDown = proto.pointerDown;
+  const origRender = proto.render;
+
+  proto.updateHover = function (this: DrawingLayerLike, x, y, mod = false) {
+    const prevHovered = this.hoveredId ?? null;
+    origUpdateHover.call(this, x, y, mod);
+    if (
+      this.hoveredId == null &&
+      !mod &&
+      this.activeTool == null &&
+      !this.interaction?.isPlacing?.() &&
+      !this.interaction?.isDragging?.()
+    ) {
+      const placeholderOwner = findLinePlaceholderAt(this, x, y, prevHovered);
+      if (placeholderOwner?.id) {
+        this.hoveredId = placeholderOwner.id;
+        if (this.hoveredId !== prevHovered) {
+          this.render?.();
+        }
+      }
+    }
+  };
+
+  proto.cursorAt = function (this: DrawingLayerLike, x, y) {
+    if (this.activeTool == null && !this.eraserMode && !this.measureMode) {
+      if (findLinePlaceholderAt(this, x, y)) {
+        return 'text';
+      }
+    }
+    return origCursorAt.call(this, x, y);
+  };
+
+  proto.pointerDown = function (this: DrawingLayerLike, x, y, snap = 'off', shift = false, mod = false) {
+    if (this.activeTool == null && !this.eraserMode && !this.measureMode && !mod) {
+      const hitPlaceholder = findLinePlaceholderAt(this, x, y);
+      if (hitPlaceholder) {
+        openLineInlineEditor(this, hitPlaceholder);
+        return;
+      }
+    }
+    return origPointerDown.call(this, x, y, snap, shift, mod);
+  };
+
+  proto.render = function (this: DrawingLayerLike) {
+    const ed = activeLineEditors.get(this);
+    const painter = this.painter;
+    if (ed && painter) {
+      const prevMuted = painter._fxMutedLineLabelId ?? null;
+      painter._fxMutedLineLabelId = ed.id;
+      try {
+        origRender.call(this);
+      } finally {
+        painter._fxMutedLineLabelId = prevMuted;
+      }
+      const liveDrawing = this.drawings?.find((item) => item.id === ed.id);
+      if (!liveDrawing) {
+        closeLineInlineEditor(this, false);
+      } else {
+        positionLineEditorEl(this, ed.el, liveDrawing);
+      }
+      return;
+    }
+    return origRender.call(this);
+  };
+
+  lineLayerProtoPatched = true;
+}
+
 /**
  * Registers Vela line-tool enhancements on the given chart instance.
  * Safe to call repeatedly across mounts and multi-chart cells.
@@ -792,10 +1169,10 @@ function installLinePanelEnhancements(userDrawings: { popup?: { panel?: object }
 export function registerVelaLineEnhancements(chart: unknown): void {
   installVelaLineEnhancements();
   const c = chart as {
-    rendererPort?: { userDrawings?: { painter?: Record<string, unknown>; popup?: { panel?: object } } };
+    rendererPort?: { userDrawings?: DrawingLayerLike };
     renderer?: {
-      renderer?: { userDrawings?: { painter?: Record<string, unknown>; popup?: { panel?: object } } };
-      userDrawings?: { painter?: Record<string, unknown>; popup?: { panel?: object } };
+      renderer?: { userDrawings?: DrawingLayerLike };
+      userDrawings?: DrawingLayerLike;
     };
   } | null | undefined;
   const userDrawings =
@@ -806,4 +1183,5 @@ export function registerVelaLineEnhancements(chart: unknown): void {
 
   installPainterEnhancements(userDrawings);
   installLinePanelEnhancements(userDrawings);
+  installLineInteractionEnhancements(userDrawings);
 }

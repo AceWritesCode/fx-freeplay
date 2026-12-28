@@ -7,7 +7,9 @@ import {
   LINE_TEXT_VERTICAL_GAP,
   computeLineLabelGeometry,
   extendLineEndpoints,
+  hitTestLineLabel,
   lineFontSize,
+  shouldShowLinePlaceholder,
   splitLineAroundGap,
 } from '../src/features/charting-workspace/tools/line/velaLineEnhancer.ts';
 
@@ -204,4 +206,55 @@ test('velaLineEnhancer - extendLineEndpoints and lineFontSize match Vela convent
 
   const ext = extendLineEndpoints(100, 100, 200, 200, 'right', 500, 400);
   assert.deepEqual(ext, { x1: 100, y1: 100, x2: 500, y2: 500 });
+});
+
+test('velaLineEnhancer - shouldShowLinePlaceholder only triggers for empty hovered/selected line tools', () => {
+  const emptyLine = { id: 'l1', type: 'trendline', text: { value: '' } };
+  assert.equal(shouldShowLinePlaceholder(emptyLine, {}), false);
+  assert.equal(shouldShowLinePlaceholder(emptyLine, { hovered: 'l1' }), true);
+  assert.equal(shouldShowLinePlaceholder(emptyLine, { selected: new Set(['l1']) }), true);
+  assert.equal(shouldShowLinePlaceholder(emptyLine, { hovered: 'l1', mutedLabel: 'l1' }), false);
+
+  const filledLine = { id: 'l2', type: 'trendline', text: { value: 'Support' } };
+  assert.equal(shouldShowLinePlaceholder(filledLine, { hovered: 'l2' }), false);
+
+  const box = { id: 'b1', type: 'box', text: { value: '' } };
+  assert.equal(shouldShowLinePlaceholder(box, { hovered: 'b1' }), false);
+});
+
+test('velaLineEnhancer - hitTestLineLabel handles aligned and rotated placeholder boxes', () => {
+  const geom = computeLineLabelGeometry({
+    type: 'trendline',
+    pts: [[100, 200], [300, 200]],
+    width: 800,
+    height: 600,
+    place: 'end',
+    side: 'on',
+    fontSize: 14,
+    lineCount: 1,
+    textWidth: 60,
+  })!;
+  // anchorX = 292.5, align = 'right' -> box spans [232.5, 292.5] horizontally, [193, 207] vertically
+  assert.equal(hitTestLineLabel(260, 200, geom, 60, 1, 14), true);
+  assert.equal(hitTestLineLabel(200, 200, geom, 60, 1, 14), false);
+  assert.equal(hitTestLineLabel(260, 220, geom, 60, 1, 14), false);
+
+  // Diagonal line centered label
+  const diag = computeLineLabelGeometry({
+    type: 'trendline',
+    pts: [[100, 100], [300, 300]],
+    width: 800,
+    height: 600,
+    place: 'middle',
+    side: 'above',
+    fontSize: 14,
+    lineCount: 1,
+    textWidth: 60,
+  })!;
+  const nx = Math.sin(diag.angle);
+  const ny = -Math.cos(diag.angle);
+  const labelCenterX = diag.anchorX - nx * diag.firstLineY;
+  const labelCenterY = diag.anchorY - ny * diag.firstLineY;
+  assert.equal(hitTestLineLabel(labelCenterX, labelCenterY, diag, 60, 1, 14), true);
+  assert.equal(hitTestLineLabel(100, 300, diag, 60, 1, 14), false);
 });
