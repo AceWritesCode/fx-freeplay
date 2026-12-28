@@ -72,7 +72,43 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
-const STYLE_REV = '5';
+const STYLE_REV = '6';
+
+const NO_POINT_TOOL_TYPES = new Set(['freehand', 'highlighter', 'vline', 'position']);
+const MAX_COORDINATE_POINTS = 8;
+
+const CHEV_UP_SM_ICON =
+  '<svg viewBox="0 0 10 6" width="10" height="6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 4.5 5 1.5l3.5 3"/></svg>';
+const CHEV_DOWN_SM_ICON =
+  '<svg viewBox="0 0 10 6" width="10" height="6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5 5 4.5l3.5-3"/></svg>';
+
+export function formatCoordinateLabel(index: number, hasPrice: boolean, hasBar: boolean): string {
+  const num = index + 1;
+  if (hasPrice && hasBar) return `#${num} (price, bar)`;
+  if (hasPrice) return `#${num} (price)`;
+  return `#${num} (bar)`;
+}
+
+export function computePriceStep(decimals: number): number {
+  const d = Math.max(0, Math.min(10, Math.trunc(Number.isFinite(decimals) ? decimals : 2)));
+  return d === 0 ? 1 : Number((10 ** -d).toFixed(d));
+}
+
+export function roundPriceToDecimals(value: number, decimals: number): number {
+  const d = Math.max(0, Math.min(10, Math.trunc(Number.isFinite(decimals) ? decimals : 2)));
+  return Number(value.toFixed(d));
+}
+
+interface CoordsLike {
+  timeToLogical?: (ms: number) => number;
+  logicalToTime?: (logical: number) => number;
+}
+
+interface RendererWithCoordsLike {
+  coords?: CoordsLike;
+}
+
+const rendererByPanel = new WeakMap<object, RendererWithCoordsLike>();
 
 const lastTabByToolType = new Map<string, SettingsTabId>();
 let panelStylerPatched = false;
@@ -931,6 +967,104 @@ function ensureDialogStyles(): void {
 }
 
 /* Coordinates tab */
+.fx-dsp-coords-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fx-dsp-coords-row {
+  display: grid;
+  grid-template-columns: minmax(112px, 126px) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.fx-dsp-coords-label {
+  font-size: 13.5px;
+  font-weight: 450;
+  color: var(--vela-fg-bright);
+  white-space: nowrap;
+}
+.fx-dsp-coords-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--vela-border-strong, var(--vela-border));
+  background: var(--vela-bg);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.fx-dsp-coords-field:hover {
+  border-color: var(--vela-fg-muted);
+}
+.fx-dsp-coords-field:focus-within {
+  border-color: #2962ff;
+  box-shadow: 0 0 0 1px #2962ff;
+}
+.vela-dsp .fx-dsp-coords-field input.fx-dsp-coords-input {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  height: 100% !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 26px 0 10px !important;
+  font-size: 13.5px !important;
+  font-variant-numeric: tabular-nums !important;
+  color: var(--vela-fg-bright) !important;
+  outline: none !important;
+  -moz-appearance: textfield !important;
+}
+.vela-dsp .fx-dsp-coords-field input.fx-dsp-coords-input::-webkit-outer-spin-button,
+.vela-dsp .fx-dsp-coords-field input.fx-dsp-coords-input::-webkit-inner-spin-button {
+  -webkit-appearance: none !important;
+  margin: 0 !important;
+}
+.fx-dsp-coords-spin {
+  position: absolute;
+  right: 4px;
+  top: 3px;
+  bottom: 3px;
+  width: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease;
+}
+.fx-dsp-coords-field:hover .fx-dsp-coords-spin,
+.fx-dsp-coords-field:focus-within .fx-dsp-coords-spin {
+  opacity: 1;
+  pointer-events: auto;
+}
+.fx-dsp-coords-step {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  width: 18px;
+  height: 12px;
+  border-radius: 3px;
+  color: var(--vela-fg-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fx-dsp-coords-step:hover {
+  color: var(--vela-fg-bright);
+  background: var(--vela-hover);
+}
+.fx-dsp-coords-ts {
+  font-size: 12px;
+  color: var(--vela-fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-left: 4px;
+}
 .vela-dsp .vela-dsp-pt {
   grid-template-columns: 48px minmax(0, 132px) minmax(0, 1fr) !important;
   min-height: 38px !important;
@@ -1283,6 +1417,7 @@ function applyTabsToPanel(
 interface SettingsDrawingLike {
   type?: string;
   showOn?: string[];
+  anchors?: Array<{ time: number; price: number }>;
   style?: {
     lineColor?: string;
     lineWidth?: number;
@@ -1303,6 +1438,7 @@ interface SettingsDrawingLike {
     side?: string;
   };
   schema?: () => { textIsContent?: boolean };
+  anchorSchema?: () => { slots?: Array<{ free?: string }> };
 }
 
 interface SettingsFieldLike {
@@ -1322,7 +1458,11 @@ interface SettingsBuilderLike {
 interface PanelProtoLike {
   el?: HTMLElement | null;
   ui?: { panel?: HTMLElement | null };
-  env?: { chartBarMs?: () => number };
+  env?: {
+    chartBarMs?: () => number;
+    timeZone?: () => string;
+    priceDecimals?: () => number | null;
+  };
   open?: (drawing: unknown, actions: unknown, anchor: unknown) => void;
   close?: () => void;
   styleBlock?: (b: SettingsBuilderLike, fields: SettingsFieldLike[], has: (p: string) => boolean) => unknown;
@@ -1599,20 +1739,26 @@ function buildTextToolbar(panel: PanelProtoLike, b: SettingsBuilderLike, has: (p
  */
 export function registerVelaSettingsDialogStyler(chart: unknown): void {
   ensureDialogStyles();
-  if (panelStylerPatched) return;
 
   const c = chart as {
-    rendererPort?: { userDrawings?: { popup?: { panel?: PanelProtoLike } } };
-    renderer?: {
-      renderer?: { userDrawings?: { popup?: { panel?: PanelProtoLike } } };
+    rendererPort?: RendererWithCoordsLike & { userDrawings?: { popup?: { panel?: PanelProtoLike } } };
+    renderer?: RendererWithCoordsLike & {
+      renderer?: RendererWithCoordsLike & { userDrawings?: { popup?: { panel?: PanelProtoLike } } };
       userDrawings?: { popup?: { panel?: PanelProtoLike } };
     };
   } | null | undefined;
+  const renderer = c?.rendererPort ?? c?.renderer?.renderer ?? c?.renderer;
   const panel =
     c?.rendererPort?.userDrawings?.popup?.panel ??
     c?.renderer?.renderer?.userDrawings?.popup?.panel ??
     c?.renderer?.userDrawings?.popup?.panel;
   if (!panel) return;
+
+  // Bind every chart's panel instance to its live renderer coords (multi-chart safe).
+  if (renderer) {
+    rendererByPanel.set(panel, renderer);
+  }
+  if (panelStylerPatched) return;
 
   const panelProto = Object.getPrototypeOf(panel) as PanelProtoLike;
   if (!panelProto || typeof panelProto.open !== 'function') return;
@@ -1772,11 +1918,270 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
     };
   }
 
-  // 4. Coordinates tab
+  // 4. Coordinates tab: TradingView-style `#1 (price, bar)` inputs with custom chevron steppers
   if (typeof panelProto.pointsFold === 'function') {
-    const orig = panelProto.pointsFold;
+    const origPointsFold = panelProto.pointsFold;
+    const formatTsTitle = (ms: number, timeZone: string, barMs: number): string => {
+      try {
+        const opts: Intl.DateTimeFormatOptions = {
+          timeZone: timeZone || 'UTC',
+          year: 'numeric',
+          month: 'short',
+          day: '2-digit',
+          ...(barMs < 86_400_000 ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
+        };
+        return new Intl.DateTimeFormat(undefined, opts).format(new Date(ms));
+      } catch {
+        return new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+      }
+    };
+
+    const makeCoordInput = (params: {
+      ariaLabel: string;
+      initial: string;
+      onStep: (deltaDir: 1 | -1, multiplier: number) => void;
+      onCommit: (raw: string) => void;
+      getResetValue: () => string;
+    }) => {
+      const wrap = document.createElement('div');
+      wrap.className = 'fx-dsp-coords-field';
+
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'fx-dsp-coords-input';
+      input.value = params.initial;
+      input.setAttribute('aria-label', params.ariaLabel);
+      input.step = 'any';
+
+      const spin = document.createElement('div');
+      spin.className = 'fx-dsp-coords-spin';
+
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'fx-dsp-coords-step';
+      upBtn.tabIndex = -1;
+      upBtn.setAttribute('aria-label', `Increase ${params.ariaLabel}`);
+      upBtn.innerHTML = CHEV_UP_SM_ICON;
+
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'fx-dsp-coords-step';
+      downBtn.tabIndex = -1;
+      downBtn.setAttribute('aria-label', `Decrease ${params.ariaLabel}`);
+      downBtn.innerHTML = CHEV_DOWN_SM_ICON;
+
+      const preventBlur = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      upBtn.addEventListener('pointerdown', preventBlur);
+      downBtn.addEventListener('pointerdown', preventBlur);
+      upBtn.addEventListener('mousedown', preventBlur);
+      downBtn.addEventListener('mousedown', preventBlur);
+      upBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        params.onStep(1, e.shiftKey ? 10 : 1);
+      });
+      downBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        params.onStep(-1, e.shiftKey ? 10 : 1);
+      });
+
+      input.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          params.onStep(1, e.shiftKey ? 10 : 1);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          params.onStep(-1, e.shiftKey ? 10 : 1);
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          params.onCommit(input.value);
+          input.blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          input.value = params.getResetValue();
+          input.blur();
+        }
+      });
+      input.addEventListener('focus', () => {
+        requestAnimationFrame(() => input.select());
+      });
+      input.addEventListener('change', () => params.onCommit(input.value));
+      input.addEventListener('blur', () => params.onCommit(input.value));
+
+      spin.append(upBtn, downBtn);
+      wrap.append(input, spin);
+      return { wrap, input };
+    };
+
     panelProto.pointsFold = function (this: PanelProtoLike, b) {
-      return tagSection(orig.call(this, b), 'coordinates');
+      const d = b.live();
+      const anchors = d?.anchors;
+      if (
+        !d?.type ||
+        NO_POINT_TOOL_TYPES.has(d.type) ||
+        !Array.isArray(anchors) ||
+        anchors.length === 0 ||
+        anchors.length > MAX_COORDINATE_POINTS
+      ) {
+        return null;
+      }
+      const slots = d.anchorSchema?.().slots;
+      if (!Array.isArray(slots)) {
+        return tagSection(origPointsFold.call(this, b), 'coordinates');
+      }
+      const free = (i: number) => slots[i]?.free ?? slots[slots.length - 1]?.free ?? 'both';
+      const shown = anchors.map((_, i) => i).filter((i) => free(i) !== 'none');
+      if (shown.length === 0) return null;
+
+      const list = document.createElement('div');
+      list.className = 'fx-dsp-coords-list';
+
+      const getDecimals = () => {
+        const raw = this.env?.priceDecimals?.();
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+          return Math.max(0, Math.min(10, Math.trunc(raw)));
+        }
+        return 2;
+      };
+      const getCoords = () => rendererByPanel.get(this)?.coords ?? null;
+      const getTz = () => this.env?.timeZone?.() ?? 'UTC';
+      const getBarMs = () => this.env?.chartBarMs?.() ?? 0;
+
+      shown.forEach((anchorIdx, displayIdx) => {
+        const slotFree = free(anchorIdx);
+        const hasPrice = slotFree !== 'x';
+        const hasBarSlot = slotFree !== 'y';
+        const coords = getCoords();
+        const hasEditableBar =
+          hasBarSlot &&
+          typeof coords?.timeToLogical === 'function' &&
+          typeof coords?.logicalToTime === 'function';
+
+        const row = document.createElement('div');
+        row.className = 'fx-dsp-coords-row';
+
+        const label = document.createElement('span');
+        label.className = 'fx-dsp-coords-label';
+        label.textContent = formatCoordinateLabel(displayIdx, hasPrice, hasBarSlot && hasEditableBar);
+        row.appendChild(label);
+
+        if (hasPrice) {
+          const fmtPrice = (val: number) => {
+            const dec = getDecimals();
+            return roundPriceToDecimals(val, dec).toFixed(dec);
+          };
+          const commitPrice = (val: number) => {
+            if (!Number.isFinite(val)) return;
+            const dec = getDecimals();
+            const rounded = roundPriceToDecimals(val, dec);
+            const cur = b.live().anchors?.[anchorIdx]?.price;
+            if (cur === rounded) return;
+            b.edit({ [`anchors.${anchorIdx}.price`]: rounded });
+          };
+          const priceCtl = makeCoordInput({
+            ariaLabel: `Point ${displayIdx + 1} price`,
+            initial: fmtPrice(anchors[anchorIdx]?.price ?? 0),
+            onStep: (dir, mult) => {
+              const dec = getDecimals();
+              const step = computePriceStep(dec) * mult;
+              const base = Number(priceCtl.input.value);
+              const current = Number.isFinite(base) ? base : (b.live().anchors?.[anchorIdx]?.price ?? 0);
+              const next = roundPriceToDecimals(current + dir * step, dec);
+              priceCtl.input.value = next.toFixed(dec);
+              b.edit({ [`anchors.${anchorIdx}.price`]: next });
+            },
+            onCommit: (raw) => {
+              const parsed = Number(raw);
+              if (Number.isFinite(parsed)) {
+                commitPrice(parsed);
+                priceCtl.input.value = fmtPrice(parsed);
+              } else {
+                priceCtl.input.value = fmtPrice(b.live().anchors?.[anchorIdx]?.price ?? 0);
+              }
+            },
+            getResetValue: () => fmtPrice(b.live().anchors?.[anchorIdx]?.price ?? 0),
+          });
+          b.watch(() => {
+            if (document.activeElement !== priceCtl.input) {
+              priceCtl.input.value = fmtPrice(b.live().anchors?.[anchorIdx]?.price ?? 0);
+            }
+          });
+          row.appendChild(priceCtl.wrap);
+        } else {
+          row.appendChild(document.createElement('span'));
+        }
+
+        if (hasEditableBar) {
+          const readBarIndex = () => {
+            const liveCoords = getCoords();
+            const t = b.live().anchors?.[anchorIdx]?.time;
+            if (t == null || typeof liveCoords?.timeToLogical !== 'function') return 0;
+            const idx = liveCoords.timeToLogical(t);
+            return Number.isFinite(idx) ? Math.round(idx) : 0;
+          };
+          const commitBarIndex = (barIdx: number) => {
+            const liveCoords = getCoords();
+            if (!Number.isFinite(barIdx) || typeof liveCoords?.logicalToTime !== 'function') return;
+            const nextBar = Math.round(barIdx);
+            const nextTime = liveCoords.logicalToTime(nextBar);
+            if (!Number.isFinite(nextTime)) return;
+            const curTime = b.live().anchors?.[anchorIdx]?.time;
+            if (curTime === nextTime) return;
+            b.edit({ [`anchors.${anchorIdx}.time`]: nextTime });
+          };
+          const barCtl = makeCoordInput({
+            ariaLabel: `Point ${displayIdx + 1} bar`,
+            initial: String(readBarIndex()),
+            onStep: (dir, mult) => {
+              const base = Number(barCtl.input.value);
+              const current = Number.isFinite(base) ? Math.round(base) : readBarIndex();
+              const next = current + dir * mult;
+              barCtl.input.value = String(next);
+              commitBarIndex(next);
+            },
+            onCommit: (raw) => {
+              const parsed = Number(raw);
+              if (Number.isFinite(parsed)) {
+                const rounded = Math.round(parsed);
+                commitBarIndex(rounded);
+                barCtl.input.value = String(rounded);
+              } else {
+                barCtl.input.value = String(readBarIndex());
+              }
+            },
+            getResetValue: () => String(readBarIndex()),
+          });
+          const syncBar = () => {
+            const t = b.live().anchors?.[anchorIdx]?.time;
+            if (document.activeElement !== barCtl.input) {
+              barCtl.input.value = String(readBarIndex());
+            }
+            barCtl.wrap.title = t != null ? formatTsTitle(t, getTz(), getBarMs()) : '';
+          };
+          syncBar();
+          b.watch(syncBar);
+          row.appendChild(barCtl.wrap);
+        } else if (hasBarSlot) {
+          const ts = document.createElement('span');
+          ts.className = 'fx-dsp-coords-ts';
+          const syncTs = () => {
+            const t = b.live().anchors?.[anchorIdx]?.time;
+            ts.textContent = t != null ? formatTsTitle(t, getTz(), getBarMs()) : '';
+          };
+          syncTs();
+          b.watch(syncTs);
+          row.appendChild(ts);
+        } else {
+          row.appendChild(document.createElement('span'));
+        }
+
+        list.appendChild(row);
+      });
+
+      return makeBlock('coordinates', list);
     };
   }
 

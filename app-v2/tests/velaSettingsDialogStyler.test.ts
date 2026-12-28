@@ -4,10 +4,13 @@ import test from 'node:test';
 import {
   VELA_TIMEFRAME_BANDS,
   classifySettingsTab,
+  computePriceStep,
   fontSizeValueToLabel,
+  formatCoordinateLabel,
   lineDashArrayForStyle,
   resolveInitialSettingsTab,
   resolveVisibilityPresetMode,
+  roundPriceToDecimals,
   velaBandsToVisibilityState,
   visibilityStateToVelaBands,
 } from '../src/features/charting-workspace/tools/velaSettingsDialogStyler.ts';
@@ -102,4 +105,18 @@ test('velaSettingsDialogStyler - Custom preset activates from All, Intraday, and
   assert.equal(resolveVisibilityPresetMode(['60', '240', 'D', 'W', 'M'], false), 'higher');
   assert.equal(resolveVisibilityPresetMode(['60', '240', 'D', 'W', 'M'], true), 'custom');
   assert.equal(resolveVisibilityPresetMode(['15', '60'], false), 'custom');
+});
+
+test('velaSettingsDialogStyler - coordinate labels and price step helpers handle precision cleanly', () => {
+  assert.equal(formatCoordinateLabel(0, true, true), '#1 (price, bar)');
+  assert.equal(formatCoordinateLabel(1, true, true), '#2 (price, bar)');
+  assert.equal(formatCoordinateLabel(0, true, false), '#1 (price)');
+  assert.equal(formatCoordinateLabel(0, false, true), '#1 (bar)');
+
+  assert.equal(computePriceStep(2), 0.01);
+  assert.equal(computePriceStep(5), 0.00001);
+  assert.equal(computePriceStep(0), 1);
+
+  assert.equal(roundPriceToDecimals(4078.98 + 0.01, 2), 4078.99);
+  assert.equal(roundPriceToDecimals(1.08543 + 0.00001, 5), 1.08544);
 });
