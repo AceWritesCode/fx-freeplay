@@ -1315,14 +1315,19 @@ function applyTabsToPanel(
   // Move Vela's Template/Styles menu button into the footer left side
   const styleBtn = panelEl.querySelector('.vela-dsp-style') as HTMLElement | null;
   if (styleBtn && footer && styleBtn.parentElement !== footer) {
+    footer.insertBefore(styleBtn, footer.firstChild);
+  }
+  // Never display built-in default preset names (`Support`, `Resistance`, `Projection`) on the button.
+  if (styleBtn) {
     const labelSpan = styleBtn.querySelector('span');
+    const txt = labelSpan?.textContent?.trim() ?? '';
+    const lower = txt.toLowerCase();
     if (
       labelSpan &&
-      (!labelSpan.textContent?.trim() || labelSpan.textContent.trim().toLowerCase() === 'style')
+      (!txt || lower === 'style' || lower === 'support' || lower === 'resistance' || lower === 'projection')
     ) {
       labelSpan.textContent = 'Template';
     }
-    footer.insertBefore(styleBtn, footer.firstChild);
   }
 
   // Relabel Vela's "Done" button to "Ok" to match the design
@@ -1485,6 +1490,7 @@ interface StyleMenuBuilderLike {
 interface PanelProtoLike {
   el?: HTMLElement | null;
   ui?: { panel?: HTMLElement | null };
+  menu?: { el?: HTMLElement | null } | null;
   env?: {
     chartBarMs?: () => number;
     timeZone?: () => string;
@@ -1499,6 +1505,7 @@ interface PanelProtoLike {
     all: () => Array<{ name: string; settings: Record<string, unknown> }>,
     refresh: () => void
   ) => unknown;
+  styleMenuButton?: (b: StyleMenuBuilderLike) => { el: HTMLElement; refresh: () => void };
   styleBlock?: (b: SettingsBuilderLike, fields: SettingsFieldLike[], has: (p: string) => boolean) => unknown;
   textContentBlock?: (b: SettingsBuilderLike, has: (p: string) => boolean) => unknown;
   textFold?: (b: SettingsBuilderLike, has: (p: string) => boolean) => unknown;
@@ -2585,7 +2592,67 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         ...b,
         actions: wrappedActions,
       };
-      return origOpenStyleMenu.call(this, anchor, wrappedBuilder, all, refresh);
+      const result = origOpenStyleMenu.call(this, anchor, wrappedBuilder, all, refresh);
+
+      // Strip Vela's built-in default presets (Support, Resistance, Projection, etc.) from the menu,
+      // keeping only user-saved templates, "Save as style…", and "Reset to default".
+      const menuEl = this.menu?.el;
+      if (menuEl) {
+        let stripping = false;
+        const stripBuiltins = () => {
+          if (stripping) return;
+          stripping = true;
+          try {
+            const headings = Array.from(menuEl.querySelectorAll(':scope > .vela-dsp-mh'));
+            for (const h of headings) {
+              if (h.textContent?.trim().toLowerCase() !== 'presets') continue;
+              let cursor: Element | null = h.nextElementSibling;
+              h.remove();
+              while (cursor && cursor.classList.contains('vela-dsp-mi') && !cursor.querySelector('.vela-dsp-mi-x')) {
+                const next = cursor.nextElementSibling;
+                cursor.remove();
+                cursor = next;
+              }
+            }
+            const first = menuEl.firstElementChild;
+            if (first && first.classList.contains('vela-dsp-msep')) {
+              first.remove();
+            }
+          } finally {
+            stripping = false;
+          }
+        };
+        stripBuiltins();
+        if (typeof MutationObserver === 'function') {
+          const obs = new MutationObserver(stripBuiltins);
+          obs.observe(menuEl, { childList: true });
+        }
+      }
+      return result;
+    };
+  }
+
+  if (typeof panelProto.styleMenuButton === 'function') {
+    const origStyleMenuButton = panelProto.styleMenuButton;
+    panelProto.styleMenuButton = function (this: PanelProtoLike, b) {
+      const created = origStyleMenuButton.call(this, b);
+      const origRefresh = created.refresh;
+      const syncLabel = () => {
+        const labelSpan = created.el.querySelector('span');
+        if (!labelSpan) return;
+        const saved = b.actions?.templates?.() ?? [];
+        const savedNames = new Set(saved.map((t) => t.name.trim().toLowerCase()));
+        const cur = labelSpan.textContent?.trim() ?? '';
+        if (!cur || !savedNames.has(cur.toLowerCase())) {
+          labelSpan.textContent = 'Template';
+        }
+      };
+      created.refresh = () => {
+        origRefresh();
+        syncLabel();
+      };
+      syncLabel();
+      return created;
     };
   }
 
