@@ -211,18 +211,27 @@ test('velaLineEnhancer - extendLineEndpoints and lineFontSize match Vela convent
   assert.deepEqual(ext, { x1: 100, y1: 100, x2: 500, y2: 500 });
 });
 
-test('velaLineEnhancer - shouldShowLinePlaceholder only triggers for empty hovered/selected line tools', () => {
+test('velaLineEnhancer - shouldShowLinePlaceholder only triggers when line is both selected and hovered', () => {
   const emptyLine = { id: 'l1', type: 'trendline', text: { value: '' } };
+  // Neither selected nor hovered
   assert.equal(shouldShowLinePlaceholder(emptyLine, {}), false);
-  assert.equal(shouldShowLinePlaceholder(emptyLine, { hovered: 'l1' }), true);
-  assert.equal(shouldShowLinePlaceholder(emptyLine, { selected: new Set(['l1']) }), true);
-  assert.equal(shouldShowLinePlaceholder(emptyLine, { hovered: 'l1', mutedLabel: 'l1' }), false);
+  // Hovered only (inactive line) -> anchors only, NO + Add text
+  assert.equal(shouldShowLinePlaceholder(emptyLine, { hovered: 'l1' }), false);
+  // Selected only (active, not hovered) -> toolbar + anchors, NO + Add text
+  assert.equal(shouldShowLinePlaceholder(emptyLine, { selected: new Set(['l1']) }), false);
+  // Selected AND hovered -> show + Add text
+  assert.equal(shouldShowLinePlaceholder(emptyLine, { selected: new Set(['l1']), hovered: 'l1' }), true);
+  // Muted while editing inline -> hide canvas placeholder
+  assert.equal(
+    shouldShowLinePlaceholder(emptyLine, { selected: new Set(['l1']), hovered: 'l1', mutedLabel: 'l1' }),
+    false
+  );
 
   const filledLine = { id: 'l2', type: 'trendline', text: { value: 'Support' } };
-  assert.equal(shouldShowLinePlaceholder(filledLine, { hovered: 'l2' }), false);
+  assert.equal(shouldShowLinePlaceholder(filledLine, { selected: new Set(['l2']), hovered: 'l2' }), false);
 
   const box = { id: 'b1', type: 'box', text: { value: '' } };
-  assert.equal(shouldShowLinePlaceholder(box, { hovered: 'b1' }), false);
+  assert.equal(shouldShowLinePlaceholder(box, { selected: new Set(['b1']), hovered: 'b1' }), false);
 });
 
 test('velaLineEnhancer - hitTestLineLabel handles aligned and rotated placeholder boxes', () => {

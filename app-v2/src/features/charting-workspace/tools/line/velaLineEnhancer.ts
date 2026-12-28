@@ -402,7 +402,7 @@ export function shouldShowLinePlaceholder(
   if (!d?.id || !d.type || !ENHANCED_LINE_TYPES.has(d.type)) return false;
   if (d.text?.value && d.text.value.trim() !== '') return false;
   if (targets?.mutedLabel === d.id) return false;
-  return Boolean(targets?.selected?.has(d.id) || targets?.hovered === d.id);
+  return Boolean(targets?.selected?.has(d.id) && targets?.hovered === d.id);
 }
 
 interface DrawingLike {
@@ -607,6 +607,8 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
 
   let lastPaintTheme: ThemeLike | null = null;
   let lastPaintMutedId: string | null = null;
+  let lastPaintSelected: Set<string> | null = null;
+  let lastPaintHovered: string | null = null;
 
   const paintLineText = (
     ctx: CanvasRenderingContext2D,
@@ -673,22 +675,27 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     proto.paintAll = function (ctx, drawings, proj, theme, targets) {
       if (theme) lastPaintTheme = theme;
       lastPaintMutedId = targets?.mutedLabel ?? null;
+      lastPaintSelected = targets?.selected ?? null;
+      lastPaintHovered = targets?.hovered ?? null;
       return origPaintAll.call(this, ctx, drawings, proj, theme, targets);
     };
   }
 
   // Vela paints interleaved drawings (behind candles) with empty targets into sliceCache,
-  // so hovered/selected `+ Add text` placeholders must also be drawn on the top highlight layer.
+  // so hovered+selected `+ Add text` placeholders must also be drawn on the top highlight layer.
   if (typeof proto.paintHighlights === 'function') {
     const origPaintHighlights = proto.paintHighlights;
     proto.paintHighlights = function (ctx, drawings, proj, highlightIds) {
       origPaintHighlights.call(this, ctx, drawings, proj, highlightIds);
       if (!highlightIds || highlightIds.size === 0 || !lastPaintTheme) return;
+      const targets: PainterTargetsLike = {
+        selected: lastPaintSelected ?? undefined,
+        hovered: lastPaintHovered,
+        mutedLabel: this._fxMutedLineLabelId ?? lastPaintMutedId,
+      };
       for (const d of drawings) {
         if (!d?.visible || !d.id || !highlightIds.has(d.id)) continue;
-        if (!d.type || !ENHANCED_LINE_TYPES.has(d.type)) continue;
-        if (d.id === lastPaintMutedId || d.id === this._fxMutedLineLabelId) continue;
-        if (d.text?.value && d.text.value.trim() !== '') continue;
+        if (!shouldShowLinePlaceholder(d, targets)) continue;
         const drawPlaceholder = () =>
           paintLineText(ctx, d, proj, lastPaintTheme!, { isPlaceholder: true, forceHalo: true });
         if (typeof this.paintClipped === 'function') {
@@ -956,6 +963,7 @@ interface LineInlineEditorState {
   id: string;
   initial: string;
   stored: string;
+  openedAt: number;
 }
 
 interface DrawingLayerLike {
@@ -983,9 +991,11 @@ interface DrawingLayerLike {
   updateHover?: (x: number, y: number, mod?: boolean) => void;
   cursorAt?: (x: number, y: number) => string | null;
   pointerDown?: (x: number, y: number, snap?: string, shift?: boolean, mod?: boolean) => void;
+  pointerUp?: (x: number, y: number, snap?: string) => void;
 }
 
 const activeLineEditors = new WeakMap<object, LineInlineEditorState>();
+const swallowNextPointerUp = new WeakSet<object>();
 
 function findLinePlaceholderAt(
   layer: DrawingLayerLike,
@@ -1078,6 +1088,7 @@ function positionLineEditorEl(
   el.style.lineHeight = `${geom.lineHeight}px`;
   el.style.textAlign = geom.align;
   el.style.color = d.text?.color ?? theme.textColor;
+  el.style.caretColor = d.text?.color ?? theme.textColor;
   el.style.background = 'transparent';
   el.style.border = 'none';
   el.style.outline = 'none';
@@ -1130,8 +1141,17 @@ function openLineInlineEditor(layer: DrawingLayerLike, d: DrawingLike): void {
     layer.render?.();
   };
 
+  const openedAt = Date.now();
+  const focusEditor = () => {
+    if (activeLineEditors.get(layer)?.el !== ta) return;
+    ta.focus();
+    const len = ta.value.length;
+    ta.setSelectionRange(len, len);
+  };
+
   ta.addEventListener('input', syncLive);
   ta.addEventListener('pointerdown', (e) => e.stopPropagation());
+  ta.addEventListener('mousedown', (e) => e.stopPropagation());
   ta.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -1143,10 +1163,16 @@ function openLineInlineEditor(layer: DrawingLayerLike, d: DrawingLike): void {
     }
   });
   ta.addEventListener('blur', (e) => {
+    const ed = activeLineEditors.get(layer);
+    if (!ed || ed.el !== ta) return;
+    // Ignore spurious blur triggered by the initiating canvas mousedown/pointerup sequence.
+    if (Date.now() - ed.openedAt < 180) {
+      requestAnimationFrame(focusEditor);
+      return;
+    }
     if (layer.popup?.contains?.(e.relatedTarget)) {
-      const ed = activeLineEditors.get(layer);
-      const liveDrawing = layer.drawings?.find((item) => item.id === ed?.id);
-      if (ed && liveDrawing) {
+      const liveDrawing = layer.drawings?.find((item) => item.id === ed.id);
+      if (liveDrawing) {
         liveDrawing.applySettings?.({ 'text.value': ta.value });
         if (ta.value !== ed.stored) {
           ed.stored = ta.value;
@@ -1159,10 +1185,11 @@ function openLineInlineEditor(layer: DrawingLayerLike, d: DrawingLike): void {
   });
 
   layer.overlayHost.appendChild(ta);
-  activeLineEditors.set(layer, { el: ta, id: d.id, initial, stored: initial });
+  activeLineEditors.set(layer, { el: ta, id: d.id, initial, stored: initial, openedAt });
   layer.render?.();
-  ta.focus();
-  ta.setSelectionRange(ta.value.length, ta.value.length);
+  focusEditor();
+  requestAnimationFrame(focusEditor);
+  setTimeout(focusEditor, 0);
 }
 
 function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): void {
@@ -1181,6 +1208,7 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
   const origUpdateHover = proto.updateHover;
   const origCursorAt = proto.cursorAt;
   const origPointerDown = proto.pointerDown;
+  const origPointerUp = proto.pointerUp;
   const origRender = proto.render;
 
   proto.updateHover = function (this: DrawingLayerLike, x, y, mod = false) {
@@ -1216,12 +1244,23 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
     if (this.activeTool == null && !this.eraserMode && !this.measureMode && !mod) {
       const hitPlaceholder = findLinePlaceholderAt(this, x, y);
       if (hitPlaceholder) {
+        swallowNextPointerUp.add(this);
         openLineInlineEditor(this, hitPlaceholder);
         return;
       }
     }
     return origPointerDown.call(this, x, y, snap, shift, mod);
   };
+
+  if (typeof origPointerUp === 'function') {
+    proto.pointerUp = function (this: DrawingLayerLike, x, y, snap = 'off') {
+      if (swallowNextPointerUp.has(this)) {
+        swallowNextPointerUp.delete(this);
+        return;
+      }
+      return origPointerUp.call(this, x, y, snap);
+    };
+  }
 
   proto.render = function (this: DrawingLayerLike) {
     const ed = activeLineEditors.get(this);
