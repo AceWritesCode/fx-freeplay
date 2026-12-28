@@ -72,11 +72,110 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
-const STYLE_REV = '2';
+const STYLE_REV = '3';
 
 const lastTabByToolType = new Map<string, SettingsTabId>();
 let panelStylerPatched = false;
 let activeLinePopoverCleanup: (() => void) | null = null;
+
+export type VisibilityUnitKey = 'seconds' | 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
+
+export interface VisibilityUnitRange {
+  show: boolean;
+  min: number;
+  max: number;
+}
+
+export interface VisibilityDialogState {
+  ticks: boolean;
+  seconds: VisibilityUnitRange;
+  minutes: VisibilityUnitRange;
+  hours: VisibilityUnitRange;
+  days: VisibilityUnitRange;
+  weeks: VisibilityUnitRange;
+  months: VisibilityUnitRange;
+  ranges: boolean;
+}
+
+export const VISIBILITY_UNIT_DEFS: ReadonlyArray<{
+  key: VisibilityUnitKey;
+  label: string;
+  maxLimit: number;
+}> = [
+  { key: 'seconds', label: 'Seconds', maxLimit: 59 },
+  { key: 'minutes', label: 'Minutes', maxLimit: 59 },
+  { key: 'hours', label: 'Hours', maxLimit: 24 },
+  { key: 'days', label: 'Days', maxLimit: 366 },
+  { key: 'weeks', label: 'Weeks', maxLimit: 52 },
+  { key: 'months', label: 'Months', maxLimit: 12 },
+];
+
+const visibilityStateByDrawing = new WeakMap<object, VisibilityDialogState>();
+
+function defaultVisibilityState(): VisibilityDialogState {
+  return {
+    ticks: true,
+    seconds: { show: true, min: 1, max: 59 },
+    minutes: { show: true, min: 1, max: 59 },
+    hours: { show: true, min: 1, max: 24 },
+    days: { show: true, min: 1, max: 366 },
+    weeks: { show: true, min: 1, max: 52 },
+    months: { show: true, min: 1, max: 12 },
+    ranges: true,
+  };
+}
+
+export function velaBandsToVisibilityState(showOn?: readonly string[] | null): VisibilityDialogState {
+  if (!showOn) return defaultVisibilityState();
+  const set = new Set(showOn);
+  const minBands = [1, 5, 15].filter((n) => set.has(String(n)));
+  const hourBands = [
+    ...(set.has('60') ? [1] : []),
+    ...(set.has('240') ? [4] : []),
+  ];
+  return {
+    ticks: set.has('s'),
+    seconds: { show: set.has('s'), min: 1, max: 59 },
+    minutes: {
+      show: minBands.length > 0,
+      min: minBands.length > 0 ? Math.min(...minBands) : 1,
+      max: minBands.length > 0 ? (minBands.includes(15) ? 59 : Math.max(...minBands)) : 59,
+    },
+    hours: {
+      show: hourBands.length > 0,
+      min: hourBands.length > 0 ? Math.min(...hourBands) : 1,
+      max: hourBands.length > 0 ? (hourBands.includes(4) ? 24 : Math.max(...hourBands)) : 24,
+    },
+    days: { show: set.has('D'), min: 1, max: 366 },
+    weeks: { show: set.has('W'), min: 1, max: 52 },
+    months: { show: set.has('M'), min: 1, max: 12 },
+    ranges: set.has('D') || set.has('W') || set.has('M'),
+  };
+}
+
+export function visibilityStateToVelaBands(state: VisibilityDialogState): string[] | undefined {
+  const out: string[] = [];
+  if (state.seconds.show && state.seconds.min <= state.seconds.max) {
+    out.push('s');
+  }
+  if (state.minutes.show) {
+    if (state.minutes.min <= 1 && 1 <= state.minutes.max) out.push('1');
+    if (state.minutes.min <= 5 && 5 <= state.minutes.max) out.push('5');
+    if (state.minutes.min <= 15 && 15 <= state.minutes.max) out.push('15');
+  }
+  if (state.hours.show) {
+    if (state.hours.min <= 1 && 1 <= state.hours.max) out.push('60');
+    if (state.hours.min <= 4 && 4 <= state.hours.max) out.push('240');
+  }
+  if (state.days.show && state.days.min <= state.days.max) out.push('D');
+  if (state.weeks.show && state.weeks.min <= state.weeks.max) out.push('W');
+  if (state.months.show && state.months.min <= state.months.max) out.push('M');
+
+  if (out.length === VELA_TIMEFRAME_BANDS.length) {
+    return undefined;
+  }
+  return out;
+}
 
 /**
  * Classifies a Vela settings panel section element into one of the four unified tabs.
@@ -414,44 +513,218 @@ function ensureDialogStyles(): void {
   background: rgba(41, 98, 255, 0.1);
 }
 
-/* Clean rounded dropdown selects */
-.fx-dsp-select {
+/* Custom dropdown (replaces native OS select popups) */
+.fx-dsp-dd {
+  position: relative;
+  display: inline-flex;
+}
+.fx-dsp-dd[data-grow='true'] {
+  flex: 1 1 auto;
+  min-width: 140px;
+}
+.fx-dsp-dd[data-size='sm'] {
+  width: 74px;
+}
+.fx-dsp-dd-trigger {
+  all: unset;
   box-sizing: border-box;
+  width: 100%;
   height: 36px;
-  padding: 0 28px 0 12px;
+  padding: 0 10px 0 12px;
   border-radius: 8px;
   border: 1px solid var(--vela-border-strong, var(--vela-border));
-  background-color: var(--vela-bg);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23848e9c' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
+  background: var(--vela-bg);
   color: var(--vela-fg-bright);
   font-size: 13px;
   font-weight: 500;
   font-family: inherit;
-  appearance: none;
-  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   cursor: pointer;
-  outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
 }
-.fx-dsp-select:hover {
-  background-color: var(--vela-hover);
+.fx-dsp-dd-trigger:hover {
+  background: var(--vela-hover);
 }
-.fx-dsp-select:focus {
+.fx-dsp-dd-trigger:focus-visible,
+.fx-dsp-dd-trigger[aria-expanded='true'] {
   border-color: #2962ff;
   box-shadow: 0 0 0 1px #2962ff;
 }
-.fx-dsp-select[data-grow='true'] {
-  flex: 1 1 auto;
-  min-width: 140px;
+.fx-dsp-dd-trigger .fx-dsp-dd-chev {
+  display: inline-flex;
+  color: var(--vela-fg-muted);
+  transition: transform 140ms ease;
+  flex: none;
 }
-.fx-dsp-select[data-size='sm'] {
-  width: 72px;
+.fx-dsp-dd-trigger[aria-expanded='true'] .fx-dsp-dd-chev {
+  transform: rotate(180deg);
 }
-.fx-dsp-select option {
+.fx-dsp-dd-menu {
+  position: fixed;
+  z-index: 100000;
+  padding: 5px;
+  border-radius: 10px;
   background: var(--vela-bg);
+  border: 1px solid var(--vela-border-strong, var(--vela-border));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 112px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.fx-dsp-dd-opt {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vela-fg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fx-dsp-dd-opt:hover,
+.fx-dsp-dd-opt:focus-visible {
+  background: var(--vela-hover);
   color: var(--vela-fg-bright);
+}
+.fx-dsp-dd-opt[aria-selected='true'] {
+  background: var(--vela-hover-strong, rgba(41, 98, 255, 0.12));
+  color: var(--vela-fg-bright);
+  font-weight: 600;
+}
+
+/* Visibility tab dual-range sliders (exact Image 3 layout) */
+.fx-dsp-vis-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fx-dsp-vis-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.fx-dsp-vis-check {
+  flex: 0 0 98px;
+  display: flex;
+  align-items: center;
+}
+.fx-dsp-vis-check .fx-dsp-chk-row {
+  width: 100%;
+  padding: 2px 0;
+}
+.fx-dsp-vis-check .fx-dsp-chk-row:hover {
+  background: transparent;
+}
+.fx-dsp-vis-num {
+  box-sizing: border-box;
+  width: 58px;
+  height: 32px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--vela-border-strong, var(--vela-border)) !important;
+  background: var(--vela-bg) !important;
+  color: var(--vela-fg-bright) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  text-align: left !important;
+  padding: 0 8px !important;
+  outline: none !important;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.fx-dsp-vis-num::-webkit-outer-spin-button,
+.fx-dsp-vis-num::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.fx-dsp-vis-num:focus {
+  border-color: #2962ff !important;
+  box-shadow: 0 0 0 1px #2962ff !important;
+}
+.fx-dsp-vis-num:disabled {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+}
+.fx-dsp-dual-range {
+  position: relative;
+  flex: 1 1 auto;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  min-width: 72px;
+}
+.fx-dsp-dual-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--vela-border);
+}
+.fx-dsp-dual-fill {
+  position: absolute;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--vela-fg-bright);
+}
+.fx-dsp-dual-range[data-disabled='true'] .fx-dsp-dual-fill {
+  background: var(--vela-fg-muted);
+  opacity: 0.55;
+}
+.fx-dsp-dual-range input[type='range'] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+  appearance: none;
+  -webkit-appearance: none;
+  outline: none;
+  border: none !important;
+  box-shadow: none !important;
+}
+.fx-dsp-dual-range input[type='range']::-webkit-slider-thumb {
+  pointer-events: auto;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vela-bg);
+  border: 2px solid var(--vela-fg-bright);
+  cursor: pointer;
+}
+.fx-dsp-dual-range[data-disabled='true'] input[type='range']::-webkit-slider-thumb {
+  border-color: var(--vela-fg-muted);
+  cursor: not-allowed;
+}
+.fx-dsp-dual-range input[type='range']::-moz-range-thumb {
+  pointer-events: auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--vela-bg);
+  border: 2px solid var(--vela-fg-bright);
+  cursor: pointer;
+}
+.fx-dsp-dual-range[data-disabled='true'] input[type='range']::-moz-range-thumb {
+  border-color: var(--vela-fg-muted);
+  cursor: not-allowed;
 }
 
 /* Text tab */
@@ -490,7 +763,7 @@ function ensureDialogStyles(): void {
   gap: 8px;
   flex: 1 1 auto;
 }
-.fx-dsp-text-align-group .fx-dsp-select {
+.fx-dsp-text-align-group .fx-dsp-dd {
   flex: 1 1 0;
   min-width: 0;
 }
@@ -659,27 +932,141 @@ function makeRow(label: string, ...controls: HTMLElement[]): HTMLElement {
   return el;
 }
 
-function makeSelect(
+const CHEV_DOWN_ICON =
+  '<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg>';
+
+function inheritVelaThemeVars(target: HTMLElement, source: Element | null): void {
+  const panel = source?.closest('.vela-dialog.vela-dsp') as HTMLElement | null;
+  if (!panel) return;
+  const cs = getComputedStyle(panel);
+  for (const v of [
+    '--vela-bg',
+    '--vela-fg',
+    '--vela-fg-bright',
+    '--vela-fg-muted',
+    '--vela-border',
+    '--vela-border-strong',
+    '--vela-hover',
+    '--vela-hover-strong',
+  ]) {
+    const val = cs.getPropertyValue(v);
+    if (val) target.style.setProperty(v, val);
+  }
+}
+
+function makeCustomSelect(
   options: ReadonlyArray<{ value: string; label: string }>,
   read: () => string,
   onChange: (value: string) => void,
   opts?: { grow?: boolean; size?: 'sm'; ariaLabel?: string }
-): HTMLSelectElement {
-  const sel = document.createElement('select');
-  sel.className = 'fx-dsp-select';
-  if (opts?.grow) sel.dataset.grow = 'true';
-  if (opts?.size) sel.dataset.size = opts.size;
-  if (opts?.ariaLabel) sel.setAttribute('aria-label', opts.ariaLabel);
-  for (const o of options) {
-    const opt = document.createElement('option');
-    opt.value = o.value;
-    opt.textContent = o.label;
-    sel.appendChild(opt);
-  }
-  sel.value = read();
-  sel.addEventListener('change', () => onChange(sel.value));
-  sel.addEventListener('keydown', (e) => e.stopPropagation());
-  return sel;
+): { el: HTMLElement; setValue: (v: string) => void } {
+  const wrap = document.createElement('div');
+  wrap.className = 'fx-dsp-dd';
+  if (opts?.grow) wrap.dataset.grow = 'true';
+  if (opts?.size) wrap.dataset.size = opts.size;
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'fx-dsp-dd-trigger';
+  trigger.setAttribute('aria-haspopup', 'listbox');
+  trigger.setAttribute('aria-expanded', 'false');
+  if (opts?.ariaLabel) trigger.setAttribute('aria-label', opts.ariaLabel);
+
+  const labelSpan = document.createElement('span');
+  const chev = document.createElement('span');
+  chev.className = 'fx-dsp-dd-chev';
+  chev.innerHTML = CHEV_DOWN_ICON;
+  trigger.append(labelSpan, chev);
+  wrap.appendChild(trigger);
+
+  let currentVal = read();
+  const syncLabel = () => {
+    labelSpan.textContent = options.find((o) => o.value === currentVal)?.label ?? options[0]?.label ?? '';
+  };
+  syncLabel();
+
+  trigger.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    const wasOpen = trigger.getAttribute('aria-expanded') === 'true';
+    closeActiveLinePopover();
+    if (wasOpen) return;
+
+    trigger.setAttribute('aria-expanded', 'true');
+    const menu = document.createElement('div');
+    menu.className = 'fx-dsp-dd-menu';
+    menu.setAttribute('role', 'listbox');
+    inheritVelaThemeVars(menu, trigger);
+
+    const rect = trigger.getBoundingClientRect();
+    menu.style.minWidth = `${Math.max(108, Math.round(rect.width))}px`;
+    menu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - Math.max(120, rect.width) - 8))}px`;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    if (spaceBelow < 180 && rect.top > 180) {
+      menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+    } else {
+      menu.style.top = `${rect.bottom + 4}px`;
+    }
+
+    const optButtons: HTMLButtonElement[] = [];
+    for (const o of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fx-dsp-dd-opt';
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(o.value === currentVal));
+      btn.textContent = o.label;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        currentVal = o.value;
+        syncLabel();
+        onChange(o.value);
+        closeActiveLinePopover();
+      });
+      menu.appendChild(btn);
+      optButtons.push(btn);
+    }
+
+    document.body.appendChild(menu);
+
+    const onOutside = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && (menu.contains(target) || trigger.contains(target))) return;
+      closeActiveLinePopover();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closeActiveLinePopover();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const curIdx = optButtons.findIndex((b) => b === document.activeElement);
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? (curIdx + 1) % optButtons.length
+            : (curIdx - 1 + optButtons.length) % optButtons.length;
+        optButtons[nextIdx]?.focus();
+      }
+    };
+    window.addEventListener('pointerdown', onOutside, true);
+    window.addEventListener('keydown', onKey, true);
+
+    activeLinePopoverCleanup = () => {
+      trigger.setAttribute('aria-expanded', 'false');
+      window.removeEventListener('pointerdown', onOutside, true);
+      window.removeEventListener('keydown', onKey, true);
+      menu.remove();
+    };
+  });
+
+  return {
+    el: wrap,
+    setValue: (v: string) => {
+      if (currentVal !== v) {
+        currentVal = v;
+        syncLabel();
+      }
+    },
+  };
 }
 
 function makeBlock(tab: SettingsTabId, ...children: HTMLElement[]): HTMLElement {
@@ -895,29 +1282,6 @@ function tagSection(result: unknown, tab: SettingsTabId): unknown {
   return result;
 }
 
-function getCurrentTimeframeBandKey(barMs: number): string | null {
-  if (!(barMs > 0)) return null;
-  const MIN = 60_000;
-  const HOUR = 60 * MIN;
-  const DAY = 24 * HOUR;
-  const thresholds: Array<[string, number]> = [
-    ['s', 0],
-    ['1', MIN],
-    ['5', 5 * MIN],
-    ['15', 15 * MIN],
-    ['60', HOUR],
-    ['240', 4 * HOUR],
-    ['D', DAY],
-    ['W', 7 * DAY],
-    ['M', 28 * DAY],
-  ];
-  let key: string | null = null;
-  for (const [k, from] of thresholds) {
-    if (barMs >= from) key = k;
-  }
-  return key;
-}
-
 function buildCombinedLineControl(
   panel: PanelProtoLike,
   b: SettingsBuilderLike,
@@ -1092,17 +1456,14 @@ function buildTextToolbar(panel: PanelProtoLike, b: SettingsBuilderLike, has: (p
   }
 
   if (has('text.size')) {
-    const sel = makeSelect(
+    const sel = makeCustomSelect(
       TEXT_SIZE_CHOICES,
       () => b.live().text?.size ?? 'normal',
       (v) => b.edit({ 'text.size': v }),
       { size: 'sm', ariaLabel: 'Font size' }
     );
-    b.watch(() => {
-      const next = b.live().text?.size ?? 'normal';
-      if (sel.value !== next) sel.value = next;
-    });
-    bar.appendChild(sel);
+    b.watch(() => sel.setValue(b.live().text?.size ?? 'normal'));
+    bar.appendChild(sel.el);
   }
 
   if (has('text.bold')) {
@@ -1218,7 +1579,7 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
           const r = Boolean(st?.extendRight);
           return l && r ? 'both' : l ? 'left' : r ? 'right' : 'none';
         };
-        const sel = makeSelect(
+        const sel = makeCustomSelect(
           EXTEND_CHOICES,
           readExtend,
           (v) =>
@@ -1228,11 +1589,8 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
             }),
           { grow: true, ariaLabel: 'Extend line' }
         );
-        b.watch(() => {
-          const next = readExtend();
-          if (sel.value !== next) sel.value = next;
-        });
-        rows.push(makeRow('Extend', sel));
+        b.watch(() => sel.setValue(readExtend()));
+        rows.push(makeRow('Extend', sel.el));
       }
 
       if (has('style.fillColor') && typeof this.swatch === 'function') {
@@ -1290,25 +1648,23 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         const alignGroup = document.createElement('div');
         alignGroup.className = 'fx-dsp-text-align-group';
 
-        const sideSel = makeSelect(
+        const sideSel = makeCustomSelect(
           VERTICAL_ALIGN_CHOICES,
           () => resolveLineTextSide(b.live().text?.side),
           (v) => b.edit({ 'text.side': v }),
           { ariaLabel: 'Vertical alignment' }
         );
-        const placeSel = makeSelect(
+        const placeSel = makeCustomSelect(
           HORIZONTAL_ALIGN_CHOICES,
           () => resolveLineTextPlace(b.live().type ?? '', b.live().text?.place),
           (v) => b.edit({ 'text.place': v }),
           { ariaLabel: 'Horizontal alignment' }
         );
         b.watch(() => {
-          const nextSide = resolveLineTextSide(b.live().text?.side);
-          const nextPlace = resolveLineTextPlace(b.live().type ?? '', b.live().text?.place);
-          if (sideSel.value !== nextSide) sideSel.value = nextSide;
-          if (placeSel.value !== nextPlace) placeSel.value = nextPlace;
+          sideSel.setValue(resolveLineTextSide(b.live().text?.side));
+          placeSel.setValue(resolveLineTextPlace(b.live().type ?? '', b.live().text?.place));
         });
-        alignGroup.append(sideSel, placeSel);
+        alignGroup.append(sideSel.el, placeSel.el);
         children.push(makeRow('Text alignment', alignGroup));
       }
 
@@ -1324,91 +1680,172 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
     };
   }
 
-  // 5. Visibility tab (exact Image 4 vertical checkbox list backed by Vela's real showOn bands)
+  // 5. Visibility tab (exact Image 3 checkbox + min/max + dual-range slider layout, backed by Vela showOn)
   if (typeof panelProto.showOnFold === 'function') {
     panelProto.showOnFold = function (this: PanelProtoLike, b) {
       const list = document.createElement('div');
-      list.className = 'fx-dsp-chk-list';
+      list.className = 'fx-dsp-vis-list';
 
-      const currentBand = getCurrentTimeframeBandKey(this.env?.chartBarMs?.() ?? 0);
+      const getState = (): VisibilityDialogState => {
+        const d = b.live();
+        if (d && typeof d === 'object') {
+          const cached = visibilityStateByDrawing.get(d);
+          if (cached) return cached;
+          const initial = velaBandsToVisibilityState(d.showOn);
+          visibilityStateByDrawing.set(d, initial);
+          return initial;
+        }
+        return defaultVisibilityState();
+      };
 
-      const allRow = document.createElement('button');
-      allRow.type = 'button';
-      allRow.className = 'fx-dsp-chk-row';
-      allRow.setAttribute('role', 'checkbox');
-      const allBox = document.createElement('span');
-      allBox.className = 'fx-dsp-chk-box';
-      allBox.innerHTML = CHECK_ICON;
-      const allLabel = document.createElement('span');
-      allLabel.className = 'fx-dsp-chk-label';
-      allLabel.style.fontWeight = '600';
-      allLabel.textContent = 'All timeframes';
-      allRow.append(allBox, allLabel);
+      const commitState = (next: VisibilityDialogState) => {
+        const d = b.live();
+        if (d && typeof d === 'object') {
+          visibilityStateByDrawing.set(d, next);
+        }
+        b.edit({ showOn: visibilityStateToVelaBands(next) });
+      };
 
-      allRow.addEventListener('click', () => {
-        const cur = b.live().showOn;
-        const allChecked = !cur || cur.length === VELA_TIMEFRAME_BANDS.length;
-        b.edit({ showOn: allChecked ? [] : undefined });
-      });
-
-      const bandButtons: Array<{ key: string; btn: HTMLButtonElement }> = [];
-      list.appendChild(allRow);
-      const sep = document.createElement('div');
-      sep.className = 'fx-dsp-chk-sep';
-      list.appendChild(sep);
-
-      for (const band of VELA_TIMEFRAME_BANDS) {
-        const rowBtn = document.createElement('button');
-        rowBtn.type = 'button';
-        rowBtn.className = 'fx-dsp-chk-row';
-        rowBtn.setAttribute('role', 'checkbox');
-
+      const makeCheckButton = (label: string, onToggle: () => void) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'fx-dsp-chk-row';
+        btn.setAttribute('role', 'checkbox');
         const box = document.createElement('span');
         box.className = 'fx-dsp-chk-box';
         box.innerHTML = CHECK_ICON;
-
         const lab = document.createElement('span');
         lab.className = 'fx-dsp-chk-label';
-        lab.textContent = band.label;
+        lab.textContent = label;
+        btn.append(box, lab);
+        btn.addEventListener('click', onToggle);
+        const setChecked = (checked: boolean) => {
+          btn.setAttribute('aria-checked', String(checked));
+          box.style.color = checked ? 'var(--vela-bg)' : 'transparent';
+        };
+        return { btn, setChecked };
+      };
 
-        rowBtn.append(box, lab);
-        if (band.key === currentBand) {
-          const badge = document.createElement('span');
-          badge.className = 'fx-dsp-chk-badge';
-          badge.textContent = 'Current';
-          rowBtn.appendChild(badge);
-        }
+      // Ticks row
+      const ticksCtl = makeCheckButton('Ticks', () => {
+        const cur = getState();
+        commitState({ ...cur, ticks: !cur.ticks });
+        syncAll();
+      });
+      list.appendChild(ticksCtl.btn);
 
-        rowBtn.addEventListener('click', () => {
-          const cur = b.live().showOn;
-          const nextSet = new Set(cur ?? VELA_TIMEFRAME_BANDS.map((t) => t.key));
-          if (nextSet.has(band.key)) nextSet.delete(band.key);
-          else nextSet.add(band.key);
-          if (nextSet.size === VELA_TIMEFRAME_BANDS.length) {
-            b.edit({ showOn: undefined });
-          } else {
-            b.edit({ showOn: VELA_TIMEFRAME_BANDS.map((t) => t.key).filter((k) => nextSet.has(k)) });
-          }
+      const unitSyncers: Array<(s: VisibilityDialogState) => void> = [];
+
+      for (const def of VISIBILITY_UNIT_DEFS) {
+        const row = document.createElement('div');
+        row.className = 'fx-dsp-vis-row';
+
+        const checkWrap = document.createElement('div');
+        checkWrap.className = 'fx-dsp-vis-check';
+        const chk = makeCheckButton(def.label, () => {
+          const cur = getState();
+          const unit = cur[def.key];
+          commitState({
+            ...cur,
+            [def.key]: { ...unit, show: !unit.show },
+          });
+          syncAll();
+        });
+        checkWrap.appendChild(chk.btn);
+
+        const minInput = document.createElement('input');
+        minInput.type = 'number';
+        minInput.className = 'fx-dsp-vis-num';
+        minInput.min = '1';
+        minInput.max = String(def.maxLimit);
+
+        const maxInput = document.createElement('input');
+        maxInput.type = 'number';
+        maxInput.className = 'fx-dsp-vis-num';
+        maxInput.min = '1';
+        maxInput.max = String(def.maxLimit);
+
+        const rangeWrap = document.createElement('div');
+        rangeWrap.className = 'fx-dsp-dual-range';
+        const track = document.createElement('div');
+        track.className = 'fx-dsp-dual-track';
+        const fill = document.createElement('div');
+        fill.className = 'fx-dsp-dual-fill';
+        const minSlider = document.createElement('input');
+        minSlider.type = 'range';
+        minSlider.min = '1';
+        minSlider.max = String(def.maxLimit);
+        minSlider.step = '1';
+        const maxSlider = document.createElement('input');
+        maxSlider.type = 'range';
+        maxSlider.min = '1';
+        maxSlider.max = String(def.maxLimit);
+        maxSlider.step = '1';
+        rangeWrap.append(track, fill, minSlider, maxSlider);
+
+        const updateRange = (rawMin: number, rawMax: number) => {
+          const clampedMin = Math.max(1, Math.min(def.maxLimit, Math.round(rawMin || 1)));
+          const clampedMax = Math.max(clampedMin, Math.min(def.maxLimit, Math.round(rawMax || def.maxLimit)));
+          const cur = getState();
+          commitState({
+            ...cur,
+            [def.key]: { ...cur[def.key], min: clampedMin, max: clampedMax },
+          });
+          syncAll();
+        };
+
+        minInput.addEventListener('keydown', (e) => e.stopPropagation());
+        maxInput.addEventListener('keydown', (e) => e.stopPropagation());
+        minInput.addEventListener('change', () => updateRange(Number(minInput.value), getState()[def.key].max));
+        maxInput.addEventListener('change', () => updateRange(getState()[def.key].min, Number(maxInput.value)));
+        minSlider.addEventListener('input', () => {
+          const nextMin = Math.min(Number(minSlider.value), getState()[def.key].max);
+          updateRange(nextMin, getState()[def.key].max);
+        });
+        maxSlider.addEventListener('input', () => {
+          const nextMax = Math.max(Number(maxSlider.value), getState()[def.key].min);
+          updateRange(getState()[def.key].min, nextMax);
         });
 
-        list.appendChild(rowBtn);
-        bandButtons.push({ key: band.key, btn: rowBtn });
+        row.append(checkWrap, minInput, rangeWrap, maxInput);
+        list.appendChild(row);
+
+        unitSyncers.push((state) => {
+          const u = state[def.key];
+          chk.setChecked(u.show);
+          minInput.disabled = !u.show;
+          maxInput.disabled = !u.show;
+          minSlider.disabled = !u.show;
+          maxSlider.disabled = !u.show;
+          rangeWrap.dataset.disabled = String(!u.show);
+          if (document.activeElement !== minInput) minInput.value = String(u.min);
+          if (document.activeElement !== maxInput) maxInput.value = String(u.max);
+          minSlider.value = String(u.min);
+          maxSlider.value = String(u.max);
+          const span = Math.max(1, def.maxLimit - 1);
+          const leftPct = ((u.min - 1) / span) * 100;
+          const rightPct = ((u.max - 1) / span) * 100;
+          fill.style.left = `${leftPct}%`;
+          fill.style.width = `${Math.max(0, rightPct - leftPct)}%`;
+        });
       }
 
-      const syncChecks = () => {
-        const showOn = b.live().showOn;
-        const isAll = !showOn || showOn.length === VELA_TIMEFRAME_BANDS.length;
-        allRow.setAttribute('aria-checked', String(isAll));
-        allBox.style.color = isAll ? 'var(--vela-bg)' : 'transparent';
-        for (const { key, btn } of bandButtons) {
-          const checked = !showOn || showOn.includes(key);
-          btn.setAttribute('aria-checked', String(checked));
-          const boxEl = btn.querySelector('.fx-dsp-chk-box') as HTMLElement | null;
-          if (boxEl) boxEl.style.color = checked ? 'var(--vela-bg)' : 'transparent';
-        }
+      // Ranges row
+      const rangesCtl = makeCheckButton('Ranges', () => {
+        const cur = getState();
+        commitState({ ...cur, ranges: !cur.ranges });
+        syncAll();
+      });
+      list.appendChild(rangesCtl.btn);
+
+      const syncAll = () => {
+        const state = getState();
+        ticksCtl.setChecked(state.ticks);
+        rangesCtl.setChecked(state.ranges);
+        for (const fn of unitSyncers) fn(state);
       };
-      syncChecks();
-      b.watch(syncChecks);
+      syncAll();
+      b.watch(syncAll);
 
       return makeBlock('visibility', list);
     };

@@ -7,6 +7,8 @@ import {
   fontSizeValueToLabel,
   lineDashArrayForStyle,
   resolveInitialSettingsTab,
+  velaBandsToVisibilityState,
+  visibilityStateToVelaBands,
 } from '../src/features/charting-workspace/tools/velaSettingsDialogStyler.ts';
 
 test('velaSettingsDialogStyler - classifySettingsTab respects explicit tags and fold titles', () => {
@@ -60,4 +62,32 @@ test('velaSettingsDialogStyler - control helpers map font sizes, dash styles, an
     VELA_TIMEFRAME_BANDS.map((b) => b.key),
     ['s', '1', '5', '15', '60', '240', 'D', 'W', 'M']
   );
+});
+
+test('velaSettingsDialogStyler - visibility slider state maps cleanly to and from Vela showOn bands', () => {
+  const all = velaBandsToVisibilityState(undefined);
+  assert.equal(all.seconds.show, true);
+  assert.equal(all.minutes.show, true);
+  assert.equal(all.hours.show, true);
+  assert.equal(all.days.show, true);
+  assert.equal(all.weeks.show, true);
+  assert.equal(all.months.show, true);
+  assert.equal(visibilityStateToVelaBands(all), undefined);
+
+  const custom = {
+    ...all,
+    seconds: { show: false, min: 1, max: 59 },
+    minutes: { show: true, min: 5, max: 59 },
+    weeks: { show: false, min: 1, max: 52 },
+    months: { show: false, min: 1, max: 12 },
+  };
+  assert.deepEqual(visibilityStateToVelaBands(custom), ['5', '15', '60', '240', 'D']);
+
+  const roundTrip = velaBandsToVisibilityState(['5', '15', '60', '240', 'D']);
+  assert.equal(roundTrip.seconds.show, false);
+  assert.equal(roundTrip.minutes.show, true);
+  assert.equal(roundTrip.minutes.min, 5);
+  assert.equal(roundTrip.days.show, true);
+  assert.equal(roundTrip.weeks.show, false);
+  assert.equal(roundTrip.months.show, false);
 });
