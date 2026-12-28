@@ -100,6 +100,7 @@ import {
   getSlotCountForLayout,
   VELA_DRAWING_TOOLS,
 } from './workspaceDefaults';
+import { savePersistedCustomLayout } from './layoutPersistence.ts';
 
 export type WorkspaceRestorationStatus = 'restoring' | 'restored' | 'empty' | 'error';
 
@@ -1268,6 +1269,9 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   // Handlers
   const handleSelectLayout = useCallback((nextLayout: LayoutType) => {
     setLayoutType(nextLayout);
+    if (!isVelaNativeMode) {
+      savePersistedCustomLayout(nextLayout);
+    }
     const maxSlots = getSlotCountForLayout(nextLayout);
     setActiveSlotIndex((prev) => (prev >= maxSlots ? 0 : prev));
 
@@ -1302,7 +1306,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return slot;
       });
     });
-  }, [effectiveActiveSlotIndex, setActiveSlotIndex, setLayoutType, setSlots]);
+  }, [effectiveActiveSlotIndex, isVelaNativeMode, setActiveSlotIndex, setLayoutType, setSlots]);
 
   const [isLayoutUnlocked, setIsLayoutUnlocked] = useState<boolean>(() => {
     try {

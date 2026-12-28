@@ -20,6 +20,10 @@ import {
   attachDrawingPersistence,
   type DrawingPersistenceChartLike,
 } from '../state/drawingPersistenceBridge.ts';
+import {
+  loadPersistedNativeLayout,
+  savePersistedNativeLayout,
+} from '../state/layoutPersistence.ts';
 import { chartHistoryManager } from '../state/chartHistoryManager.ts';
 import { disableVelaBuiltInHistoryShortcuts } from '../state/chartHistoryController.ts';
 import {
@@ -2233,10 +2237,11 @@ export const VelaNativeMultiChart = forwardRef<
           fontFamily:
             "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         };
+        const initialNativeLayout = loadPersistedNativeLayout();
         const ws = new VelaWorkspace(container, {
           symbol: seedSymbol,
           timeframe: seedTimeframe,
-          layout: '1',
+          layout: initialNativeLayout,
           theme: velaTheme,
           timezone: effectiveZone,
           hourCycle,
@@ -2281,6 +2286,9 @@ export const VelaNativeMultiChart = forwardRef<
         }) as unknown as VelaWorkspaceInternal;
 
         workspaceRef.current = ws;
+        if (initialNativeLayout !== '1') {
+          latestPropsRef.current.onLayoutChange?.(initialNativeLayout);
+        }
         disableVelaBuiltInHistoryShortcuts(ws);
         installVelaPositionEnhancements();
         installVelaLineEnhancements();
@@ -2750,6 +2758,7 @@ export const VelaNativeMultiChart = forwardRef<
         unsubscribers.push(offCellDestroyed);
 
         const offLayoutChanged = ws.on('layout:changed', ({ layout }: { layout: string }) => {
+          savePersistedNativeLayout(layout);
           latestPropsRef.current.onLayoutChange?.(layout);
           const layoutCells = typeof ws.cells === 'function' ? ws.cells() : [];
           latestPropsRef.current.onVisibleSymbolsChange?.(
