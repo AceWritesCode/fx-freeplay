@@ -170,6 +170,22 @@ export class SingleChartCandleState {
     return this.forming ? toVelaOhlcv(this.forming) : null;
   }
 
+  /**
+   * Seed the authoritative forming bar from MT5 after gap verification has
+   * already confirmed no additional historical bars exist (e.g., market holiday
+   * or closure), without advancing `lastClosedMs` across an unverified gap.
+   */
+  seedFormingBarAllowingGap(forming: ServerBarSnapshot | null): OHLCV | null {
+    if (!forming || forming.open_time_ms <= 0) {
+      return null;
+    }
+    if (this.lastClosedMs !== null && forming.open_time_ms <= this.lastClosedMs) {
+      return null;
+    }
+    this.forming = { ...forming };
+    return toVelaOhlcv(this.forming);
+  }
+
   seedFromServerHead(
     latestClosed: ServerBarSnapshot | null,
     forming: ServerBarSnapshot | null,

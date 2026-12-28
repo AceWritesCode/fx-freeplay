@@ -173,16 +173,17 @@ export function useSingleChartLiveStream({
     stateRef.current = chartState;
     setStatus('synchronizing');
 
-    const maybeTriggerGapSync = (headTs: number | undefined) => {
+    const maybeTriggerGapSync = (headTs: number | undefined): boolean => {
       const guardKey = `${symbol}::${timeframe}::${headTs ?? 'none'}`;
       if (syncedHeadGuardRef.current === guardKey) {
         // Already verified/attempted sync up to this bar (e.g., weekend or market closure) -> go live
         setStatus('live');
-        return;
+        return true;
       }
       syncedHeadGuardRef.current = guardKey;
       setStatus('stale');
       callbacksRef.current.onRequestIncrementalSync?.();
+      return false;
     };
 
     const unsubHead =
@@ -196,7 +197,15 @@ export function useSingleChartLiveStream({
               payload.forming
             );
             if (seeded.gapDetected) {
-              maybeTriggerGapSync(payload.latest_closed?.open_time_ms);
+              const alreadySynced = maybeTriggerGapSync(
+                payload.latest_closed?.open_time_ms ?? payload.forming?.open_time_ms
+              );
+              if (alreadySynced) {
+                const formingBar = chartState.seedFormingBarAllowingGap(payload.forming);
+                if (formingBar) {
+                  scheduleFormingBar(formingBar);
+                }
+              }
             } else {
               if (seeded.formingBar) {
                 scheduleFormingBar(seeded.formingBar);
@@ -226,7 +235,15 @@ export function useSingleChartLiveStream({
               scheduleFormingBar(updated.formingBar);
             }
             if (updated.gapDetected) {
-              maybeTriggerGapSync(payload.closed_bar?.open_time_ms);
+              const alreadySynced = maybeTriggerGapSync(
+                payload.closed_bar?.open_time_ms ?? payload.forming?.open_time_ms
+              );
+              if (alreadySynced) {
+                const formingBar = chartState.seedFormingBarAllowingGap(payload.forming);
+                if (formingBar) {
+                  scheduleFormingBar(formingBar);
+                }
+              }
             } else {
               setStatus('live');
             }

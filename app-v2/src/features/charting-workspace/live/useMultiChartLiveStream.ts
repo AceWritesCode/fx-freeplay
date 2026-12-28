@@ -211,15 +211,16 @@ export function useMultiChartLiveStream({
       symbol: string,
       timeframe: string,
       headTs: number | undefined
-    ) => {
+    ): boolean => {
       const guardVal = String(headTs ?? 'none');
       if (syncedHeadGuardRef.current.get(pairKey) === guardVal) {
         setStatus('live');
-        return;
+        return true;
       }
       syncedHeadGuardRef.current.set(pairKey, guardVal);
       setStatus('stale');
       callbacksRef.current.onRequestIncrementalSync?.(symbol, timeframe);
+      return false;
     };
 
     const unsubHead =
@@ -234,12 +235,18 @@ export function useMultiChartLiveStream({
               payload.forming
             );
             if (seeded.gapDetected) {
-              maybeTriggerGapSync(
+              const alreadySynced = maybeTriggerGapSync(
                 key,
                 payload.symbol,
                 payload.timeframe,
-                payload.latest_closed?.open_time_ms
+                payload.latest_closed?.open_time_ms ?? payload.forming?.open_time_ms
               );
+              if (alreadySynced) {
+                const formingBar = state.seedFormingBarAllowingGap(payload.forming);
+                if (formingBar) {
+                  fanOutFormingBar(key, formingBar);
+                }
+              }
             } else {
               if (seeded.formingBar) {
                 fanOutFormingBar(key, seeded.formingBar);
@@ -267,12 +274,18 @@ export function useMultiChartLiveStream({
               fanOutFormingBar(key, updated.formingBar);
             }
             if (updated.gapDetected) {
-              maybeTriggerGapSync(
+              const alreadySynced = maybeTriggerGapSync(
                 key,
                 payload.symbol,
                 payload.timeframe,
-                payload.closed_bar?.open_time_ms
+                payload.closed_bar?.open_time_ms ?? payload.forming?.open_time_ms
               );
+              if (alreadySynced) {
+                const formingBar = state.seedFormingBarAllowingGap(payload.forming);
+                if (formingBar) {
+                  fanOutFormingBar(key, formingBar);
+                }
+              }
             } else {
               if (updated.closedToPersist) {
                 void persistClosedOnce(payload.symbol, payload.timeframe, updated.closedToPersist);
