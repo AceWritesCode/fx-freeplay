@@ -655,12 +655,17 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     ctx.textAlign = geom.align;
 
     if (shouldHalo) {
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = theme.background;
-      measured.lines.forEach((line, i) => {
-        ctx.strokeText(line, 0, geom.firstLineY + i * geom.lineHeight);
-      });
+      // Fill the exact rotated text box with background color so an underlying interleaved
+      // line never bleeds through `+ Add text` or `on`-line text on infoline/trendangle.
+      const padX = LINE_TEXT_GAP_PAD;
+      const padY = 2;
+      const w = measured.maxWidth;
+      const lines = measured.lines.length;
+      const left = geom.align === 'left' ? -padX : geom.align === 'right' ? -w - padX : -w / 2 - padX;
+      const top = geom.firstLineY - measured.fontSize / 2 - padY;
+      const h = (lines - 1) * geom.lineHeight + measured.fontSize + padY * 2;
+      ctx.fillStyle = theme.background;
+      ctx.fillRect(left, top, w + padX * 2, h);
     }
 
     ctx.fillStyle = options.isPlaceholder ? LINE_PLACEHOLDER_COLOR : (d.text?.color ?? theme.textColor);
@@ -745,12 +750,15 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     const isMuted = d.id === this.targets?.mutedLabel || d.id === this._fxMutedLineLabelId;
     const hasActualText = Boolean(d.text?.value && d.text.value.trim() !== '');
     const isPlaceholder = !hasActualText && !isMuted && shouldShowLinePlaceholder(d, this.targets);
+    // Keep the line split around the active text/placeholder while editing so the line never shows through.
+    const measureTextOverride = isMuted
+      ? (hasActualText ? d.text?.value : LINE_PLACEHOLDER_TEXT)
+      : (isPlaceholder ? LINE_PLACEHOLDER_TEXT : undefined);
     const canSplit =
       Boolean(d?.type) &&
       SPLIT_LINE_TYPES.has(d.type!) &&
       resolveLineTextSide(d.text?.side) === 'on' &&
-      (hasActualText || isPlaceholder) &&
-      !isMuted &&
+      (hasActualText || isPlaceholder || isMuted) &&
       typeof strokeFn === 'function';
 
     if (!canSplit || !strokeFn) {
@@ -758,12 +766,7 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     }
 
     const pts = d.handlePoints?.(proj) ?? [];
-    const measured = measureDrawingText(
-      ctx,
-      d,
-      theme,
-      isPlaceholder ? LINE_PLACEHOLDER_TEXT : undefined
-    );
+    const measured = measureDrawingText(ctx, d, theme, measureTextOverride);
     if (!measured) {
       return origPaintOne.call(this, ctx, d, proj, theme);
     }
@@ -987,6 +990,8 @@ interface DrawingLayerLike {
   };
   onScreen?: () => DrawingLike[];
   render?: () => void;
+  invalidateSlices?: () => void;
+  prepareSlices?: () => unknown;
   emit?: (event: { kind: string; doc?: unknown }) => void;
   updateHover?: (x: number, y: number, mod?: boolean) => void;
   cursorAt?: (x: number, y: number) => string | null;
@@ -997,7 +1002,11 @@ interface DrawingLayerLike {
 const activeLineEditors = new WeakMap<object, LineInlineEditorState>();
 const swallowNextPointerUp = new WeakSet<object>();
 
-function findLinePlaceholderAt(
+/**
+ * Finds a selected + hovered enhanced line whose label (either `+ Add text` placeholder
+ * or existing saved text) contains `(x, y)`.
+ */
+function findEditableLineLabelAt(
   layer: DrawingLayerLike,
   x: number,
   y: number,
@@ -1009,19 +1018,22 @@ function findLinePlaceholderAt(
   const drawings = layer.onScreen?.();
   if (!ctx || !proj || !theme || !Array.isArray(drawings)) return null;
 
-  const targets: PainterTargetsLike = {
-    selected: layer.selectedIds,
-    hovered: layer.hoveredId ?? extraHoveredId ?? null,
-  };
+  const selected = layer.selectedIds;
+  const hovered = layer.hoveredId ?? extraHoveredId ?? null;
+  if (!selected || !hovered) return null;
 
   for (let i = drawings.length - 1; i >= 0; i -= 1) {
     const d = drawings[i];
-    if (!d?.visible || d.locked || !shouldShowLinePlaceholder(d, targets)) continue;
+    if (!d?.visible || d.locked || !d.id || !d.type || !ENHANCED_LINE_TYPES.has(d.type)) continue;
+    if (!selected.has(d.id) || hovered !== d.id) continue;
+
+    const hasActualText = Boolean(d.text?.value && d.text.value.trim() !== '');
+    const textForBox = hasActualText ? d.text!.value! : LINE_PLACEHOLDER_TEXT;
     const pts = d.handlePoints?.(proj) ?? [];
-    const measured = measureDrawingText(ctx, d, theme, LINE_PLACEHOLDER_TEXT);
+    const measured = measureDrawingText(ctx, d, theme, textForBox);
     if (!measured) continue;
     const geom = computeLineLabelGeometry({
-      type: d.type!,
+      type: d.type,
       pts,
       extend: getLineExtension(d),
       width: proj.width,
@@ -1077,6 +1089,7 @@ function positionLineEditorEl(
   const tx = geom.align === 'left' ? '0%' : geom.align === 'right' ? '-100%' : '-50%';
   const originX = geom.align === 'left' ? '0%' : geom.align === 'right' ? '100%' : '50%';
 
+  const side = resolveLineTextSide(d.text?.side);
   el.style.position = 'absolute';
   el.style.left = `${geom.anchorX}px`;
   el.style.top = `${geom.anchorY}px`;
@@ -1086,10 +1099,12 @@ function positionLineEditorEl(
   el.style.transform = `rotate(${geom.angle}rad) translate(${tx}, ${topOffset}px)`;
   el.style.font = measured.font;
   el.style.lineHeight = `${geom.lineHeight}px`;
-  el.style.textAlign = geom.align;
+  // When empty, left-align the placeholder so the caret sits cleanly at the start (`|+ Add text`).
+  el.style.textAlign = el.value.length === 0 ? 'left' : geom.align;
   el.style.color = d.text?.color ?? theme.textColor;
   el.style.caretColor = d.text?.color ?? theme.textColor;
-  el.style.background = 'transparent';
+  // Cover any underlying interleaved line segment while actively editing `on`-line text.
+  el.style.background = side === 'on' ? theme.background : 'transparent';
   el.style.border = 'none';
   el.style.outline = 'none';
   el.style.padding = '0';
@@ -1100,6 +1115,7 @@ function positionLineEditorEl(
   el.style.zIndex = '25';
   el.style.pointerEvents = 'auto';
   el.style.boxSizing = 'border-box';
+  el.style.setProperty('-webkit-font-smoothing', 'antialiased');
   return true;
 }
 
@@ -1117,6 +1133,7 @@ function closeLineInlineEditor(layer: DrawingLayerLike, commit: boolean): void {
       layer.emit?.({ kind: 'edit', doc: d.serialize?.() });
     }
   }
+  layer.invalidateSlices?.();
   layer.render?.();
 }
 
@@ -1138,15 +1155,16 @@ function openLineInlineEditor(layer: DrawingLayerLike, d: DrawingLike): void {
     if (!ed || !liveDrawing) return;
     liveDrawing.applySettings?.({ 'text.value': ta.value });
     positionLineEditorEl(layer, ta, liveDrawing);
+    layer.invalidateSlices?.();
     layer.render?.();
   };
 
   const openedAt = Date.now();
+  const caretPos = initial.length === 0 ? 0 : initial.length;
   const focusEditor = () => {
     if (activeLineEditors.get(layer)?.el !== ta) return;
     ta.focus();
-    const len = ta.value.length;
-    ta.setSelectionRange(len, len);
+    ta.setSelectionRange(caretPos, caretPos);
   };
 
   ta.addEventListener('input', syncLive);
@@ -1186,6 +1204,7 @@ function openLineInlineEditor(layer: DrawingLayerLike, d: DrawingLike): void {
 
   layer.overlayHost.appendChild(ta);
   activeLineEditors.set(layer, { el: ta, id: d.id, initial, stored: initial, openedAt });
+  layer.invalidateSlices?.();
   layer.render?.();
   focusEditor();
   requestAnimationFrame(focusEditor);
@@ -1210,6 +1229,7 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
   const origPointerDown = proto.pointerDown;
   const origPointerUp = proto.pointerUp;
   const origRender = proto.render;
+  const origPrepareSlices = proto.prepareSlices;
 
   proto.updateHover = function (this: DrawingLayerLike, x, y, mod = false) {
     const prevHovered = this.hoveredId ?? null;
@@ -1221,9 +1241,9 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
       !this.interaction?.isPlacing?.() &&
       !this.interaction?.isDragging?.()
     ) {
-      const placeholderOwner = findLinePlaceholderAt(this, x, y, prevHovered);
-      if (placeholderOwner?.id) {
-        this.hoveredId = placeholderOwner.id;
+      const labelOwner = findEditableLineLabelAt(this, x, y, prevHovered);
+      if (labelOwner?.id) {
+        this.hoveredId = labelOwner.id;
         if (this.hoveredId !== prevHovered) {
           this.render?.();
         }
@@ -1233,7 +1253,7 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
 
   proto.cursorAt = function (this: DrawingLayerLike, x, y) {
     if (this.activeTool == null && !this.eraserMode && !this.measureMode) {
-      if (findLinePlaceholderAt(this, x, y)) {
+      if (findEditableLineLabelAt(this, x, y)) {
         return 'text';
       }
     }
@@ -1242,10 +1262,10 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
 
   proto.pointerDown = function (this: DrawingLayerLike, x, y, snap = 'off', shift = false, mod = false) {
     if (this.activeTool == null && !this.eraserMode && !this.measureMode && !mod) {
-      const hitPlaceholder = findLinePlaceholderAt(this, x, y);
-      if (hitPlaceholder) {
+      const hitLabel = findEditableLineLabelAt(this, x, y);
+      if (hitLabel) {
         swallowNextPointerUp.add(this);
-        openLineInlineEditor(this, hitPlaceholder);
+        openLineInlineEditor(this, hitLabel);
         return;
       }
     }
@@ -1259,6 +1279,25 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
         return;
       }
       return origPointerUp.call(this, x, y, snap);
+    };
+  }
+
+  // Mute the edited line label inside interleaved sliceCache too so canvas text never
+  // doubles up underneath the inline textarea (which made text appear bold during typing).
+  if (typeof origPrepareSlices === 'function') {
+    proto.prepareSlices = function (this: DrawingLayerLike) {
+      const ed = activeLineEditors.get(this);
+      const painter = this.painter;
+      if (ed && painter) {
+        const prevMuted = painter._fxMutedLineLabelId ?? null;
+        painter._fxMutedLineLabelId = ed.id;
+        try {
+          return origPrepareSlices.call(this);
+        } finally {
+          painter._fxMutedLineLabelId = prevMuted;
+        }
+      }
+      return origPrepareSlices.call(this);
     };
   }
 
