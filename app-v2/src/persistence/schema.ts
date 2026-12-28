@@ -18,6 +18,7 @@ export const V2_STORES = {
 export const V2_PREFERENCE_KEYS = {
   APP_SETTINGS: 'app_settings',
   CHART_SETTINGS: 'chart_settings',
+  DRAWING_TOOL_TEMPLATES: 'drawing_tool_templates',
 } as const;
 
 export const V2_RELEASE_KEYS = {
@@ -91,6 +92,14 @@ export interface PersistedDrawingsRecord {
   symbol: string;
   slotIndex: number;
   document: unknown;
+  updatedAt: number;
+}
+
+export type DrawingToolTemplatesMap = Record<string, unknown[]>;
+
+export interface PersistedDrawingToolTemplates {
+  version: number;
+  templates: DrawingToolTemplatesMap;
   updatedAt: number;
 }
 

@@ -3,8 +3,13 @@ import {
   isValidDrawingsDoc,
   type DrawingsRepository,
 } from '../../../persistence/drawingsRepository.ts';
+import {
+  attachDrawingTemplatesSync,
+  type DrawingTemplatesChartLike,
+  type DrawingTemplatesControlLike,
+} from './drawingTemplatesBridge.ts';
 
-export interface DrawingPersistenceControlLike {
+export interface DrawingPersistenceControlLike extends DrawingTemplatesControlLike {
   toJSON(): unknown;
   fromJSON(doc: unknown): void;
 }
@@ -141,6 +146,8 @@ export function attachDrawingPersistence(
       unsubs.push(u);
     }
   };
+
+  addSub(attachDrawingTemplatesSync(chart as DrawingTemplatesChartLike));
 
   if (typeof chart.on === 'function') {
     addSub(chart.on('drawing:created', saveCurrent));
