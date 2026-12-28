@@ -73,6 +73,8 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
 const STYLE_REV = '7';
+const SETTINGS_PORTAL_SELECTOR =
+  '.fx-dsp-line-pop, .fx-dsp-dd-menu, .vela-popover, .vela-color-picker';
 
 const NO_POINT_TOOL_TYPES = new Set(['freehand', 'highlighter', 'vline', 'position']);
 const MAX_COORDINATE_POINTS = 8;
@@ -1467,6 +1469,7 @@ interface PanelProtoLike {
   };
   open?: (drawing: unknown, actions: unknown, anchor: unknown) => void;
   close?: () => void;
+  contains?: (node: Node | null) => boolean;
   styleBlock?: (b: SettingsBuilderLike, fields: SettingsFieldLike[], has: (p: string) => boolean) => unknown;
   textContentBlock?: (b: SettingsBuilderLike, has: (p: string) => boolean) => unknown;
   textFold?: (b: SettingsBuilderLike, has: (p: string) => boolean) => unknown;
@@ -2418,6 +2421,23 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
 
   const origOpen = panelProto.open;
   const origClose = panelProto.close;
+  const origContains = panelProto.contains;
+
+  // Treat our portaled Line popover, custom dropdown menus, and Vela's color picker popover
+  // as part of the open settings panel so Vela's outside-click listener doesn't call `panel.close()`
+  // before the clicked option applies.
+  if (typeof origContains === 'function') {
+    panelProto.contains = function (this: PanelProtoLike, node: Node | null) {
+      const el =
+        typeof Element !== 'undefined' && node instanceof Element
+          ? node
+          : node?.parentElement ?? null;
+      if (el?.closest?.(SETTINGS_PORTAL_SELECTOR)) {
+        return true;
+      }
+      return origContains.call(this, node);
+    };
+  }
 
   panelProto.open = function (this: PanelProtoLike, drawing, actions, anchor) {
     ensureDialogStyles();
