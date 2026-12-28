@@ -66,6 +66,7 @@ test('velaSettingsDialogStyler - control helpers map font sizes, dash styles, an
 
 test('velaSettingsDialogStyler - visibility slider state maps cleanly to and from Vela showOn bands', () => {
   const all = velaBandsToVisibilityState(undefined);
+  assert.equal('ranges' in all, false);
   assert.equal(all.seconds.show, true);
   assert.equal(all.minutes.show, true);
   assert.equal(all.hours.show, true);

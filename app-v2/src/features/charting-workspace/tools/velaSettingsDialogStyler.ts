@@ -72,7 +72,7 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
-const STYLE_REV = '3';
+const STYLE_REV = '4';
 
 const lastTabByToolType = new Map<string, SettingsTabId>();
 let panelStylerPatched = false;
@@ -94,7 +94,6 @@ export interface VisibilityDialogState {
   days: VisibilityUnitRange;
   weeks: VisibilityUnitRange;
   months: VisibilityUnitRange;
-  ranges: boolean;
 }
 
 export const VISIBILITY_UNIT_DEFS: ReadonlyArray<{
@@ -121,7 +120,6 @@ function defaultVisibilityState(): VisibilityDialogState {
     days: { show: true, min: 1, max: 366 },
     weeks: { show: true, min: 1, max: 52 },
     months: { show: true, min: 1, max: 12 },
-    ranges: true,
   };
 }
 
@@ -149,7 +147,6 @@ export function velaBandsToVisibilityState(showOn?: readonly string[] | null): V
     days: { show: set.has('D'), min: 1, max: 366 },
     weeks: { show: set.has('W'), min: 1, max: 52 },
     months: { show: set.has('M'), min: 1, max: 12 },
-    ranges: set.has('D') || set.has('W') || set.has('M'),
   };
 }
 
@@ -727,6 +724,88 @@ function ensureDialogStyles(): void {
   cursor: not-allowed;
 }
 
+/* Visibility presets & Vela timeframe band chips (restores all default Vela options) */
+.fx-dsp-vis-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.fx-dsp-vis-preset {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--vela-border-strong, var(--vela-border));
+  background: var(--vela-bg);
+  color: var(--vela-fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+.fx-dsp-vis-preset:hover {
+  background: var(--vela-hover);
+  color: var(--vela-fg-bright);
+}
+.fx-dsp-vis-preset[aria-pressed='true'] {
+  background: var(--vela-fg-bright);
+  border-color: var(--vela-fg-bright);
+  color: var(--vela-bg);
+}
+.fx-dsp-vis-bands-wrap {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vela-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fx-dsp-vis-bands {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.fx-dsp-vis-band {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  position: relative;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--vela-border-strong, var(--vela-border));
+  background: var(--vela-bg);
+  color: var(--vela-fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fx-dsp-vis-band:hover {
+  background: var(--vela-hover);
+  color: var(--vela-fg-bright);
+}
+.fx-dsp-vis-band[aria-pressed='true'] {
+  background: var(--vela-hover-strong, rgba(41, 98, 255, 0.14));
+  border-color: var(--vela-fg-bright);
+  color: var(--vela-fg-bright);
+  font-weight: 600;
+}
+.fx-dsp-vis-band[data-current='true']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #2962ff;
+}
+
 /* Text tab */
 .fx-dsp-text-toolbar {
   display: flex;
@@ -1249,6 +1328,8 @@ interface SettingsFieldLike {
   path: string;
   kind?: string;
   min?: number;
+  max?: number;
+  step?: number;
 }
 
 interface SettingsBuilderLike {
@@ -1287,7 +1368,8 @@ function buildCombinedLineControl(
   b: SettingsBuilderLike,
   hasColor: boolean,
   hasWidth: boolean,
-  hasStyle: boolean
+  hasStyle: boolean,
+  widthField?: SettingsFieldLike
 ): HTMLElement {
   const trigger = document.createElement('button');
   trigger.type = 'button';
@@ -1352,26 +1434,59 @@ function buildCombinedLineControl(
     }
 
     const widthButtons: Array<{ w: number; btn: HTMLButtonElement }> = [];
+    let widthNumInput: HTMLInputElement | null = null;
     if (hasWidth) {
+      const minW = widthField?.min ?? 1;
+      const maxW = widthField?.max ?? 10;
+      const stepW = widthField?.step ?? 1;
       const lab = document.createElement('div');
       lab.className = 'fx-dsp-pop-lab';
       lab.textContent = 'Thickness';
-      const group = document.createElement('div');
-      group.className = 'fx-dsp-pop-group';
-      for (const w of LINE_WIDTH_CHOICES) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'fx-dsp-pop-btn';
-        btn.title = `${w}px`;
-        btn.innerHTML = makeLinePreviewSvg(w, 'solid', 24);
-        btn.addEventListener('click', () => {
-          b.edit({ 'style.lineWidth': w });
+      pop.appendChild(lab);
+
+      if (minW <= 1) {
+        const group = document.createElement('div');
+        group.className = 'fx-dsp-pop-group';
+        for (const w of LINE_WIDTH_CHOICES) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'fx-dsp-pop-btn';
+          btn.title = `${w}px`;
+          btn.innerHTML = makeLinePreviewSvg(w, 'solid', 24);
+          btn.addEventListener('click', () => {
+            b.edit({ 'style.lineWidth': w });
+            syncPopState();
+          });
+          group.appendChild(btn);
+          widthButtons.push({ w, btn });
+        }
+        pop.appendChild(group);
+      }
+
+      if (minW > 1 || maxW > 4) {
+        const numRow = document.createElement('div');
+        numRow.className = 'fx-dsp-pop-row';
+        const numLab = document.createElement('span');
+        numLab.style.fontSize = '12px';
+        numLab.style.color = 'var(--vela-fg-muted)';
+        numLab.textContent = `Custom (${minW}–${maxW}px)`;
+        widthNumInput = document.createElement('input');
+        widthNumInput.type = 'number';
+        widthNumInput.className = 'fx-dsp-vis-num';
+        widthNumInput.min = String(minW);
+        widthNumInput.max = String(maxW);
+        widthNumInput.step = String(stepW);
+        widthNumInput.value = String(b.live().style?.lineWidth ?? minW);
+        widthNumInput.addEventListener('keydown', (e) => e.stopPropagation());
+        widthNumInput.addEventListener('change', () => {
+          const raw = Number(widthNumInput!.value);
+          const clamped = Math.max(minW, Math.min(maxW, Number.isFinite(raw) ? raw : minW));
+          b.edit({ 'style.lineWidth': clamped });
           syncPopState();
         });
-        group.appendChild(btn);
-        widthButtons.push({ w, btn });
+        numRow.append(numLab, widthNumInput);
+        pop.appendChild(numRow);
       }
-      pop.append(lab, group);
     }
 
     const styleButtons: Array<{ s: string; btn: HTMLButtonElement }> = [];
@@ -1404,6 +1519,9 @@ function buildCombinedLineControl(
       const curS = st?.lineStyle ?? 'solid';
       for (const { w, btn } of widthButtons) {
         btn.setAttribute('aria-pressed', String(curW === w));
+      }
+      if (widthNumInput && document.activeElement !== widthNumInput) {
+        widthNumInput.value = String(curW);
       }
       for (const { s, btn } of styleButtons) {
         btn.setAttribute('aria-pressed', String(curS === s));
@@ -1534,7 +1652,8 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         group.className = 'fx-dsp-line-combo';
 
         if (hasColor || hasWidth || hasStyle) {
-          group.appendChild(buildCombinedLineControl(this, b, hasColor, hasWidth, hasStyle));
+          const widthField = fields.find((f) => f.path === 'style.lineWidth');
+          group.appendChild(buildCombinedLineControl(this, b, hasColor, hasWidth, hasStyle, widthField));
         }
 
         if (hasArrowLeft) {
@@ -1680,11 +1799,50 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
     };
   }
 
-  // 5. Visibility tab (exact Image 3 checkbox + min/max + dual-range slider layout, backed by Vela showOn)
+  // 5. Visibility tab: clean dual-range sliders + restored Vela presets & exact band chips (no Ranges)
   if (typeof panelProto.showOnFold === 'function') {
+    const INTRADAY_BANDS = ['s', '1', '5', '15'];
+    const HIGHER_BANDS = ['60', '240', 'D', 'W', 'M'];
+    const BAND_SHORT_LABELS: Record<string, string> = {
+      s: 'Sec',
+      '1': '1m',
+      '5': '5m',
+      '15': '15m',
+      '60': '1H',
+      '240': '4H',
+      D: 'D',
+      W: 'W',
+      M: 'M',
+    };
+    const resolveCurrentBand = (barMs: number): string | null => {
+      if (!(barMs > 0)) return null;
+      const MIN = 60_000;
+      const HOUR = 60 * MIN;
+      const DAY = 24 * HOUR;
+      const thresholds: Array<[string, number]> = [
+        ['s', 0],
+        ['1', MIN],
+        ['5', 5 * MIN],
+        ['15', 15 * MIN],
+        ['60', HOUR],
+        ['240', 4 * HOUR],
+        ['D', DAY],
+        ['W', 7 * DAY],
+        ['M', 28 * DAY],
+      ];
+      let found: string | null = null;
+      for (const [k, from] of thresholds) {
+        if (barMs >= from) found = k;
+      }
+      return found;
+    };
+
     panelProto.showOnFold = function (this: PanelProtoLike, b) {
       const list = document.createElement('div');
       list.className = 'fx-dsp-vis-list';
+
+      const currentBand = resolveCurrentBand(this.env?.chartBarMs?.() ?? 0);
+      let pickedCustom = false;
 
       const getState = (): VisibilityDialogState => {
         const d = b.live();
@@ -1705,6 +1863,46 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         }
         b.edit({ showOn: visibilityStateToVelaBands(next) });
       };
+
+      const applyRawBands = (bands: string[] | undefined) => {
+        pickedCustom = false;
+        const d = b.live();
+        if (d && typeof d === 'object') {
+          visibilityStateByDrawing.set(d, velaBandsToVisibilityState(bands));
+        }
+        b.edit({ showOn: bands });
+      };
+
+      // Quick preset bar (All / Intraday / 1H+ / Custom) restored from Vela's default dialog
+      const presetBar = document.createElement('div');
+      presetBar.className = 'fx-dsp-vis-presets';
+      const presets: ReadonlyArray<{ id: 'all' | 'intraday' | 'higher' | 'custom'; label: string }> = [
+        { id: 'all', label: 'All' },
+        { id: 'intraday', label: 'Intraday' },
+        { id: 'higher', label: '1H+' },
+        { id: 'custom', label: 'Custom' },
+      ];
+      const presetButtons = new Map<string, HTMLButtonElement>();
+      for (const p of presets) {
+        const pBtn = document.createElement('button');
+        pBtn.type = 'button';
+        pBtn.className = 'fx-dsp-vis-preset';
+        pBtn.textContent = p.label;
+        pBtn.addEventListener('click', () => {
+          if (p.id === 'all') applyRawBands(undefined);
+          else if (p.id === 'intraday') applyRawBands([...INTRADAY_BANDS]);
+          else if (p.id === 'higher') applyRawBands([...HIGHER_BANDS]);
+          else {
+            pickedCustom = true;
+            const cur = b.live().showOn ?? VELA_TIMEFRAME_BANDS.map((t) => t.key);
+            b.edit({ showOn: [...cur] });
+          }
+          syncAll();
+        });
+        presetBar.appendChild(pBtn);
+        presetButtons.set(p.id, pBtn);
+      }
+      list.appendChild(presetBar);
 
       const makeCheckButton = (label: string, onToggle: () => void) => {
         const btn = document.createElement('button');
@@ -1786,6 +1984,7 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         const updateRange = (rawMin: number, rawMax: number) => {
           const clampedMin = Math.max(1, Math.min(def.maxLimit, Math.round(rawMin || 1)));
           const clampedMax = Math.max(clampedMin, Math.min(def.maxLimit, Math.round(rawMax || def.maxLimit)));
+          pickedCustom = true;
           const cur = getState();
           commitState({
             ...cur,
@@ -1830,19 +2029,76 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
         });
       }
 
-      // Ranges row
-      const rangesCtl = makeCheckButton('Ranges', () => {
-        const cur = getState();
-        commitState({ ...cur, ranges: !cur.ranges });
-        syncAll();
-      });
-      list.appendChild(rangesCtl.btn);
+      // Per-band toggle chips (exact Vela showOn bands with active-chart indicator dot)
+      const bandsWrap = document.createElement('div');
+      bandsWrap.className = 'fx-dsp-vis-bands-wrap';
+      const bandsLab = document.createElement('div');
+      bandsLab.className = 'fx-dsp-subheading';
+      bandsLab.textContent = 'Timeframe Bands';
+      const bandsGrid = document.createElement('div');
+      bandsGrid.className = 'fx-dsp-vis-bands';
+      const bandButtons: Array<{ key: string; btn: HTMLButtonElement }> = [];
+      for (const band of VELA_TIMEFRAME_BANDS) {
+        const bBtn = document.createElement('button');
+        bBtn.type = 'button';
+        bBtn.className = 'fx-dsp-vis-band';
+        bBtn.textContent = BAND_SHORT_LABELS[band.key] ?? band.label;
+        if (band.key === currentBand) {
+          bBtn.dataset.current = 'true';
+          bBtn.title = `${band.label} (current chart timeframe)`;
+        } else {
+          bBtn.title = band.label;
+        }
+        bBtn.addEventListener('click', () => {
+          pickedCustom = true;
+          const cur = b.live().showOn ?? VELA_TIMEFRAME_BANDS.map((t) => t.key);
+          const set = new Set(cur);
+          if (set.has(band.key)) set.delete(band.key);
+          else set.add(band.key);
+          const next = VELA_TIMEFRAME_BANDS.map((t) => t.key).filter((k) => set.has(k));
+          const finalBands = next.length === VELA_TIMEFRAME_BANDS.length ? undefined : next;
+          const d = b.live();
+          if (d && typeof d === 'object') {
+            visibilityStateByDrawing.set(d, velaBandsToVisibilityState(finalBands));
+          }
+          b.edit({ showOn: finalBands });
+          syncAll();
+        });
+        bandsGrid.appendChild(bBtn);
+        bandButtons.push({ key: band.key, btn: bBtn });
+      }
+      bandsWrap.append(bandsLab, bandsGrid);
+      list.appendChild(bandsWrap);
+
+      const getPresetMode = (showOn?: readonly string[] | null): string => {
+        if (!showOn || showOn.length === VELA_TIMEFRAME_BANDS.length) return pickedCustom ? 'custom' : 'all';
+        if (
+          showOn.length === INTRADAY_BANDS.length &&
+          INTRADAY_BANDS.every((k) => showOn.includes(k))
+        ) {
+          return 'intraday';
+        }
+        if (
+          showOn.length === HIGHER_BANDS.length &&
+          HIGHER_BANDS.every((k) => showOn.includes(k))
+        ) {
+          return 'higher';
+        }
+        return 'custom';
+      };
 
       const syncAll = () => {
+        const showOn = b.live().showOn;
+        const mode = getPresetMode(showOn);
+        for (const [id, pBtn] of presetButtons.entries()) {
+          pBtn.setAttribute('aria-pressed', String(id === mode));
+        }
         const state = getState();
         ticksCtl.setChecked(state.ticks);
-        rangesCtl.setChecked(state.ranges);
         for (const fn of unitSyncers) fn(state);
+        for (const { key, btn } of bandButtons) {
+          btn.setAttribute('aria-pressed', String(!showOn || showOn.includes(key)));
+        }
       };
       syncAll();
       b.watch(syncAll);
