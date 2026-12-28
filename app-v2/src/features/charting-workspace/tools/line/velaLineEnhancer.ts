@@ -1,4 +1,4 @@
-import { createDrawing } from '@luxalgo/vela';
+import { createDrawing, drawingTypes, registerDrawingType } from '@luxalgo/vela';
 
 export type LineTextPlace = 'start' | 'middle' | 'end';
 export type LineTextSide = 'above' | 'on' | 'below';
@@ -64,8 +64,10 @@ export const ANCHOR_HANDLE_FILL = '#ffffff';
 export const ANCHOR_HANDLE_BORDER = '#2196F3';
 export const LINE_PLACEHOLDER_TEXT = '+ Add text';
 export const LINE_PLACEHOLDER_COLOR = 'rgba(132, 142, 156, 0.85)';
+export const DEFAULT_LINE_WIDTH = 1;
 
 let trendLineProtoPatched = false;
+let lineDefaultsPatched = false;
 let painterProtoPatched = false;
 let linePanelProtoPatched = false;
 let lineLayerProtoPatched = false;
@@ -478,10 +480,30 @@ function measureDrawingText(
 }
 
 /**
- * Patches `TrendLine.prototype.schema` once to expose `style.arrowLeft`
+ * Sets default `lineWidth: 1` for all Vela line tools (`lines` group + `arrow`)
+ * and patches `TrendLine.prototype.schema` once to expose `style.arrowLeft`
  * alongside `style.arrowRight`.
  */
 export function installVelaLineEnhancements(): void {
+  if (!lineDefaultsPatched) {
+    try {
+      for (const meta of drawingTypes()) {
+        if (meta.group === 'lines' || meta.type === 'arrow') {
+          registerDrawingType({
+            ...meta,
+            defaultStyle: {
+              ...meta.defaultStyle,
+              lineWidth: DEFAULT_LINE_WIDTH,
+            },
+          });
+        }
+      }
+      lineDefaultsPatched = true;
+    } catch {
+      // Non-fatal if Vela drawing registry is unavailable
+    }
+  }
+
   if (trendLineProtoPatched) return;
   try {
     const sample = createDrawing('trendline', { paneId: 'price' });
@@ -547,9 +569,28 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
   const painter = userDrawings.painter;
   if (!painter) return;
   const proto = Object.getPrototypeOf(painter) as {
+    paintAll?: (
+      ctx: CanvasRenderingContext2D,
+      drawings: DrawingLike[],
+      proj: ProjectorLike,
+      theme: ThemeLike,
+      targets?: PainterTargetsLike
+    ) => void;
+    paintHighlights?: (
+      ctx: CanvasRenderingContext2D,
+      drawings: DrawingLike[],
+      proj: ProjectorLike,
+      highlightIds: Set<string>
+    ) => void;
     paintOne?: (ctx: CanvasRenderingContext2D, d: DrawingLike, proj: ProjectorLike, theme: ThemeLike) => void;
     paintLabel?: (ctx: CanvasRenderingContext2D, d: DrawingLike, proj: ProjectorLike, theme: ThemeLike) => void;
     paintHandles?: (ctx: CanvasRenderingContext2D, points: Array<[number, number]>) => void;
+    paintClipped?: (
+      ctx: CanvasRenderingContext2D,
+      d: DrawingLike,
+      proj: ProjectorLike,
+      paint: () => void
+    ) => void;
     stroke?: (ctx: CanvasRenderingContext2D, style: DrawingLike['style'], build: () => void) => void;
     paintArrowhead?: (
       ctx: CanvasRenderingContext2D,
@@ -562,6 +603,101 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
   };
   if (!proto || typeof proto.paintOne !== 'function' || typeof proto.paintLabel !== 'function') {
     return;
+  }
+
+  let lastPaintTheme: ThemeLike | null = null;
+  let lastPaintMutedId: string | null = null;
+
+  const paintLineText = (
+    ctx: CanvasRenderingContext2D,
+    d: DrawingLike,
+    proj: ProjectorLike,
+    theme: ThemeLike,
+    options: { isPlaceholder: boolean; forceHalo?: boolean }
+  ) => {
+    if (!d.type) return;
+    const pts = d.handlePoints?.(proj) ?? [];
+    const measured = measureDrawingText(
+      ctx,
+      d,
+      theme,
+      options.isPlaceholder ? LINE_PLACEHOLDER_TEXT : undefined
+    );
+    if (!measured) return;
+
+    const geom = computeLineLabelGeometry({
+      type: d.type,
+      pts,
+      extend: getLineExtension(d),
+      width: proj.width,
+      height: proj.height,
+      place: d.text?.place,
+      side: d.text?.side,
+      fontSize: measured.fontSize,
+      lineCount: measured.lines.length,
+      lineWidth: d.style?.lineWidth ?? 1,
+      textWidth: measured.maxWidth,
+    });
+    if (!geom) return;
+
+    const side = resolveLineTextSide(d.text?.side);
+    const shouldHalo = side === 'on' && (options.forceHalo || !SPLIT_LINE_TYPES.has(d.type));
+
+    ctx.save();
+    ctx.translate(geom.anchorX, geom.anchorY);
+    if (geom.angle !== 0) {
+      ctx.rotate(geom.angle);
+    }
+    ctx.font = measured.font;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = geom.align;
+
+    if (shouldHalo) {
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = theme.background;
+      measured.lines.forEach((line, i) => {
+        ctx.strokeText(line, 0, geom.firstLineY + i * geom.lineHeight);
+      });
+    }
+
+    ctx.fillStyle = options.isPlaceholder ? LINE_PLACEHOLDER_COLOR : (d.text?.color ?? theme.textColor);
+    measured.lines.forEach((line, i) => {
+      ctx.fillText(line, 0, geom.firstLineY + i * geom.lineHeight);
+    });
+    ctx.restore();
+  };
+
+  if (typeof proto.paintAll === 'function') {
+    const origPaintAll = proto.paintAll;
+    proto.paintAll = function (ctx, drawings, proj, theme, targets) {
+      if (theme) lastPaintTheme = theme;
+      lastPaintMutedId = targets?.mutedLabel ?? null;
+      return origPaintAll.call(this, ctx, drawings, proj, theme, targets);
+    };
+  }
+
+  // Vela paints interleaved drawings (behind candles) with empty targets into sliceCache,
+  // so hovered/selected `+ Add text` placeholders must also be drawn on the top highlight layer.
+  if (typeof proto.paintHighlights === 'function') {
+    const origPaintHighlights = proto.paintHighlights;
+    proto.paintHighlights = function (ctx, drawings, proj, highlightIds) {
+      origPaintHighlights.call(this, ctx, drawings, proj, highlightIds);
+      if (!highlightIds || highlightIds.size === 0 || !lastPaintTheme) return;
+      for (const d of drawings) {
+        if (!d?.visible || !d.id || !highlightIds.has(d.id)) continue;
+        if (!d.type || !ENHANCED_LINE_TYPES.has(d.type)) continue;
+        if (d.id === lastPaintMutedId || d.id === this._fxMutedLineLabelId) continue;
+        if (d.text?.value && d.text.value.trim() !== '') continue;
+        const drawPlaceholder = () =>
+          paintLineText(ctx, d, proj, lastPaintTheme!, { isPlaceholder: true, forceHalo: true });
+        if (typeof this.paintClipped === 'function') {
+          this.paintClipped(ctx, d, proj, drawPlaceholder);
+        } else {
+          drawPlaceholder();
+        }
+      }
+    };
   }
 
   // Render anchor handles with solid white fill and blue outline for every drawing tool.
@@ -594,57 +730,7 @@ function installPainterEnhancements(userDrawings: { painter?: Record<string, unk
     const hasActualText = Boolean(d.text?.value && d.text.value.trim() !== '');
     const isPlaceholder = !hasActualText && shouldShowLinePlaceholder(d, this.targets);
     if (!hasActualText && !isPlaceholder) return;
-
-    const pts = d.handlePoints?.(proj) ?? [];
-    const measured = measureDrawingText(
-      ctx,
-      d,
-      theme,
-      isPlaceholder ? LINE_PLACEHOLDER_TEXT : undefined
-    );
-    if (!measured) return;
-
-    const geom = computeLineLabelGeometry({
-      type: d.type,
-      pts,
-      extend: getLineExtension(d),
-      width: proj.width,
-      height: proj.height,
-      place: d.text?.place,
-      side: d.text?.side,
-      fontSize: measured.fontSize,
-      lineCount: measured.lines.length,
-      lineWidth: d.style?.lineWidth ?? 1,
-      textWidth: measured.maxWidth,
-    });
-    if (!geom) return;
-
-    const side = resolveLineTextSide(d.text?.side);
-    const shouldHalo = side === 'on' && !SPLIT_LINE_TYPES.has(d.type);
-
-    ctx.save();
-    ctx.translate(geom.anchorX, geom.anchorY);
-    if (geom.angle !== 0) {
-      ctx.rotate(geom.angle);
-    }
-    ctx.font = measured.font;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = geom.align;
-
-    if (shouldHalo) {
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = theme.background;
-      measured.lines.forEach((line, i) => {
-        ctx.strokeText(line, 0, geom.firstLineY + i * geom.lineHeight);
-      });
-    }
-
-    ctx.fillStyle = isPlaceholder ? LINE_PLACEHOLDER_COLOR : (d.text?.color ?? theme.textColor);
-    measured.lines.forEach((line, i) => {
-      ctx.fillText(line, 0, geom.firstLineY + i * geom.lineHeight);
-    });
-    ctx.restore();
+    paintLineText(ctx, d, proj, theme, { isPlaceholder });
   };
 
   proto.paintOne = function (ctx, d, proj, theme) {

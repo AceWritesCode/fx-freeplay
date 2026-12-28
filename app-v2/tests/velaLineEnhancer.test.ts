@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+import { createDrawing, drawingTypes } from '@luxalgo/vela';
 import {
+  DEFAULT_LINE_WIDTH,
   LINE_TEXT_ANCHOR_OFFSET,
   LINE_TEXT_GAP_PAD,
   LINE_TEXT_VERTICAL_GAP,
   computeLineLabelGeometry,
   extendLineEndpoints,
   hitTestLineLabel,
+  installVelaLineEnhancements,
   lineFontSize,
   shouldShowLinePlaceholder,
   splitLineAroundGap,
@@ -257,4 +260,15 @@ test('velaLineEnhancer - hitTestLineLabel handles aligned and rotated placeholde
   const labelCenterY = diag.anchorY - ny * diag.firstLineY;
   assert.equal(hitTestLineLabel(labelCenterX, labelCenterY, diag, 60, 1, 14), true);
   assert.equal(hitTestLineLabel(100, 300, diag, 60, 1, 14), false);
+});
+
+test('velaLineEnhancer - installVelaLineEnhancements sets default lineWidth to 1px for all line tools', () => {
+  installVelaLineEnhancements();
+  const lineMetas = drawingTypes().filter((m) => m.group === 'lines' || m.type === 'arrow');
+  assert.ok(lineMetas.length >= 10);
+  for (const meta of lineMetas) {
+    assert.equal(meta.defaultStyle?.lineWidth, DEFAULT_LINE_WIDTH, `Expected 1px default for ${meta.type}`);
+    const instance = createDrawing(meta.type, { paneId: 'price' });
+    assert.equal(instance?.style?.lineWidth, 1, `Expected created ${meta.type} to have lineWidth 1`);
+  }
 });
