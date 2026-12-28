@@ -993,6 +993,7 @@ interface DrawingLayerLike {
   invalidateSlices?: () => void;
   prepareSlices?: (...args: unknown[]) => unknown;
   emit?: (event: { kind: string; doc?: unknown }) => void;
+  claim?: (x: number, y: number) => boolean;
   updateHover?: (x: number, y: number, mod?: boolean) => void;
   cursorAt?: (x: number, y: number) => string | null;
   pointerDown?: (x: number, y: number, snap?: string, shift?: boolean, mod?: boolean) => void;
@@ -1019,15 +1020,18 @@ function findEditableLineLabelAt(
   if (!ctx || !proj || !theme || !Array.isArray(drawings)) return null;
 
   const selected = layer.selectedIds;
+  if (!selected || selected.size === 0) return null;
   const hovered = layer.hoveredId ?? extraHoveredId ?? null;
-  if (!selected || !hovered) return null;
 
   for (let i = drawings.length - 1; i >= 0; i -= 1) {
     const d = drawings[i];
     if (!d?.visible || d.locked || !d.id || !d.type || !ENHANCED_LINE_TYPES.has(d.type)) continue;
-    if (!selected.has(d.id) || hovered !== d.id) continue;
+    if (!selected.has(d.id)) continue;
 
     const hasActualText = Boolean(d.text?.value && d.text.value.trim() !== '');
+    // Empty `+ Add text` placeholder only appears and responds when the line is both selected and hovered;
+    // saved text on a selected line can be hovered and clicked directly even outside the line stroke.
+    if (!hasActualText && hovered !== d.id) continue;
     const textForBox = hasActualText ? d.text!.value! : LINE_PLACEHOLDER_TEXT;
     const pts = d.handlePoints?.(proj) ?? [];
     const measured = measureDrawingText(ctx, d, theme, textForBox);
@@ -1224,6 +1228,7 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
     return;
   }
 
+  const origClaim = proto.claim;
   const origUpdateHover = proto.updateHover;
   const origCursorAt = proto.cursorAt;
   const origPointerDown = proto.pointerDown;
@@ -1231,11 +1236,22 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
   const origRender = proto.render;
   const origPrepareSlices = proto.prepareSlices;
 
+  // Claim presses landing on `+ Add text` or saved line text (including above/below labels outside
+  // Vela's 6px line HIT_TOLERANCE) so `pointerDown` is invoked instead of panning the chart.
+  if (typeof origClaim === 'function') {
+    proto.claim = function (this: DrawingLayerLike, x, y) {
+      if (this.activeTool == null && !this.eraserMode && !this.measureMode) {
+        if (findEditableLineLabelAt(this, x, y)) {
+          return true;
+        }
+      }
+      return origClaim.call(this, x, y);
+    };
+  }
+
   proto.updateHover = function (this: DrawingLayerLike, x, y, mod = false) {
     const prevHovered = this.hoveredId ?? null;
-    origUpdateHover.call(this, x, y, mod);
     if (
-      this.hoveredId == null &&
       !mod &&
       this.activeTool == null &&
       !this.interaction?.isPlacing?.() &&
@@ -1243,12 +1259,14 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
     ) {
       const labelOwner = findEditableLineLabelAt(this, x, y, prevHovered);
       if (labelOwner?.id) {
-        this.hoveredId = labelOwner.id;
-        if (this.hoveredId !== prevHovered) {
+        if (this.hoveredId !== labelOwner.id) {
+          this.hoveredId = labelOwner.id;
           this.render?.();
         }
+        return;
       }
     }
+    origUpdateHover.call(this, x, y, mod);
   };
 
   proto.cursorAt = function (this: DrawingLayerLike, x, y) {
