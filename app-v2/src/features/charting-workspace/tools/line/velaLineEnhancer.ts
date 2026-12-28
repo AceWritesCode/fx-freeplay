@@ -991,7 +991,7 @@ interface DrawingLayerLike {
   onScreen?: () => DrawingLike[];
   render?: () => void;
   invalidateSlices?: () => void;
-  prepareSlices?: () => unknown;
+  prepareSlices?: (...args: unknown[]) => unknown;
   emit?: (event: { kind: string; doc?: unknown }) => void;
   updateHover?: (x: number, y: number, mod?: boolean) => void;
   cursorAt?: (x: number, y: number) => string | null;
@@ -1285,19 +1285,19 @@ function installLineInteractionEnhancements(userDrawings: DrawingLayerLike): voi
   // Mute the edited line label inside interleaved sliceCache too so canvas text never
   // doubles up underneath the inline textarea (which made text appear bold during typing).
   if (typeof origPrepareSlices === 'function') {
-    proto.prepareSlices = function (this: DrawingLayerLike) {
+    proto.prepareSlices = function (this: DrawingLayerLike, ...args: unknown[]) {
       const ed = activeLineEditors.get(this);
       const painter = this.painter;
       if (ed && painter) {
         const prevMuted = painter._fxMutedLineLabelId ?? null;
         painter._fxMutedLineLabelId = ed.id;
         try {
-          return origPrepareSlices.call(this);
+          return origPrepareSlices.apply(this, args);
         } finally {
           painter._fxMutedLineLabelId = prevMuted;
         }
       }
-      return origPrepareSlices.call(this);
+      return origPrepareSlices.apply(this, args);
     };
   }
 
