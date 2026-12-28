@@ -35,6 +35,10 @@ function writeKey(key: string, value: string): void {
   }
 }
 
+export function hasPersistedCustomLayout(): boolean {
+  return isValidPersistedLayoutId(readKey(CUSTOM_LAYOUT_STORAGE_KEY));
+}
+
 export function loadPersistedCustomLayout(): LayoutType {
   return normalizePersistedLayoutId(readKey(CUSTOM_LAYOUT_STORAGE_KEY)) as LayoutType;
 }

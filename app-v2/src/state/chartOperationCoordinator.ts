@@ -29,9 +29,13 @@ import {
   validateStandardTimeframe,
 } from '../features/charting-workspace/state/timeframeWorkflow.ts';
 import type {
+  ChartSlotState,
   ChartStyle,
+  LayoutType,
   WatchlistItem,
 } from '../features/charting-workspace/types/workspace.ts';
+import { hasPersistedCustomLayout } from '../features/charting-workspace/state/layoutPersistence.ts';
+import { getSlotCountForLayout } from '../features/charting-workspace/state/workspaceDefaults.ts';
 import {
   appLifecycleStore,
   AppLifecycleStore,
@@ -39,6 +43,35 @@ import {
   type ChartOperationRecord,
   type ChartOperationStatus,
 } from './appLifecycleStore.ts';
+
+function resolveRestoredLayoutAndSlots(
+  prevLayout: LayoutType,
+  appliedLayout: LayoutType | undefined,
+  slots: ChartSlotState[],
+  handoff: Mt5ChartDatasetHandoff,
+  primarySlotIdx: number
+): { layoutType: LayoutType; slots: ChartSlotState[] } {
+  // Never let a stale backend `layout_type` ('1') overwrite the user's locally persisted layout.
+  const layoutType = hasPersistedCustomLayout()
+    ? prevLayout
+    : (appliedLayout ?? prevLayout);
+  const maxSlots = getSlotCountForLayout(layoutType);
+  if (maxSlots <= 1 || !handoff.symbol) {
+    return { layoutType, slots };
+  }
+  const primaryStyle = slots[primarySlotIdx]?.chartStyle ?? slots[0]?.chartStyle ?? 'candles';
+  const nextSlots = slots.map((slot, idx) =>
+    idx < maxSlots && !slot.symbol
+      ? {
+          ...slot,
+          symbol: handoff.symbol,
+          timeframe: handoff.timeframe,
+          chartStyle: slot.chartStyle || primaryStyle,
+        }
+      : slot
+  );
+  return { layoutType, slots: nextSlots };
+}
 
 function defaultMergeWatchlist(
   prev: WatchlistItem[],
@@ -346,6 +379,13 @@ export class ChartOperationCoordinator {
             const nextWatchlist = this.deps.onWatchlistCommitted
               ? prev.workspace.watchlist
               : mergeFn(prev.workspace.watchlist, handoff);
+            const restoredLayout = resolveRestoredLayoutAndSlots(
+              prev.workspace.layoutType,
+              applied.layoutType,
+              applied.next.slots,
+              handoff,
+              slotIdx
+            );
             return {
               ...prev,
               application: {
@@ -359,11 +399,11 @@ export class ChartOperationCoordinator {
                 activeAccountId: handoff.account_id || prev.workspace.activeAccountId,
                 desiredChart: committedTarget,
                 committedChart: committedTarget,
-                slots: applied.next.slots,
+                slots: restoredLayout.slots,
                 symbolCatalog: applied.next.symbolCatalog,
                 importedDatasets: applied.next.importedDatasets,
                 watchlist: nextWatchlist,
-                layoutType: applied.layoutType ?? prev.workspace.layoutType,
+                layoutType: restoredLayout.layoutType,
                 layoutSizes: applied.layoutSizes
                   ? { ...prev.workspace.layoutSizes, ...applied.layoutSizes }
                   : prev.workspace.layoutSizes,
@@ -558,6 +598,13 @@ export class ChartOperationCoordinator {
       if (prev.application.restorationStatus !== 'idle' || prev.operations.epoch !== 0) {
         return prev;
       }
+      const restoredLayout = resolveRestoredLayoutAndSlots(
+        prev.workspace.layoutType,
+        applied.layoutType,
+        applied.next.slots,
+        handoff,
+        slotIdx
+      );
       return {
         ...prev,
         application: {
@@ -571,10 +618,10 @@ export class ChartOperationCoordinator {
           activeAccountId: handoff.account_id || prev.workspace.activeAccountId,
           desiredChart: committedTarget,
           committedChart: committedTarget,
-          slots: applied.next.slots,
+          slots: restoredLayout.slots,
           symbolCatalog: applied.next.symbolCatalog,
           importedDatasets: applied.next.importedDatasets,
-          layoutType: applied.layoutType ?? prev.workspace.layoutType,
+          layoutType: restoredLayout.layoutType,
           layoutSizes: applied.layoutSizes
             ? { ...prev.workspace.layoutSizes, ...applied.layoutSizes }
             : prev.workspace.layoutSizes,

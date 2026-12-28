@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   CUSTOM_LAYOUT_STORAGE_KEY,
   NATIVE_LAYOUT_STORAGE_KEY,
+  hasPersistedCustomLayout,
   isValidPersistedLayoutId,
   loadPersistedCustomLayout,
   loadPersistedNativeLayout,
@@ -51,12 +52,14 @@ test('layoutPersistence - validates and normalizes layout IDs safely', () => {
 
 test('layoutPersistence - persists custom and native layout IDs independently', () => {
   withMockLocalStorage((store) => {
+    assert.equal(hasPersistedCustomLayout(), false);
     assert.equal(loadPersistedCustomLayout(), '1');
     assert.equal(loadPersistedNativeLayout(), '1');
 
     savePersistedCustomLayout('4g');
     savePersistedNativeLayout('g2x2');
 
+    assert.equal(hasPersistedCustomLayout(), true);
     assert.equal(store.get(CUSTOM_LAYOUT_STORAGE_KEY), '4g');
     assert.equal(store.get(NATIVE_LAYOUT_STORAGE_KEY), 'g2x2');
     assert.equal(loadPersistedCustomLayout(), '4g');
