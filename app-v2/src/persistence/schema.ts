@@ -96,10 +96,12 @@ export interface PersistedDrawingsRecord {
 }
 
 export type DrawingToolTemplatesMap = Record<string, unknown[]>;
+export type DrawingToolDefaultsMap = Record<string, Record<string, unknown>>;
 
 export interface PersistedDrawingToolTemplates {
   version: number;
   templates: DrawingToolTemplatesMap;
+  defaults?: DrawingToolDefaultsMap;
   updatedAt: number;
 }
 
