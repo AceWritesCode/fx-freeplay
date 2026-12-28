@@ -72,7 +72,7 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
-const STYLE_REV = '6';
+const STYLE_REV = '7';
 
 const NO_POINT_TOOL_TYPES = new Set(['freehand', 'highlighter', 'vline', 'position']);
 const MAX_COORDINATE_POINTS = 8;
@@ -490,10 +490,10 @@ function ensureDialogStyles(): void {
   flex: none;
 }
 
-/* Line popover */
+/* Line popover (must stay below Vela's --vela-z-popover: 6000 so color picker opens on top) */
 .fx-dsp-line-pop {
   position: fixed;
-  z-index: 99999;
+  z-index: 5000;
   width: 236px;
   padding: 12px;
   border-radius: 12px;
@@ -627,7 +627,7 @@ function ensureDialogStyles(): void {
 }
 .fx-dsp-dd-menu {
   position: fixed;
-  z-index: 100000;
+  z-index: 5500;
   padding: 5px;
   border-radius: 10px;
   background: var(--vela-bg);
@@ -1142,6 +1142,8 @@ function inheritVelaThemeVars(target: HTMLElement, source: Element | null): void
     '--vela-border-strong',
     '--vela-hover',
     '--vela-hover-strong',
+    '--vela-surface-sunken',
+    '--vela-z-popover',
   ]) {
     const val = cs.getPropertyValue(v);
     if (val) target.style.setProperty(v, val);
@@ -1526,17 +1528,9 @@ function buildCombinedLineControl(
     pop.className = 'fx-dsp-line-pop';
     const rect = trigger.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 248))}px`;
-    pop.style.top = `${Math.min(rect.bottom + 6, window.innerHeight - 200)}px`;
+    pop.style.top = `${rect.bottom + 6}px`;
 
-    // Inherit Vela theme variables from the dialog panel
-    const dialogPanel = trigger.closest('.vela-dialog.vela-dsp') as HTMLElement | null;
-    if (dialogPanel) {
-      const cs = getComputedStyle(dialogPanel);
-      for (const v of ['--vela-bg', '--vela-fg', '--vela-fg-bright', '--vela-fg-muted', '--vela-border', '--vela-border-strong', '--vela-hover']) {
-        const val = cs.getPropertyValue(v);
-        if (val) pop.style.setProperty(v, val);
-      }
-    }
+    inheritVelaThemeVars(pop, trigger);
 
     if (hasColor && typeof panel.swatch === 'function') {
       const row = document.createElement('div');
@@ -1598,10 +1592,26 @@ function buildCombinedLineControl(
         widthNumInput.max = String(maxW);
         widthNumInput.step = String(stepW);
         widthNumInput.value = String(b.live().style?.lineWidth ?? minW);
-        widthNumInput.addEventListener('keydown', (e) => e.stopPropagation());
+        const applyWidthInput = () => {
+          const raw = Number(widthNumInput!.value);
+          if (!Number.isFinite(raw)) return;
+          const clamped = Math.max(minW, Math.min(maxW, raw));
+          b.edit({ 'style.lineWidth': clamped });
+          syncPopState();
+        };
+        widthNumInput.addEventListener('keydown', (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            applyWidthInput();
+            widthNumInput!.blur();
+          }
+        });
+        widthNumInput.addEventListener('input', applyWidthInput);
         widthNumInput.addEventListener('change', () => {
           const raw = Number(widthNumInput!.value);
           const clamped = Math.max(minW, Math.min(maxW, Number.isFinite(raw) ? raw : minW));
+          widthNumInput!.value = String(clamped);
           b.edit({ 'style.lineWidth': clamped });
           syncPopState();
         });
@@ -1653,6 +1663,15 @@ function buildCombinedLineControl(
 
     document.body.appendChild(pop);
 
+    // Keep popover fully within the viewport (flip above trigger if needed).
+    const popRect = pop.getBoundingClientRect();
+    const maxTop = Math.max(8, window.innerHeight - popRect.height - 8);
+    if (rect.bottom + 6 + popRect.height > window.innerHeight - 8 && rect.top - 6 - popRect.height >= 8) {
+      pop.style.top = `${Math.round(rect.top - 6 - popRect.height)}px`;
+    } else {
+      pop.style.top = `${Math.round(Math.max(8, Math.min(rect.bottom + 6, maxTop)))}px`;
+    }
+
     const onOutside = (e: PointerEvent) => {
       const target = e.target as Node | null;
       if (target && (pop.contains(target) || trigger.contains(target))) return;
@@ -1662,6 +1681,8 @@ function buildCombinedLineControl(
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Let Vela's open color picker handle Escape first instead of detaching pop underneath it.
+        if (document.querySelector('.vela-popover:not([hidden])')) return;
         e.stopPropagation();
         closeActiveLinePopover();
       }
