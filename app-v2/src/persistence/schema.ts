@@ -98,10 +98,21 @@ export interface PersistedDrawingsRecord {
 export type DrawingToolTemplatesMap = Record<string, unknown[]>;
 export type DrawingToolDefaultsMap = Record<string, Record<string, unknown>>;
 
+export interface DrawingTemplateSnapshot {
+  style?: Record<string, unknown>;
+  text?: Record<string, unknown>;
+  /** `null` explicitly means visible on all timeframes (`showOn = undefined`). */
+  showOn?: string[] | null;
+  props?: Record<string, unknown>;
+}
+
+export type DrawingTemplateSnapshotsMap = Record<string, DrawingTemplateSnapshot>;
+
 export interface PersistedDrawingToolTemplates {
   version: number;
   templates: DrawingToolTemplatesMap;
   defaults?: DrawingToolDefaultsMap;
+  snapshots?: DrawingTemplateSnapshotsMap;
   updatedAt: number;
 }
 

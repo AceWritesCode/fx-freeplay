@@ -3,6 +3,14 @@ import {
   resolveLineTextPlace,
   resolveLineTextSide,
 } from './line/velaLineEnhancer.ts';
+import {
+  captureFullTemplateSnapshot,
+  getDrawingTemplateSnapshot,
+  removeDrawingTemplateSnapshot,
+  saveDrawingTemplateSnapshot,
+  templateSnapshotToSettingsPatch,
+} from '../state/drawingTemplatesBridge.ts';
+import type { DrawingTemplateSnapshot } from '../../../persistence/schema.ts';
 
 export type SettingsTabId = 'style' | 'text' | 'coordinates' | 'visibility';
 
@@ -1459,6 +1467,21 @@ interface SettingsBuilderLike {
   watch: (fn: () => void) => void;
 }
 
+interface StyleMenuActionsLike {
+  templates?: () => Array<{ name: string; settings: Record<string, unknown> }>;
+  saveTemplate?: (name: string) => void;
+  removeTemplate?: (name: string) => void;
+  applyToolSettings?: (settings: Record<string, unknown>) => void;
+  preview?: (settings: Record<string, unknown> | null) => void;
+  patch?: (patch: Record<string, unknown>) => void;
+}
+
+interface StyleMenuBuilderLike {
+  live: () => SettingsDrawingLike & { serialize?: () => { props?: Record<string, unknown> } };
+  actions: StyleMenuActionsLike;
+  rebuild?: () => void;
+}
+
 interface PanelProtoLike {
   el?: HTMLElement | null;
   ui?: { panel?: HTMLElement | null };
@@ -1470,6 +1493,12 @@ interface PanelProtoLike {
   open?: (drawing: unknown, actions: unknown, anchor: unknown) => void;
   close?: () => void;
   contains?: (node: Node | null) => boolean;
+  openStyleMenu?: (
+    anchor: HTMLElement,
+    b: StyleMenuBuilderLike,
+    all: () => Array<{ name: string; settings: Record<string, unknown> }>,
+    refresh: () => void
+  ) => unknown;
   styleBlock?: (b: SettingsBuilderLike, fields: SettingsFieldLike[], has: (p: string) => boolean) => unknown;
   textContentBlock?: (b: SettingsBuilderLike, has: (p: string) => boolean) => unknown;
   textFold?: (b: SettingsBuilderLike, has: (p: string) => boolean) => unknown;
@@ -2481,6 +2510,88 @@ export function registerVelaSettingsDialogStyler(chart: unknown): void {
       activeObservers.get(this)?.disconnect();
       activeObservers.delete(this);
       return origClose.call(this);
+    };
+  }
+
+  // Intercept Vela's template menu (used by BOTH the Settings Dialog Template button and the
+  // floating toolbar Templates button) so presets capture and apply ALL properties — line styles,
+  // text content (`text.value`), text styles, and timeframe visibility (`showOn`).
+  if (typeof panelProto.openStyleMenu === 'function') {
+    const origOpenStyleMenu = panelProto.openStyleMenu;
+    panelProto.openStyleMenu = function (
+      this: PanelProtoLike,
+      anchor,
+      b,
+      all,
+      refresh
+    ) {
+      const origActions = b.actions ?? {};
+      const snapshotBySettings = new WeakMap<object, DrawingTemplateSnapshot>();
+
+      const wrappedActions: StyleMenuActionsLike = {
+        ...origActions,
+        templates: () => {
+          const list = origActions.templates?.() ?? [];
+          const toolType = b.live()?.type;
+          return list.map((tpl) => {
+            const snap = getDrawingTemplateSnapshot(toolType, tpl.name);
+            if (!snap) return tpl;
+            const settingsRef = { ...tpl.settings };
+            snapshotBySettings.set(settingsRef, snap);
+            return { ...tpl, settings: settingsRef };
+          });
+        },
+        saveTemplate: (name: string) => {
+          const d = b.live();
+          if (d?.type && name.trim()) {
+            const fullSnap = captureFullTemplateSnapshot({
+              type: d.type,
+              style: d.style as Record<string, unknown> | undefined,
+              text: d.text as Record<string, unknown> | undefined,
+              showOn: d.showOn,
+              serialize: d.serialize,
+            });
+            saveDrawingTemplateSnapshot(d.type, name, fullSnap);
+          }
+          origActions.saveTemplate?.(name);
+        },
+        removeTemplate: (name: string) => {
+          const d = b.live();
+          if (d?.type) {
+            removeDrawingTemplateSnapshot(d.type, name);
+          }
+          origActions.removeTemplate?.(name);
+        },
+        applyToolSettings: (settings: Record<string, unknown>) => {
+          const snap = settings ? snapshotBySettings.get(settings) : undefined;
+          if (snap) {
+            if (snap.props) {
+              origActions.applyToolSettings?.({ props: snap.props });
+            }
+            const patch = templateSnapshotToSettingsPatch(snap);
+            if (Object.keys(patch).length > 0 && typeof origActions.patch === 'function') {
+              origActions.patch(patch);
+              const liveDrawing = b.live();
+              if (liveDrawing && typeof liveDrawing === 'object') {
+                visibilityStateByDrawing.set(
+                  liveDrawing,
+                  velaBandsToVisibilityState(
+                    snap.showOn === undefined ? liveDrawing.showOn : (snap.showOn ?? undefined)
+                  )
+                );
+              }
+              return;
+            }
+          }
+          origActions.applyToolSettings?.(settings);
+        },
+      };
+
+      const wrappedBuilder: StyleMenuBuilderLike = {
+        ...b,
+        actions: wrappedActions,
+      };
+      return origOpenStyleMenu.call(this, anchor, wrappedBuilder, all, refresh);
     };
   }
 

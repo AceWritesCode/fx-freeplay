@@ -3,9 +3,15 @@ import test from 'node:test';
 
 import {
   attachDrawingTemplatesSync,
+  captureFullTemplateSnapshot,
+  getDrawingTemplateSnapshot,
+  normalizeDrawingTemplateSnapshotsMap,
   normalizeDrawingToolDefaultsMap,
   normalizeDrawingToolTemplatesMap,
+  removeDrawingTemplateSnapshot,
   resetDrawingTemplatesSyncForTests,
+  saveDrawingTemplateSnapshot,
+  templateSnapshotToSettingsPatch,
   type DrawingTemplatesBundle,
   type DrawingTemplatesChartLike,
   type DrawingTemplatesStorageLike,
@@ -177,6 +183,7 @@ test('drawingTemplatesBridge - broadcasts templates and defaults across multi-ch
   assert.deepEqual(mem.getStored(), {
     templates: c2.getTemplates(),
     defaults: c2.getDefaults(),
+    snapshots: {},
   });
   assert.equal(mem.getSaveCount(), 2);
 
@@ -232,7 +239,71 @@ test('drawingTemplatesBridge - slow initial load never overwrites newer saves or
   assert.deepEqual(saved, {
     templates: c1.getTemplates(),
     defaults: c1.getDefaults(),
+    snapshots: {},
   });
+
+  off1();
+});
+
+test('drawingTemplatesBridge - captures, persists, and patches full preset properties (text value + showOn)', async () => {
+  const mem = createMemoryStorage();
+  resetDrawingTemplatesSyncForTests(mem.storage);
+
+  const c1 = createMockChart();
+  const off1 = attachDrawingTemplatesSync(c1.chart);
+  await flushMicrotasks();
+
+  const fullSnap = captureFullTemplateSnapshot({
+    type: 'trendline',
+    style: { lineColor: '#ff5722', lineWidth: 2, lineStyle: 'dashed', extendRight: true },
+    text: { value: 'Key Resistance', color: '#ff5722', size: 'large', bold: true, side: 'on', place: 'middle' },
+    showOn: ['60', '240', 'D'],
+    serialize: () => ({ props: { customFlag: true } }),
+  });
+
+  saveDrawingTemplateSnapshot('trendline', 'Res Zone', fullSnap);
+  await flushMicrotasks();
+
+  const restored = getDrawingTemplateSnapshot('trendline', 'Res Zone');
+  assert.deepEqual(restored, fullSnap);
+
+  const patch = templateSnapshotToSettingsPatch(restored!);
+  assert.equal(patch['style.lineColor'], '#ff5722');
+  assert.equal(patch['style.lineWidth'], 2);
+  assert.equal(patch['style.lineStyle'], 'dashed');
+  assert.equal(patch['style.extendRight'], true);
+  assert.equal(patch['text.value'], 'Key Resistance');
+  assert.equal(patch['text.color'], '#ff5722');
+  assert.equal(patch['text.size'], 'large');
+  assert.equal(patch['text.bold'], true);
+  assert.equal(patch['text.side'], 'on');
+  assert.equal(patch['text.place'], 'middle');
+  assert.deepEqual(patch.showOn, ['60', '240', 'D']);
+
+  // Saving showOn: null explicitly clears visibility restriction back to all timeframes.
+  const allTfSnap = captureFullTemplateSnapshot({
+    type: 'trendline',
+    style: { lineColor: '#2962ff' },
+    showOn: undefined,
+  });
+  assert.equal(allTfSnap.showOn, null);
+  assert.equal('showOn' in templateSnapshotToSettingsPatch(allTfSnap), true);
+  assert.equal(templateSnapshotToSettingsPatch(allTfSnap).showOn, undefined);
+
+  // Removing a snapshot clears it and persists.
+  removeDrawingTemplateSnapshot('trendline', 'Res Zone');
+  await flushMicrotasks();
+  assert.equal(getDrawingTemplateSnapshot('trendline', 'Res Zone'), undefined);
+
+  assert.deepEqual(
+    normalizeDrawingTemplateSnapshotsMap({
+      'trendline::Valid': { style: { lineWidth: 1 }, text: { value: 'Hi' }, showOn: null },
+      'trendline::Bad': 'nope',
+    }),
+    {
+      'trendline::Valid': { style: { lineWidth: 1 }, text: { value: 'Hi' }, showOn: null },
+    }
+  );
 
   off1();
 });
