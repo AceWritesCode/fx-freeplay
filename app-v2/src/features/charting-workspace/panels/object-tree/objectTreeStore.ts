@@ -357,8 +357,179 @@ export function computeZIndexPatchesForOrder(
   return patches;
 }
 
+export interface ObjectTreeIndicatorRow {
+  id: string;
+  zIndex: number;
+}
+
+export interface UnifiedZWrites {
+  candleZ: number | null;
+  seriesWrites: Array<{ id: string; z: number }>;
+  drawingPatches: Array<{ id: string; patch: { zIndex: number } }>;
+}
+
 /**
- * Moves a root item (drawing, folder, or candles sentinel) relative to a target root item.
+ * Builds the unified top-to-bottom Object Tree hierarchy combining drawings, folders,
+ * price-pane overlay indicators, and Main Series (candles) sorted by live Vela zIndex.
+ *
+ * When zIndex ties (e.g. default indicator z=0 vs candles z=0), Vela paints:
+ *   drawings (front) -> indicators -> candles (back)
+ */
+export function buildUnifiedTreeHierarchy(
+  drawings: ObjectTreeDrawingRow[],
+  priceIndicators: ObjectTreeIndicatorRow[],
+  candleZ: number,
+  meta: ObjectTreeMetaState
+): {
+  rootNodes: ObjectTreeRootNode[];
+  groupedDrawings: Record<string, ObjectTreeDrawingRow[]>;
+  drawingsById: Record<string, ObjectTreeDrawingRow>;
+  foldersById: Record<string, ObjectTreeFolderMeta>;
+} {
+  const drawingsById: Record<string, ObjectTreeDrawingRow> = {};
+  const foldersById: Record<string, ObjectTreeFolderMeta> = {};
+  const groupedDrawings: Record<string, ObjectTreeDrawingRow[]> = {};
+
+  for (const f of meta.folders) {
+    foldersById[f.id] = f;
+    groupedDrawings[f.id] = [];
+  }
+
+  // Higher rank paints in front on zIndex ties
+  const KIND_RANK: Record<ObjectTreeRootNode['type'], number> = {
+    drawing: 3,
+    folder: 3,
+    indicator: 2,
+    candles: 1,
+  };
+
+  const rootEntries: Array<{
+    node: ObjectTreeRootNode;
+    zIndex: number;
+    rank: number;
+    tieBreak: string;
+  }> = [];
+
+  for (const row of drawings) {
+    drawingsById[row.id] = row;
+    const fId = row.folderId && foldersById[row.folderId] ? row.folderId : null;
+    if (fId) {
+      groupedDrawings[fId].push(row);
+    } else {
+      rootEntries.push({
+        node: { type: 'drawing', id: row.id },
+        zIndex: row.zIndex,
+        rank: KIND_RANK.drawing,
+        tieBreak: row.id,
+      });
+    }
+  }
+
+  for (const folder of meta.folders) {
+    const children = groupedDrawings[folder.id];
+    if (!children || children.length === 0) continue;
+    children.sort((a, b) => {
+      if (b.zIndex !== a.zIndex) return b.zIndex - a.zIndex;
+      return b.id.localeCompare(a.id, undefined, { numeric: true });
+    });
+    rootEntries.push({
+      node: {
+        type: 'folder',
+        id: folder.id,
+        isCollapsed: folder.isCollapsed,
+        childIds: children.map((c) => c.id),
+      },
+      zIndex: children[0].zIndex,
+      rank: KIND_RANK.folder,
+      tieBreak: folder.id,
+    });
+  }
+
+  for (const ind of priceIndicators) {
+    rootEntries.push({
+      node: { type: 'indicator', id: ind.id },
+      zIndex: ind.zIndex,
+      rank: KIND_RANK.indicator,
+      tieBreak: ind.id,
+    });
+  }
+
+  rootEntries.push({
+    node: { type: 'candles', id: CANDLES_NODE_ID },
+    zIndex: candleZ,
+    rank: KIND_RANK.candles,
+    tieBreak: CANDLES_NODE_ID,
+  });
+
+  rootEntries.sort((a, b) => {
+    if (b.zIndex !== a.zIndex) return b.zIndex - a.zIndex;
+    if (b.rank !== a.rank) return b.rank - a.rank;
+    return b.tieBreak.localeCompare(a.tieBreak, undefined, { numeric: true });
+  });
+
+  return {
+    rootNodes: rootEntries.map((e) => e.node),
+    groupedDrawings,
+    drawingsById,
+    foldersById,
+  };
+}
+
+/**
+ * Assigns strictly descending integer z-index keys across all unified main-pane layers
+ * (drawings, folder children, price-pane overlay indicators, and Main Series candles).
+ * Only emits writes for layers whose zIndex actually changes.
+ */
+export function computeUnifiedZWrites(
+  rootNodes: ObjectTreeRootNode[],
+  groupedDrawings: Record<string, ObjectTreeDrawingRow[]>,
+  currentDrawingZ: Record<string, number>,
+  currentIndicatorZ: Record<string, number>,
+  currentCandleZ: number
+): UnifiedZWrites {
+  const flat: Array<{ kind: 'drawing' | 'indicator' | 'candles'; id: string }> = [];
+
+  for (const node of rootNodes) {
+    if (node.type === 'candles') {
+      flat.push({ kind: 'candles', id: CANDLES_NODE_ID });
+    } else if (node.type === 'indicator') {
+      flat.push({ kind: 'indicator', id: node.id });
+    } else if (node.type === 'drawing') {
+      flat.push({ kind: 'drawing', id: node.id });
+    } else if (node.type === 'folder') {
+      const children = groupedDrawings[node.id] ?? [];
+      for (const child of children) {
+        flat.push({ kind: 'drawing', id: child.id });
+      }
+    }
+  }
+
+  let nextCandleZ: number | null = null;
+  const seriesWrites: Array<{ id: string; z: number }> = [];
+  const drawingPatches: Array<{ id: string; patch: { zIndex: number } }> = [];
+
+  const total = flat.length;
+  for (let i = 0; i < total; i += 1) {
+    const item = flat[i];
+    const targetZ = total - i; // 1..total ascending back-to-front
+    if (item.kind === 'candles') {
+      if (currentCandleZ !== targetZ) {
+        nextCandleZ = targetZ;
+      }
+    } else if (item.kind === 'indicator') {
+      if (currentIndicatorZ[item.id] !== targetZ) {
+        seriesWrites.push({ id: item.id, z: targetZ });
+      }
+    } else if (currentDrawingZ[item.id] !== targetZ) {
+      drawingPatches.push({ id: item.id, patch: { zIndex: targetZ } });
+    }
+  }
+
+  return { candleZ: nextCandleZ, seriesWrites, drawingPatches };
+}
+
+/**
+ * Moves a root item (drawing, folder, indicator, or candles sentinel) relative to a target root item.
  * Returns a new root node order array without mutating the input.
  */
 export function moveRootNode(

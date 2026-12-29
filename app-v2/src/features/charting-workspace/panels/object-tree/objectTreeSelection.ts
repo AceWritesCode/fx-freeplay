@@ -15,9 +15,15 @@ export interface ObjectTreeCandlesNode {
   id: '__candles__';
 }
 
+export interface ObjectTreeIndicatorNode {
+  type: 'indicator';
+  id: string;
+}
+
 export type ObjectTreeRootNode =
   | ObjectTreeFolderNode
   | ObjectTreeDrawingNode
+  | ObjectTreeIndicatorNode
   | ObjectTreeCandlesNode;
 
 /**

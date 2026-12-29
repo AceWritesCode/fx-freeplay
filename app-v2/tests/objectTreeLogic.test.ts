@@ -7,6 +7,8 @@ import {
 import {
   CANDLES_NODE_ID,
   buildObjectTreeHierarchy,
+  buildUnifiedTreeHierarchy,
+  computeUnifiedZWrites,
   computeZIndexPatchesForOrder,
   flattenOrderAroundCandles,
   moveRootNode,
@@ -174,5 +176,43 @@ describe('Object Tree hierarchy & z-index patches', () => {
     assert.deepEqual(next.folderByDrawingId, { d1: 'f1' });
     assert.deepEqual(next.customNames, { d1: 'Trend' });
     assert.equal(next.activeFolderId, null);
+  });
+
+  it('orders drawings, indicators, and candles in a unified z-stack and swaps candles above indicator', () => {
+    const meta: ObjectTreeMetaState = {
+      folders: [],
+      folderByDrawingId: {},
+      customNames: {},
+      activeFolderId: null,
+    };
+    // Default Vela state: drawing z=1, EMA z=0, candles z=0
+    const { rootNodes, groupedDrawings } = buildUnifiedTreeHierarchy(
+      [row('dw1', 1)],
+      [{ id: 'ema1', zIndex: 0 }],
+      0,
+      meta
+    );
+    assert.deepEqual(
+      rootNodes.map((n) => n.id),
+      ['dw1', 'ema1', CANDLES_NODE_ID]
+    );
+
+    // Drag candles above EMA
+    const moved = moveRootNode(rootNodes, CANDLES_NODE_ID, 'ema1', 'above');
+    assert.deepEqual(
+      moved.map((n) => n.id),
+      ['dw1', CANDLES_NODE_ID, 'ema1']
+    );
+
+    const writes = computeUnifiedZWrites(
+      moved,
+      groupedDrawings,
+      { dw1: 1 },
+      { ema1: 0 },
+      0
+    );
+    assert.equal(writes.candleZ, 2);
+    assert.deepEqual(writes.seriesWrites, [{ id: 'ema1', z: 1 }]);
+    assert.deepEqual(writes.drawingPatches, [{ id: 'dw1', patch: { zIndex: 3 } }]);
   });
 });

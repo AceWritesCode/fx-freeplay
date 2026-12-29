@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Code2, Eye, EyeOff, Layers, Settings2 } from 'lucide-react';
+import { Layers } from 'lucide-react';
 import type { IndicatorHandle } from '@luxalgo/vela';
-import { DeleteAllDrawingsIcon, DrawingGroupIcon } from '../components/ToolIcons';
+import { DrawingGroupIcon } from '../components/ToolIcons';
 import type { VelaChartInstanceLike } from '../vela/velaChartController.ts';
 import { VELA_DRAWING_TOOLS } from '../state/workspaceDefaults';
 import type { DrawingToolItem, ObjectTreeSubTab } from '../types/workspace';
@@ -11,6 +11,7 @@ import { ObjectTreeToolbar } from './object-tree/ObjectTreeToolbar';
 import { FolderTreeItem } from './object-tree/FolderTreeItem';
 import { DrawingTreeItem } from './object-tree/DrawingTreeItem';
 import { CandlesTreeItem } from './object-tree/CandlesTreeItem';
+import { IndicatorTreeItem } from './object-tree/IndicatorTreeItem';
 import {
   getVisibleDrawingIds,
   resolveObjectTreeClickSelection,
@@ -18,10 +19,9 @@ import {
 } from './object-tree/objectTreeSelection';
 import {
   CANDLES_NODE_ID,
-  buildObjectTreeHierarchy,
-  computeZIndexPatchesForOrder,
+  buildUnifiedTreeHierarchy,
+  computeUnifiedZWrites,
   createEmptyObjectTreeMeta,
-  flattenOrderAroundCandles,
   generateFolderId,
   getNextFolderName,
   loadObjectTreeMeta,
@@ -29,8 +29,8 @@ import {
   pruneOrphanedMeta,
   saveObjectTreeMeta,
   type ObjectTreeDrawingRow,
+  type ObjectTreeIndicatorRow,
   type ObjectTreeMetaState,
-  type PaneStackRange,
 } from './object-tree/objectTreeStore';
 
 interface VelaObjectTreePanelProps {
@@ -59,14 +59,25 @@ interface RawVelaDrawing {
 }
 
 interface DragPayload {
-  kind: 'drawing' | 'folder' | 'candles';
+  kind: 'drawing' | 'folder' | 'indicator' | 'candles';
   id: string;
 }
 
 interface DropIndicator {
   targetId: string;
-  kind: 'drawing' | 'folder-reorder' | 'folder-nest' | 'candles';
+  kind: 'drawing' | 'folder-reorder' | 'folder-nest' | 'indicator' | 'candles';
   position: 'above' | 'below' | null;
+}
+
+interface VelaPaneLike {
+  id: string;
+  kind?: string;
+  indicators?: Array<{ id: string }>;
+}
+
+interface VelaRendererZLike {
+  get?: (key: string) => unknown;
+  set?: (key: string, value: unknown) => void;
 }
 
 function resolveDrawingMeta(type: string): { label: string; group: DrawingToolItem['group'] } {
@@ -90,7 +101,7 @@ function readRawDrawings(chart: VelaChartInstanceLike | null | undefined): RawVe
         visible: Boolean(anyItem.visible),
         locked: Boolean(anyItem.locked),
         zIndex: typeof anyItem.zIndex === 'number' && Number.isFinite(anyItem.zIndex) ? anyItem.zIndex : 0,
-        paneId: typeof anyItem.paneId === 'string' ? anyItem.paneId : 'main',
+        paneId: typeof anyItem.paneId === 'string' ? anyItem.paneId : 'price',
       };
     });
   } catch {
@@ -98,26 +109,13 @@ function readRawDrawings(chart: VelaChartInstanceLike | null | undefined): RawVe
   }
 }
 
-function readStackRange(
-  chart: VelaChartInstanceLike | null | undefined,
-  paneId: string
-): PaneStackRange {
-  try {
-    const port = (chart?.drawings as unknown as { ctrl?: { port?: { stackRange?: (p: string) => PaneStackRange } } })
-      ?.ctrl?.port;
-    const range = port?.stackRange?.(paneId);
-    if (range && typeof range.front === 'number' && typeof range.back === 'number') {
-      return range;
-    }
-  } catch {
-    /* ignore */
-  }
-  return { front: 1, back: 0, price: 1 };
+function getRenderer(chart: VelaChartInstanceLike | null | undefined): VelaRendererZLike | null {
+  return ((chart as unknown as { renderer?: VelaRendererZLike })?.renderer) ?? null;
 }
 
 function readCandlesVisible(chart: VelaChartInstanceLike | null | undefined): boolean {
   try {
-    const renderer = (chart as unknown as { renderer?: { get?: (key: string) => unknown } })?.renderer;
+    const renderer = getRenderer(chart);
     if (typeof renderer?.get === 'function') {
       return renderer.get('candleVisible') !== false;
     }
@@ -125,6 +123,55 @@ function readCandlesVisible(chart: VelaChartInstanceLike | null | undefined): bo
     /* ignore */
   }
   return true;
+}
+
+function readCandleZ(chart: VelaChartInstanceLike | null | undefined): number {
+  try {
+    const renderer = getRenderer(chart);
+    const val = renderer?.get?.('candleZOrder');
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+  } catch {
+    /* ignore */
+  }
+  return 0;
+}
+
+function readIndicatorZMap(chart: VelaChartInstanceLike | null | undefined): Record<string, number> {
+  const map: Record<string, number> = {};
+  try {
+    const renderer = getRenderer(chart);
+    const order = renderer?.get?.('seriesOrder');
+    if (Array.isArray(order)) {
+      for (const entry of order) {
+        if (entry && typeof entry.id === 'string' && typeof entry.z === 'number' && Number.isFinite(entry.z)) {
+          map[entry.id] = entry.z;
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return map;
+}
+
+function readPricePaneIndicatorIds(
+  chart: VelaChartInstanceLike | null | undefined,
+  handles: IndicatorHandle[]
+): Set<string> {
+  try {
+    const panesApi = (chart as unknown as { panes?: { list?: () => VelaPaneLike[] } })?.panes;
+    const panes = panesApi?.list?.();
+    if (Array.isArray(panes) && panes.length > 0) {
+      const pricePane = panes.find((p) => p.kind === 'price' || p.id === 'price');
+      if (pricePane && Array.isArray(pricePane.indicators)) {
+        return new Set(pricePane.indicators.map((i) => i.id));
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  // Fallback when panes API is unavailable: include all handles in the main stack
+  return new Set(handles.map((h) => h.id));
 }
 
 function applyUpdateMany(
@@ -165,8 +212,10 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
   const [rawDrawings, setRawDrawings] = useState<RawVelaDrawing[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [selectedIndicatorId, setSelectedIndicatorId] = useState<string | null>(null);
   const [candlesVisible, setCandlesVisible] = useState<boolean>(true);
   const [indicatorHandles, setIndicatorHandles] = useState<IndicatorHandle[]>([]);
+  const [zOrderRev, setZOrderRev] = useState<number>(0);
   const [meta, setMeta] = useState<ObjectTreeMetaState>(() => loadObjectTreeMeta(activeSymbol));
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -195,6 +244,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
   useEffect(() => {
     setMeta(activeSymbol ? loadObjectTreeMeta(activeSymbol) : createEmptyObjectTreeMeta());
     setSelectedFolderId(null);
+    setSelectedIndicatorId(null);
     setRenamingId(null);
     selectionAnchorRef.current = null;
   }, [activeSymbol]);
@@ -216,7 +266,10 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     }
     const syncInds = () => {
       try {
-        setIndicatorHandles([...(indChart.indicators?.() ?? [])]);
+        const list = [...(indChart.indicators?.() ?? [])];
+        setIndicatorHandles(list);
+        setSelectedIndicatorId((prev) => (prev && list.some((i) => i.id === prev) ? prev : null));
+        setZOrderRev((v) => v + 1);
       } catch {
         setIndicatorHandles([]);
       }
@@ -305,6 +358,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
           });
           if (nextIds.length > 0) {
             setSelectedFolderId(null);
+            setSelectedIndicatorId(null);
           }
         });
         unsubs.push(offSelected);
@@ -344,7 +398,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
         type: item.type,
         group: def.group,
         label: meta.customNames[item.id] || def.label,
-        paneId: item.paneId ?? 'main',
+        paneId: item.paneId ?? 'price',
         zIndex: item.zIndex ?? 0,
         hidden: !item.visible,
         locked: Boolean(item.locked),
@@ -353,21 +407,47 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     });
   }, [rawDrawings, meta.customNames, meta.folderByDrawingId]);
 
-  const primaryPaneId = drawingRows[0]?.paneId ?? 'main';
-  const stackRange = useMemo(
-    () => readStackRange(chart, primaryPaneId),
+  const indicatorsById = useMemo(() => {
+    const map: Record<string, IndicatorHandle> = {};
+    for (const h of indicatorHandles) map[h.id] = h;
+    return map;
+  }, [indicatorHandles]);
+
+  const indicatorZById = useMemo(
+    () => readIndicatorZMap(chart),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [chart, primaryPaneId, rawDrawings.length]
+    [chart, indicatorHandles, zOrderRev]
   );
 
+  const candleZ = useMemo(
+    () => readCandleZ(chart),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chart, zOrderRev]
+  );
+
+  const { pricePaneIndicators, separatePaneIndicators } = useMemo(() => {
+    const priceIds = readPricePaneIndicatorIds(chart, indicatorHandles);
+    const price: ObjectTreeIndicatorRow[] = [];
+    const separate: IndicatorHandle[] = [];
+    for (const h of indicatorHandles) {
+      if (priceIds.has(h.id)) {
+        price.push({ id: h.id, zIndex: indicatorZById[h.id] ?? 0 });
+      } else {
+        separate.push(h);
+      }
+    }
+    return { pricePaneIndicators: price, separatePaneIndicators: separate };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chart, indicatorHandles, indicatorZById, zOrderRev]);
+
   const { rootNodes, groupedDrawings, drawingsById, foldersById } = useMemo(
-    () => buildObjectTreeHierarchy(drawingRows, meta, stackRange),
-    [drawingRows, meta, stackRange]
+    () => buildUnifiedTreeHierarchy(drawingRows, pricePaneIndicators, candleZ, meta),
+    [drawingRows, pricePaneIndicators, candleZ, meta]
   );
 
   const visibleDrawingIds = useMemo(() => getVisibleDrawingIds(rootNodes), [rootNodes]);
 
-  const currentZById = useMemo(() => {
+  const currentDrawingZ = useMemo(() => {
     const map: Record<string, number> = {};
     for (const row of drawingRows) {
       map[row.id] = row.zIndex;
@@ -375,17 +455,41 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     return map;
   }, [drawingRows]);
 
-  const commitOrderPatches = useCallback(
+  const commitUnifiedOrder = useCallback(
     (nextRootNodes: ObjectTreeRootNode[], nextGrouped: Record<string, ObjectTreeDrawingRow[]>) => {
-      if (!chart?.drawings) return;
-      const { frontIds, behindIds } = flattenOrderAroundCandles(nextRootNodes, nextGrouped);
-      const patches = computeZIndexPatchesForOrder(frontIds, behindIds, currentZById, stackRange);
-      if (patches.length > 0) {
-        applyUpdateMany(chart, patches);
+      if (!chart) return;
+      const writes = computeUnifiedZWrites(
+        nextRootNodes,
+        nextGrouped,
+        currentDrawingZ,
+        indicatorZById,
+        candleZ
+      );
+      const renderer = getRenderer(chart);
+      if (writes.candleZ !== null) {
+        try {
+          renderer?.set?.('candleZOrder', writes.candleZ);
+        } catch {
+          /* ignore */
+        }
+      }
+      for (const s of writes.seriesWrites) {
+        try {
+          renderer?.set?.('seriesOrder', { id: s.id, z: s.z });
+        } catch {
+          /* ignore */
+        }
+      }
+      if (writes.drawingPatches.length > 0) {
+        applyUpdateMany(chart, writes.drawingPatches);
         setRawDrawings(readRawDrawings(chart));
       }
+      if (writes.candleZ !== null || writes.seriesWrites.length > 0) {
+        setZOrderRev((v) => v + 1);
+        if (chartKey) persistChartIndicators(chartKey, chart);
+      }
     },
-    [chart, currentZById, stackRange]
+    [chart, chartKey, currentDrawingZ, indicatorZById, candleZ]
   );
 
   // ── Selection handlers ──────────────────────────────────────
@@ -401,6 +505,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     });
     selectionAnchorRef.current = result.nextAnchorId;
     setSelectedFolderId(null);
+    setSelectedIndicatorId(null);
     setSelectedIds(result.nextSelectedIds);
     try {
       chart?.drawings?.select?.(result.nextSelectedIds);
@@ -413,6 +518,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     const children = groupedDrawings[folderId] ?? [];
     const childIds = children.map((c) => c.id);
     setSelectedFolderId(folderId);
+    setSelectedIndicatorId(null);
     setSelectedIds(childIds);
     updateMeta((prev) => ({
       ...prev,
@@ -425,10 +531,22 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     }
   };
 
+  const handleSelectIndicator = (id: string) => {
+    setSelectedIndicatorId((prev) => (prev === id ? null : id));
+    setSelectedFolderId(null);
+    setSelectedIds([]);
+    try {
+      chart?.drawings?.select?.([]);
+    } catch {
+      /* ignore */
+    }
+  };
+
   const handleContainerClick = (e: React.MouseEvent) => {
     if (e.target === e.currentTarget) {
       setSelectedIds([]);
       setSelectedFolderId(null);
+      setSelectedIndicatorId(null);
       selectionAnchorRef.current = null;
       try {
         chart?.drawings?.select?.([]);
@@ -479,12 +597,26 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     }
   };
 
+  // ── Indicator actions ───────────────────────────────────────
+  const handleToggleIndicatorVisible = (ind: IndicatorHandle) => {
+    const isHidden = ind.visible === false;
+    ind.setVisible?.(isHidden);
+    setIndicatorHandles((prev) => [...prev]);
+    if (chartKey) persistChartIndicators(chartKey, chart);
+  };
+
+  const handleRemoveIndicator = (ind: IndicatorHandle) => {
+    ind.remove?.();
+    setIndicatorHandles((prev) => prev.filter((x) => x.id !== ind.id));
+    if (selectedIndicatorId === ind.id) setSelectedIndicatorId(null);
+    if (chartKey) persistChartIndicators(chartKey, chart);
+  };
+
   // ── Candles visibility ──────────────────────────────────────
   const handleToggleCandlesVisible = () => {
     const next = !candlesVisible;
     try {
-      const renderer = (chart as unknown as { renderer?: { set?: (k: string, v: unknown) => void } })?.renderer;
-      renderer?.set?.('candleVisible', next);
+      getRenderer(chart)?.set?.('candleVisible', next);
       setCandlesVisible(next);
     } catch {
       /* ignore */
@@ -638,6 +770,11 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
   };
 
   const handleHideSelected = () => {
+    if (selectedIndicatorId) {
+      const ind = indicatorsById[selectedIndicatorId];
+      if (ind) handleToggleIndicatorVisible(ind);
+      return;
+    }
     if (selectedIds.length === 0 || !chart?.drawings) return;
     const selectedRows = drawingRows.filter((d) => selectedIds.includes(d.id));
     const shouldHide = selectedRows.some((d) => !d.hidden);
@@ -649,46 +786,81 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
   };
 
   const handleBringSelectedToFront = () => {
-    if (selectedIds.length === 0 || !chart?.drawings) return;
+    if (selectedIndicatorId) {
+      const target = rootNodes.find((n) => n.type === 'indicator' && n.id === selectedIndicatorId);
+      if (target) {
+        const rest = rootNodes.filter((n) => !(n.type === 'indicator' && n.id === selectedIndicatorId));
+        commitUnifiedOrder([target, ...rest], groupedDrawings);
+      }
+      return;
+    }
+    if (selectedIds.length === 0) return;
     const selectedSet = new Set(selectedIds);
-    const { frontIds, behindIds } = flattenOrderAroundCandles(rootNodes, groupedDrawings);
-    const allOrdered = [...frontIds, ...behindIds];
-    const moved = allOrdered.filter((id) => selectedSet.has(id));
-    const restFront = frontIds.filter((id) => !selectedSet.has(id));
-    const restBehind = behindIds.filter((id) => !selectedSet.has(id));
-    const patches = computeZIndexPatchesForOrder(
-      [...moved, ...restFront],
-      restBehind,
-      currentZById,
-      stackRange
-    );
-    if (patches.length > 0) {
-      applyUpdateMany(chart, patches);
-      setRawDrawings(readRawDrawings(chart));
+    const movedNodes: ObjectTreeRootNode[] = [];
+    const nextRoots: ObjectTreeRootNode[] = [];
+    const nextGrouped: Record<string, ObjectTreeDrawingRow[]> = {};
+    for (const [fId, list] of Object.entries(groupedDrawings)) {
+      nextGrouped[fId] = list.filter((c) => !selectedSet.has(c.id));
+    }
+    for (const node of rootNodes) {
+      if (node.type === 'drawing' && selectedSet.has(node.id)) {
+        movedNodes.push(node);
+      } else {
+        nextRoots.push(node);
+      }
+    }
+    for (const row of drawingRows) {
+      if (selectedSet.has(row.id) && row.folderId) {
+        movedNodes.push({ type: 'drawing', id: row.id });
+        assignDrawingToFolder(row.id, null);
+      }
+    }
+    if (movedNodes.length > 0) {
+      commitUnifiedOrder([...movedNodes, ...nextRoots], nextGrouped);
     }
   };
 
   const handleSendSelectedToBack = () => {
-    if (selectedIds.length === 0 || !chart?.drawings) return;
+    if (selectedIndicatorId) {
+      const target = rootNodes.find((n) => n.type === 'indicator' && n.id === selectedIndicatorId);
+      if (target) {
+        const rest = rootNodes.filter((n) => !(n.type === 'indicator' && n.id === selectedIndicatorId));
+        commitUnifiedOrder([...rest, target], groupedDrawings);
+      }
+      return;
+    }
+    if (selectedIds.length === 0) return;
     const selectedSet = new Set(selectedIds);
-    const { frontIds, behindIds } = flattenOrderAroundCandles(rootNodes, groupedDrawings);
-    const allOrdered = [...frontIds, ...behindIds];
-    const moved = allOrdered.filter((id) => selectedSet.has(id));
-    const restFront = frontIds.filter((id) => !selectedSet.has(id));
-    const restBehind = behindIds.filter((id) => !selectedSet.has(id));
-    const patches = computeZIndexPatchesForOrder(
-      restFront,
-      [...restBehind, ...moved],
-      currentZById,
-      stackRange
-    );
-    if (patches.length > 0) {
-      applyUpdateMany(chart, patches);
-      setRawDrawings(readRawDrawings(chart));
+    const movedNodes: ObjectTreeRootNode[] = [];
+    const nextRoots: ObjectTreeRootNode[] = [];
+    const nextGrouped: Record<string, ObjectTreeDrawingRow[]> = {};
+    for (const [fId, list] of Object.entries(groupedDrawings)) {
+      nextGrouped[fId] = list.filter((c) => !selectedSet.has(c.id));
+    }
+    for (const node of rootNodes) {
+      if (node.type === 'drawing' && selectedSet.has(node.id)) {
+        movedNodes.push(node);
+      } else {
+        nextRoots.push(node);
+      }
+    }
+    for (const row of drawingRows) {
+      if (selectedSet.has(row.id) && row.folderId) {
+        movedNodes.push({ type: 'drawing', id: row.id });
+        assignDrawingToFolder(row.id, null);
+      }
+    }
+    if (movedNodes.length > 0) {
+      commitUnifiedOrder([...nextRoots, ...movedNodes], nextGrouped);
     }
   };
 
   const handleDeleteSelected = () => {
+    if (selectedIndicatorId) {
+      const ind = indicatorsById[selectedIndicatorId];
+      if (ind) handleRemoveIndicator(ind);
+      return;
+    }
     if (selectedIds.length === 0 || !chart?.drawings) return;
     try {
       chart.drawings.removeMany(selectedIds);
@@ -721,7 +893,14 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
       const raw = e.dataTransfer.getData('text/plain');
       if (!raw) return null;
       const parsed = JSON.parse(raw) as DragPayload;
-      if (parsed && parsed.id && (parsed.kind === 'drawing' || parsed.kind === 'folder' || parsed.kind === 'candles')) {
+      if (
+        parsed &&
+        parsed.id &&
+        (parsed.kind === 'drawing' ||
+          parsed.kind === 'folder' ||
+          parsed.kind === 'indicator' ||
+          parsed.kind === 'candles')
+      ) {
         return parsed;
       }
     } catch {
@@ -749,6 +928,33 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     });
   };
 
+  const placeDrawingRelativeToRoot = (
+    drawingId: string,
+    targetNodeId: string,
+    position: 'above' | 'below'
+  ) => {
+    const sourceRow = drawingsById[drawingId];
+    if (!sourceRow) return;
+    const nextGrouped = { ...groupedDrawings };
+    if (sourceRow.folderId) {
+      nextGrouped[sourceRow.folderId] = (nextGrouped[sourceRow.folderId] ?? []).filter(
+        (c) => c.id !== sourceRow.id
+      );
+      assignDrawingToFolder(sourceRow.id, null);
+    }
+    const nextRoots = rootNodes.filter((n) => n.id !== sourceRow.id);
+    const targetIdx = nextRoots.findIndex((n) => n.id === targetNodeId);
+    if (targetIdx >= 0) {
+      nextRoots.splice(position === 'above' ? targetIdx : targetIdx + 1, 0, {
+        type: 'drawing',
+        id: sourceRow.id,
+      });
+    } else {
+      nextRoots.unshift({ type: 'drawing', id: sourceRow.id });
+    }
+    commitUnifiedOrder(nextRoots, nextGrouped);
+  };
+
   const handleDropOnDrawing = (e: React.DragEvent, targetRow: ObjectTreeDrawingRow) => {
     e.preventDefault();
     e.stopPropagation();
@@ -763,7 +969,6 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
       const targetFolderId = targetRow.folderId;
 
       if (targetFolderId) {
-        // Reorder into/within target drawing's folder
         const nextGrouped = { ...groupedDrawings };
         const destChildren = (nextGrouped[targetFolderId] ?? []).filter((c) => c.id !== sourceRow.id);
         const targetIdx = destChildren.findIndex((c) => c.id === targetRow.id);
@@ -776,33 +981,16 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
           );
         }
         assignDrawingToFolder(sourceRow.id, targetFolderId);
-        commitOrderPatches(rootNodes, nextGrouped);
+        commitUnifiedOrder(rootNodes, nextGrouped);
       } else {
-        // Target is a root drawing: pull source out to root at target position
-        const nextGrouped = { ...groupedDrawings };
-        if (sourceRow.folderId) {
-          nextGrouped[sourceRow.folderId] = (nextGrouped[sourceRow.folderId] ?? []).filter(
-            (c) => c.id !== sourceRow.id
-          );
-          assignDrawingToFolder(sourceRow.id, null);
-        }
-        let nextRoots = rootNodes.filter((n) => n.id !== sourceRow.id);
-        const movedNode: ObjectTreeRootNode = { type: 'drawing', id: sourceRow.id };
-        const targetIdx = nextRoots.findIndex((n) => n.id === targetRow.id);
-        if (targetIdx >= 0) {
-          nextRoots.splice(position === 'above' ? targetIdx : targetIdx + 1, 0, movedNode);
-        } else {
-          nextRoots = [movedNode, ...nextRoots];
-        }
-        commitOrderPatches(nextRoots, nextGrouped);
+        placeDrawingRelativeToRoot(sourceRow.id, targetRow.id, position);
       }
       return;
     }
 
-    // Folder or Main Series dropped above/below a root drawing
     if (!targetRow.folderId) {
       const nextRoots = moveRootNode(rootNodes, payload.id, targetRow.id, position);
-      commitOrderPatches(nextRoots, groupedDrawings);
+      commitUnifiedOrder(nextRoots, groupedDrawings);
     }
   };
 
@@ -816,7 +1004,6 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     if (!payload || payload.id === targetFolderId) return;
 
     if (payload.kind === 'drawing' && ratio >= 0.25 && ratio <= 0.75) {
-      // Nest drawing inside target folder at the top
       const sourceRow = drawingsById[payload.id];
       if (!sourceRow || sourceRow.folderId === targetFolderId) return;
       const nextGrouped = { ...groupedDrawings };
@@ -831,35 +1018,18 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
       ];
       const nextRoots = rootNodes.filter((n) => n.id !== sourceRow.id);
       assignDrawingToFolder(sourceRow.id, targetFolderId);
-      commitOrderPatches(nextRoots, nextGrouped);
+      commitUnifiedOrder(nextRoots, nextGrouped);
       return;
     }
 
     const position: 'above' | 'below' = ratio < 0.5 ? 'above' : 'below';
     if (payload.kind === 'drawing') {
-      const sourceRow = drawingsById[payload.id];
-      if (!sourceRow) return;
-      const nextGrouped = { ...groupedDrawings };
-      if (sourceRow.folderId) {
-        nextGrouped[sourceRow.folderId] = (nextGrouped[sourceRow.folderId] ?? []).filter(
-          (c) => c.id !== sourceRow.id
-        );
-        assignDrawingToFolder(sourceRow.id, null);
-      }
-      const nextRoots = rootNodes.filter((n) => n.id !== sourceRow.id);
-      const targetIdx = nextRoots.findIndex((n) => n.id === targetFolderId);
-      if (targetIdx >= 0) {
-        nextRoots.splice(position === 'above' ? targetIdx : targetIdx + 1, 0, {
-          type: 'drawing',
-          id: sourceRow.id,
-        });
-      }
-      commitOrderPatches(nextRoots, nextGrouped);
+      placeDrawingRelativeToRoot(payload.id, targetFolderId, position);
       return;
     }
 
     const nextRoots = moveRootNode(rootNodes, payload.id, targetFolderId, position);
-    commitOrderPatches(nextRoots, groupedDrawings);
+    commitUnifiedOrder(nextRoots, groupedDrawings);
   };
 
   const handleDropOnFolderChildren = (e: React.DragEvent, targetFolderId: string) => {
@@ -883,41 +1053,27 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     ];
     const nextRoots = rootNodes.filter((n) => n.id !== sourceRow.id);
     assignDrawingToFolder(sourceRow.id, targetFolderId);
-    commitOrderPatches(nextRoots, nextGrouped);
+    commitUnifiedOrder(nextRoots, nextGrouped);
   };
 
-  const handleDropOnCandles = (e: React.DragEvent) => {
+  const handleDropOnRootTarget = (
+    e: React.DragEvent,
+    targetId: string
+  ) => {
     e.preventDefault();
     e.stopPropagation();
     const payload = readDragPayload(e);
     const position = getPointerHalf(e);
     clearDragState();
-    if (!payload || payload.kind === 'candles') return;
+    if (!payload || payload.id === targetId) return;
 
     if (payload.kind === 'drawing') {
-      const sourceRow = drawingsById[payload.id];
-      if (!sourceRow) return;
-      const nextGrouped = { ...groupedDrawings };
-      if (sourceRow.folderId) {
-        nextGrouped[sourceRow.folderId] = (nextGrouped[sourceRow.folderId] ?? []).filter(
-          (c) => c.id !== sourceRow.id
-        );
-        assignDrawingToFolder(sourceRow.id, null);
-      }
-      const nextRoots = rootNodes.filter((n) => n.id !== sourceRow.id);
-      const candlesIdx = nextRoots.findIndex((n) => n.id === CANDLES_NODE_ID);
-      if (candlesIdx >= 0) {
-        nextRoots.splice(position === 'above' ? candlesIdx : candlesIdx + 1, 0, {
-          type: 'drawing',
-          id: sourceRow.id,
-        });
-      }
-      commitOrderPatches(nextRoots, nextGrouped);
+      placeDrawingRelativeToRoot(payload.id, targetId, position);
       return;
     }
 
-    const nextRoots = moveRootNode(rootNodes, payload.id, CANDLES_NODE_ID, position);
-    commitOrderPatches(nextRoots, groupedDrawings);
+    const nextRoots = moveRootNode(rootNodes, payload.id, targetId, position);
+    commitUnifiedOrder(nextRoots, groupedDrawings);
   };
 
   const handleDropOnRoot = (e: React.DragEvent) => {
@@ -934,7 +1090,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     );
     assignDrawingToFolder(sourceRow.id, null);
     const nextRoots: ObjectTreeRootNode[] = [{ type: 'drawing', id: sourceRow.id }, ...rootNodes];
-    commitOrderPatches(nextRoots, nextGrouped);
+    commitUnifiedOrder(nextRoots, nextGrouped);
   };
 
   const renderDrawingRow = (row: ObjectTreeDrawingRow, variant: 'root' | 'folderChild') => {
@@ -991,6 +1147,9 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     );
   };
 
+  const hasToolbarSelection = selectedIds.length > 0 || selectedIndicatorId !== null;
+  const isEmpty = drawingRows.length === 0 && indicatorHandles.length === 0;
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-surface select-none">
       {/* ── Top Tabs (Object Tree / Data Window) ── */}
@@ -1027,9 +1186,9 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
 
       {activeSubTab === 'objects' ? (
         <div className="flex-1 flex flex-col h-full overflow-hidden">
-          {drawingRows.length > 0 && (
+          {!isEmpty && (
             <ObjectTreeToolbar
-              hasSelection={selectedIds.length > 0}
+              hasSelection={hasToolbarSelection}
               onGroupSelected={handleCreateFolderFromSelection}
               onLockSelected={handleLockSelected}
               onHideSelected={handleHideSelected}
@@ -1040,237 +1199,233 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
           )}
 
           <div
-            className="flex-1 overflow-y-auto px-1 py-1.5 space-y-1"
+            className="flex-1 overflow-y-auto px-1 py-1.5 space-y-0.5"
             onClick={handleContainerClick}
             onDragOver={(e) => {
               e.preventDefault();
             }}
             onDrop={handleDropOnRoot}
           >
-            {indicatorHandles.length > 0 && (
-              <div className="mb-2 pb-2 border-b border-border-sub/60 space-y-1">
-                <div className="px-2.5 pt-1 text-[10px] font-bold uppercase tracking-wider text-txt-muted">
-                  Indicators ({indicatorHandles.length})
-                </div>
-                {indicatorHandles.map((ind) => {
-                  const isHidden = ind.visible === false;
-                  const isPine = Boolean(ind.source);
-                  return (
-                    <div
-                      key={ind.id}
-                      className="group flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-surface-hover text-txt-secondary transition-colors"
-                    >
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Code2
-                          className={`w-3.5 h-3.5 shrink-0 ${
-                            isPine ? 'text-accent' : 'text-txt-muted'
-                          }`}
-                        />
-                        <span
-                          className={`truncate text-[11px] font-medium ${
-                            isHidden ? 'line-through opacity-50' : 'text-txt-primary'
-                          }`}
-                        >
-                          {ind.title || ind.nativeType || 'Indicator'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          title={isHidden ? 'Show indicator' : 'Hide indicator'}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            ind.setVisible?.(isHidden);
-                            setIndicatorHandles((prev) => [...prev]);
-                            if (chartKey) persistChartIndicators(chartKey, chart);
-                          }}
-                          className={`p-1 rounded transition-colors cursor-pointer ${
-                            isHidden
-                              ? 'text-txt-muted hover:text-txt-primary opacity-100'
-                              : 'text-txt-muted hover:text-txt-primary opacity-0 group-hover:opacity-100'
-                          }`}
-                        >
-                          {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                        </button>
-                        {isPine && onEditIndicatorCode && (
-                          <button
-                            type="button"
-                            title="Edit source in Pine Editor"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onEditIndicatorCode(ind);
-                            }}
-                            className="p-1 rounded text-txt-muted hover:text-accent opacity-0 group-hover:opacity-100 transition-colors cursor-pointer"
-                          >
-                            <Code2 className="w-3 h-3" />
-                          </button>
-                        )}
-                        {onOpenIndicatorSettings && (
-                          <button
-                            type="button"
-                            title="Indicator settings"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenIndicatorSettings(ind);
-                            }}
-                            className="p-1 rounded text-txt-muted hover:text-txt-primary opacity-0 group-hover:opacity-100 transition-colors cursor-pointer"
-                          >
-                            <Settings2 className="w-3 h-3" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          title="Remove indicator"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            ind.remove?.();
-                            setIndicatorHandles((prev) => prev.filter((x) => x.id !== ind.id));
-                            if (chartKey) persistChartIndicators(chartKey, chart);
-                          }}
-                          className="p-1 rounded text-txt-muted hover:text-status-error hover:bg-status-error/10 opacity-0 group-hover:opacity-100 transition-colors cursor-pointer"
-                        >
-                          <DeleteAllDrawingsIcon className="w-3 h-3" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {drawingRows.length === 0 && indicatorHandles.length === 0 ? (
+            {isEmpty ? (
               <div className="flex flex-col items-center justify-center py-12 text-center text-txt-muted px-6">
                 <Layers className="w-8 h-8 text-txt-muted mb-2 opacity-50" />
                 <p className="text-[11px] leading-relaxed">No indicators or drawings on the chart.</p>
               </div>
             ) : (
-              rootNodes.map((node) => {
-                if (node.type === 'candles') {
-                  const isCandlesTarget =
-                    dropIndicator?.kind === 'candles' && dropIndicator.targetId === CANDLES_NODE_ID;
-                  return (
-                    <CandlesTreeItem
-                      key={CANDLES_NODE_ID}
-                      activeSymbol={activeSymbol}
-                      activeTimeframe={activeTimeframe}
-                      isVisible={candlesVisible}
-                      isDragOver={isCandlesTarget}
-                      dragOverPosition={isCandlesTarget ? dropIndicator.position : null}
-                      onToggleVisible={handleToggleCandlesVisible}
-                      onDragStart={(e) => {
-                        e.stopPropagation();
-                        startDrag(e, { kind: 'candles', id: CANDLES_NODE_ID });
-                      }}
-                      onDragEnd={clearDragState}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (dragPayload?.kind === 'candles') return;
-                        setDropIndicator({
-                          targetId: CANDLES_NODE_ID,
-                          kind: 'candles',
-                          position: getPointerHalf(e),
-                        });
-                      }}
-                      onDragLeave={() => {
-                        setDropIndicator((prev) =>
-                          prev?.kind === 'candles' ? null : prev
-                        );
-                      }}
-                      onDrop={handleDropOnCandles}
-                    />
-                  );
-                }
-
-                if (node.type === 'folder') {
-                  const folder = foldersById[node.id];
-                  if (!folder) return null;
-                  const children = groupedDrawings[folder.id] ?? [];
-                  const isNestTarget =
-                    dropIndicator?.kind === 'folder-nest' && dropIndicator.targetId === folder.id;
-                  const isReorderTarget =
-                    dropIndicator?.kind === 'folder-reorder' && dropIndicator.targetId === folder.id;
-
-                  return (
-                    <FolderTreeItem
-                      key={folder.id}
-                      id={folder.id}
-                      name={folder.name}
-                      isCollapsed={folder.isCollapsed}
-                      isLocked={folder.isLocked}
-                      isVisible={folder.isVisible}
-                      childCount={children.length}
-                      isSelected={selectedFolderId === folder.id}
-                      isActiveFolder={meta.activeFolderId === folder.id}
-                      isDragOverNest={isNestTarget}
-                      isDragOverReorder={isReorderTarget}
-                      dragOverPosition={isReorderTarget ? dropIndicator.position : null}
-                      isDragging={Boolean(dragPayload)}
-                      isRenaming={renamingId === folder.id && renamingIsFolder}
-                      renameValue={renameValue}
-                      renameInputRef={renameInputRef}
-                      onRenameValueChange={setRenameValue}
-                      onFinishRename={handleFinishRename}
-                      onCancelRename={handleCancelRename}
-                      onStartRename={(id, name) => handleStartRename(id, name, true)}
-                      onToggleCollapse={() => handleToggleFolderCollapse(folder.id)}
-                      onSelect={() => handleSelectFolder(folder.id)}
-                      onToggleLock={() => handleToggleFolderLock(folder.id)}
-                      onToggleVisible={() => handleToggleFolderVisible(folder.id)}
-                      onDelete={() => handleDeleteFolder(folder.id)}
-                      onDragStart={(e) => {
-                        e.stopPropagation();
-                        startDrag(e, { kind: 'folder', id: folder.id });
-                      }}
-                      onDragEnd={clearDragState}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (dragPayload?.id === folder.id) return;
-                        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                        const ratio = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
-                        if (dragPayload?.kind === 'drawing' && ratio >= 0.25 && ratio <= 0.75) {
+              <>
+                {rootNodes.map((node) => {
+                  if (node.type === 'candles') {
+                    const isCandlesTarget =
+                      dropIndicator?.kind === 'candles' && dropIndicator.targetId === CANDLES_NODE_ID;
+                    return (
+                      <CandlesTreeItem
+                        key={CANDLES_NODE_ID}
+                        activeSymbol={activeSymbol}
+                        activeTimeframe={activeTimeframe}
+                        isVisible={candlesVisible}
+                        isDragOver={isCandlesTarget}
+                        dragOverPosition={isCandlesTarget ? dropIndicator.position : null}
+                        onToggleVisible={handleToggleCandlesVisible}
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          startDrag(e, { kind: 'candles', id: CANDLES_NODE_ID });
+                        }}
+                        onDragEnd={clearDragState}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (dragPayload?.kind === 'candles') return;
                           setDropIndicator({
-                            targetId: folder.id,
-                            kind: 'folder-nest',
-                            position: null,
+                            targetId: CANDLES_NODE_ID,
+                            kind: 'candles',
+                            position: getPointerHalf(e),
                           });
-                        } else {
-                          setDropIndicator({
-                            targetId: folder.id,
-                            kind: 'folder-reorder',
-                            position: ratio < 0.5 ? 'above' : 'below',
-                          });
+                        }}
+                        onDragLeave={() => {
+                          setDropIndicator((prev) =>
+                            prev?.kind === 'candles' ? null : prev
+                          );
+                        }}
+                        onDrop={(e) => handleDropOnRootTarget(e, CANDLES_NODE_ID)}
+                      />
+                    );
+                  }
+
+                  if (node.type === 'indicator') {
+                    const ind = indicatorsById[node.id];
+                    if (!ind) return null;
+                    const isIndTarget =
+                      dropIndicator?.kind === 'indicator' && dropIndicator.targetId === ind.id;
+                    return (
+                      <IndicatorTreeItem
+                        key={ind.id}
+                        id={ind.id}
+                        title={ind.title || ind.nativeType || 'Indicator'}
+                        isPine={Boolean(ind.source)}
+                        isHidden={ind.visible === false}
+                        isSelected={selectedIndicatorId === ind.id}
+                        draggable
+                        isDragOver={isIndTarget}
+                        dragOverPosition={isIndTarget ? dropIndicator.position : null}
+                        onSelect={() => handleSelectIndicator(ind.id)}
+                        onToggleVisible={() => handleToggleIndicatorVisible(ind)}
+                        onEditCode={
+                          ind.source && onEditIndicatorCode
+                            ? () => onEditIndicatorCode(ind)
+                            : undefined
                         }
-                      }}
-                      onDragLeave={() => {
-                        setDropIndicator((prev) =>
-                          prev?.targetId === folder.id ? null : prev
-                        );
-                      }}
-                      onDrop={(e) => handleDropOnFolderHeader(e, folder.id)}
-                      onDragOverChildren={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (dragPayload?.kind === 'drawing') {
-                          setDropIndicator({
-                            targetId: folder.id,
-                            kind: 'folder-nest',
-                            position: null,
-                          });
+                        onOpenSettings={
+                          onOpenIndicatorSettings
+                            ? () => onOpenIndicatorSettings(ind)
+                            : undefined
                         }
-                      }}
-                      onDropOnChildren={(e) => handleDropOnFolderChildren(e, folder.id)}
-                    >
-                      {children.map((child) => renderDrawingRow(child, 'folderChild'))}
-                    </FolderTreeItem>
-                  );
-                }
+                        onRemove={() => handleRemoveIndicator(ind)}
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          startDrag(e, { kind: 'indicator', id: ind.id });
+                        }}
+                        onDragEnd={clearDragState}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (dragPayload?.id === ind.id) return;
+                          setDropIndicator({
+                            targetId: ind.id,
+                            kind: 'indicator',
+                            position: getPointerHalf(e),
+                          });
+                        }}
+                        onDragLeave={() => {
+                          setDropIndicator((prev) =>
+                            prev?.kind === 'indicator' && prev.targetId === ind.id ? null : prev
+                          );
+                        }}
+                        onDrop={(e) => handleDropOnRootTarget(e, ind.id)}
+                      />
+                    );
+                  }
 
-                const row = drawingsById[node.id];
-                if (!row) return null;
-                return renderDrawingRow(row, 'root');
-              })
+                  if (node.type === 'folder') {
+                    const folder = foldersById[node.id];
+                    if (!folder) return null;
+                    const children = groupedDrawings[folder.id] ?? [];
+                    const isNestTarget =
+                      dropIndicator?.kind === 'folder-nest' && dropIndicator.targetId === folder.id;
+                    const isReorderTarget =
+                      dropIndicator?.kind === 'folder-reorder' && dropIndicator.targetId === folder.id;
+
+                    return (
+                      <FolderTreeItem
+                        key={folder.id}
+                        id={folder.id}
+                        name={folder.name}
+                        isCollapsed={folder.isCollapsed}
+                        isLocked={folder.isLocked}
+                        isVisible={folder.isVisible}
+                        childCount={children.length}
+                        isSelected={selectedFolderId === folder.id}
+                        isActiveFolder={meta.activeFolderId === folder.id}
+                        isDragOverNest={isNestTarget}
+                        isDragOverReorder={isReorderTarget}
+                        dragOverPosition={isReorderTarget ? dropIndicator.position : null}
+                        isDragging={Boolean(dragPayload)}
+                        isRenaming={renamingId === folder.id && renamingIsFolder}
+                        renameValue={renameValue}
+                        renameInputRef={renameInputRef}
+                        onRenameValueChange={setRenameValue}
+                        onFinishRename={handleFinishRename}
+                        onCancelRename={handleCancelRename}
+                        onStartRename={(id, name) => handleStartRename(id, name, true)}
+                        onToggleCollapse={() => handleToggleFolderCollapse(folder.id)}
+                        onSelect={() => handleSelectFolder(folder.id)}
+                        onToggleLock={() => handleToggleFolderLock(folder.id)}
+                        onToggleVisible={() => handleToggleFolderVisible(folder.id)}
+                        onDelete={() => handleDeleteFolder(folder.id)}
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          startDrag(e, { kind: 'folder', id: folder.id });
+                        }}
+                        onDragEnd={clearDragState}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (dragPayload?.id === folder.id) return;
+                          const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                          const ratio = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
+                          if (dragPayload?.kind === 'drawing' && ratio >= 0.25 && ratio <= 0.75) {
+                            setDropIndicator({
+                              targetId: folder.id,
+                              kind: 'folder-nest',
+                              position: null,
+                            });
+                          } else {
+                            setDropIndicator({
+                              targetId: folder.id,
+                              kind: 'folder-reorder',
+                              position: ratio < 0.5 ? 'above' : 'below',
+                            });
+                          }
+                        }}
+                        onDragLeave={() => {
+                          setDropIndicator((prev) =>
+                            prev?.targetId === folder.id ? null : prev
+                          );
+                        }}
+                        onDrop={(e) => handleDropOnFolderHeader(e, folder.id)}
+                        onDragOverChildren={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (dragPayload?.kind === 'drawing') {
+                            setDropIndicator({
+                              targetId: folder.id,
+                              kind: 'folder-nest',
+                              position: null,
+                            });
+                          }
+                        }}
+                        onDropOnChildren={(e) => handleDropOnFolderChildren(e, folder.id)}
+                      >
+                        {children.map((child) => renderDrawingRow(child, 'folderChild'))}
+                      </FolderTreeItem>
+                    );
+                  }
+
+                  const row = drawingsById[node.id];
+                  if (!row) return null;
+                  return renderDrawingRow(row, 'root');
+                })}
+
+                {separatePaneIndicators.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-border-sub/60 space-y-0.5">
+                    <div className="px-2.5 pt-0.5 text-[10px] font-bold uppercase tracking-wider text-txt-muted">
+                      Separate Panes ({separatePaneIndicators.length})
+                    </div>
+                    {separatePaneIndicators.map((ind) => (
+                      <IndicatorTreeItem
+                        key={ind.id}
+                        id={ind.id}
+                        title={ind.title || ind.nativeType || 'Indicator'}
+                        isPine={Boolean(ind.source)}
+                        isHidden={ind.visible === false}
+                        isSelected={selectedIndicatorId === ind.id}
+                        onSelect={() => handleSelectIndicator(ind.id)}
+                        onToggleVisible={() => handleToggleIndicatorVisible(ind)}
+                        onEditCode={
+                          ind.source && onEditIndicatorCode
+                            ? () => onEditIndicatorCode(ind)
+                            : undefined
+                        }
+                        onOpenSettings={
+                          onOpenIndicatorSettings
+                            ? () => onOpenIndicatorSettings(ind)
+                            : undefined
+                        }
+                        onRemove={() => handleRemoveIndicator(ind)}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
