@@ -139,7 +139,8 @@ export function getCandlesSplitZ(stackRange: PaneStackRange | null | undefined):
 }
 
 /**
- * Drops folders that no longer contain any live drawing IDs and prunes stale mappings.
+ * Prunes stale drawing IDs from folderByDrawingId and customNames.
+ * Preserves explicitly created folders (even when temporarily empty).
  */
 export function pruneOrphanedMeta(
   meta: ObjectTreeMetaState,
@@ -147,12 +148,10 @@ export function pruneOrphanedMeta(
 ): { next: ObjectTreeMetaState; changed: boolean } {
   let changed = false;
   const nextFolderByDrawingId: Record<string, string> = {};
-  const referencedFolders = new Set<string>();
 
   for (const [dwId, fId] of Object.entries(meta.folderByDrawingId)) {
     if (liveDrawingIds.has(dwId)) {
       nextFolderByDrawingId[dwId] = fId;
-      referencedFolders.add(fId);
     } else {
       changed = true;
     }
@@ -167,29 +166,16 @@ export function pruneOrphanedMeta(
     }
   }
 
-  const nextFolders = meta.folders.filter((f) => referencedFolders.has(f.id));
-  if (nextFolders.length !== meta.folders.length) {
-    changed = true;
-  }
-
-  const nextActiveFolderId =
-    meta.activeFolderId && referencedFolders.has(meta.activeFolderId)
-      ? meta.activeFolderId
-      : null;
-  if (nextActiveFolderId !== meta.activeFolderId) {
-    changed = true;
-  }
-
   if (!changed) {
     return { next: meta, changed: false };
   }
 
   return {
     next: {
-      folders: nextFolders,
+      folders: meta.folders,
       folderByDrawingId: nextFolderByDrawingId,
       customNames: nextCustomNames,
-      activeFolderId: nextActiveFolderId,
+      activeFolderId: meta.activeFolderId,
     },
     changed: true,
   };
@@ -425,13 +411,21 @@ export function buildUnifiedTreeHierarchy(
     }
   }
 
+  let maxStackZ = candleZ;
+  for (const row of drawings) {
+    if (row.zIndex > maxStackZ) maxStackZ = row.zIndex;
+  }
+  for (const ind of priceIndicators) {
+    if (ind.zIndex > maxStackZ) maxStackZ = ind.zIndex;
+  }
+
   for (const folder of meta.folders) {
-    const children = groupedDrawings[folder.id];
-    if (!children || children.length === 0) continue;
+    const children = groupedDrawings[folder.id] ?? [];
     children.sort((a, b) => {
       if (b.zIndex !== a.zIndex) return b.zIndex - a.zIndex;
       return b.id.localeCompare(a.id, undefined, { numeric: true });
     });
+    const folderZ = children.length > 0 ? children[0].zIndex : maxStackZ + 1;
     rootEntries.push({
       node: {
         type: 'folder',
@@ -439,7 +433,7 @@ export function buildUnifiedTreeHierarchy(
         isCollapsed: folder.isCollapsed,
         childIds: children.map((c) => c.id),
       },
-      zIndex: children[0].zIndex,
+      zIndex: folderZ,
       rank: KIND_RANK.folder,
       tieBreak: folder.id,
     });

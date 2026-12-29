@@ -159,7 +159,7 @@ describe('Object Tree hierarchy & z-index patches', () => {
     assert.ok(byId.d2 < byId.d3, 'folder child order is preserved behind candles');
   });
 
-  it('prunes empty folders and stale drawing metadata', () => {
+  it('prunes stale drawing metadata while preserving explicitly created folders', () => {
     const meta: ObjectTreeMetaState = {
       folders: [
         { id: 'f1', name: 'Group 1', isCollapsed: false, isLocked: false, isVisible: true },
@@ -172,10 +172,27 @@ describe('Object Tree hierarchy & z-index patches', () => {
 
     const { next, changed } = pruneOrphanedMeta(meta, new Set(['d1']));
     assert.equal(changed, true);
-    assert.deepEqual(next.folders.map((f) => f.id), ['f1']);
+    assert.deepEqual(next.folders.map((f) => f.id), ['f1', 'f2']);
     assert.deepEqual(next.folderByDrawingId, { d1: 'f1' });
     assert.deepEqual(next.customNames, { d1: 'Trend' });
-    assert.equal(next.activeFolderId, null);
+    assert.equal(next.activeFolderId, 'f2');
+  });
+
+  it('keeps newly created empty folders visible at the top of the unified tree', () => {
+    const meta: ObjectTreeMetaState = {
+      folders: [
+        { id: 'f_empty', name: 'Group 1', isCollapsed: false, isLocked: false, isVisible: true },
+      ],
+      folderByDrawingId: {},
+      customNames: {},
+      activeFolderId: 'f_empty',
+    };
+
+    const { rootNodes } = buildUnifiedTreeHierarchy([row('dw1', 1)], [], 0, meta);
+    assert.deepEqual(
+      rootNodes.map((n) => n.id),
+      ['f_empty', 'dw1', CANDLES_NODE_ID]
+    );
   });
 
   it('orders drawings, indicators, and candles in a unified z-stack and swaps candles above indicator', () => {

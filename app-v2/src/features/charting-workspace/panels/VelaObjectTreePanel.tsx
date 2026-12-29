@@ -625,8 +625,8 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
 
   // ── Folder actions ──────────────────────────────────────────
   const handleCreateFolderFromSelection = () => {
-    if (selectedIds.length === 0) return;
     const newFolderId = generateFolderId();
+    const liveIds = new Set(rawDrawings.map((r) => r.id));
     updateMeta((prev) => {
       const newFolder = {
         id: newFolderId,
@@ -637,7 +637,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
       };
       const nextMap = { ...prev.folderByDrawingId };
       for (const id of selectedIds) {
-        if (drawingsById[id]) {
+        if (liveIds.has(id)) {
           nextMap[id] = newFolderId;
         }
       }
@@ -649,6 +649,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
       };
     });
     setSelectedFolderId(newFolderId);
+    setSelectedIndicatorId(null);
   };
 
   const handleToggleFolderCollapse = (folderId: string) => {
@@ -1148,7 +1149,8 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
   };
 
   const hasToolbarSelection = selectedIds.length > 0 || selectedIndicatorId !== null;
-  const isEmpty = drawingRows.length === 0 && indicatorHandles.length === 0;
+  const isEmpty =
+    drawingRows.length === 0 && indicatorHandles.length === 0 && meta.folders.length === 0;
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-surface select-none">
@@ -1189,6 +1191,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
           {!isEmpty && (
             <ObjectTreeToolbar
               hasSelection={hasToolbarSelection}
+              canCreateFolder={true}
               onGroupSelected={handleCreateFolderFromSelection}
               onLockSelected={handleLockSelected}
               onHideSelected={handleHideSelected}
