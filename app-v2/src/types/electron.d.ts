@@ -68,6 +68,9 @@ export interface Mt5DiscoveryAPI {
     expectedServer?: string | null,
     requestId?: string
   ) => Promise<unknown>;
+  installMt5Library?: (
+    requestId?: string
+  ) => Promise<{ success: boolean; version?: string | null; error?: string; error_code?: string }>;
   cancelDiscovery: (requestId?: string) => void;
 }
 

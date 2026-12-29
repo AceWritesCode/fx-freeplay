@@ -341,6 +341,146 @@ function registerMt5DiscoveryHandlers(ipcMain, app) {
     );
   });
 
+  ipcMain.handle('v2:mt5-install-library', async (_event, params) => {
+    const requestId =
+      typeof params?.requestId === 'string' && params.requestId.trim()
+        ? params.requestId.trim()
+        : `install_mt5_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    const gate = lifecycleManager.checkOperationAllowed('install_mt5_library');
+    if (!gate.allowed) {
+      return {
+        success: false,
+        error_code: gate.error.error_code,
+        error: gate.error.error_message,
+      };
+    }
+
+    const py = await resolvePythonCommand();
+    if (!py) {
+      return {
+        success: false,
+        error_code: 'PYTHON_MISSING',
+        error: 'Python 3 was not found. Please install Python first, then click Install Library.',
+      };
+    }
+
+    const runPy = (args, opSuffix, timeoutMs = 180000) =>
+      new Promise((resolve) => {
+        const opKey = `${requestId}_${opSuffix}`;
+        let settled = false;
+        let stdout = '';
+        let stderr = '';
+        const MAX_BUF = 16384;
+        const append = (cur, chunk) =>
+          cur.length >= MAX_BUF ? cur : (cur + chunk.toString('utf8')).slice(0, MAX_BUF);
+
+        let child;
+        try {
+          const procRecord = pythonProcessSupervisor.spawnProcess({
+            cmd: py.cmd,
+            args: [...py.prefixArgs, ...args],
+            opId: opKey,
+            purpose: `mt5_install_${opSuffix}`,
+            spawnOptions: { windowsHide: true },
+          });
+          child = procRecord.child;
+        } catch (spawnErr) {
+          resolve({
+            ok: false,
+            code: -1,
+            stdout: '',
+            stderr: String(spawnErr?.message || spawnErr),
+          });
+          return;
+        }
+
+        activeDiscoveryProcesses.set(opKey, child);
+        const finalize = (res) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          activeDiscoveryProcesses.delete(opKey);
+          resolve(res);
+        };
+
+        const timer = setTimeout(() => {
+          killProcess(child);
+          finalize({ ok: false, code: -2, stdout, stderr: stderr + '\nTimed out.' });
+        }, timeoutMs);
+
+        if (child.stdout) child.stdout.on('data', (c) => { stdout = append(stdout, c); });
+        if (child.stderr) child.stderr.on('data', (c) => { stderr = append(stderr, c); });
+        child.on('error', (err) => {
+          finalize({ ok: false, code: -1, stdout, stderr: stderr + '\n' + String(err?.message || err) });
+        });
+        child.on('close', (code) => {
+          finalize({ ok: code === 0, code, stdout, stderr });
+        });
+      });
+
+    centralLogger.info('MT5Discovery', `Installing MetaTrader5 Python package via ${py.cmd}`);
+    const pipArgs = ['-m', 'pip', 'install', '--upgrade', '--prefer-binary', '--disable-pip-version-check', 'MetaTrader5'];
+    let res = await runPy(pipArgs, 'pip');
+
+    if (!res.ok && /no module named pip/i.test(res.stderr)) {
+      centralLogger.info('MT5Discovery', 'pip missing; bootstrapping via ensurepip');
+      const boot = await runPy(['-m', 'ensurepip', '--upgrade'], 'ensurepip', 60000);
+      if (boot.ok) {
+        res = await runPy(pipArgs, 'pip_retry');
+      } else {
+        centralLogger.error('MT5Discovery', `ensurepip failed: ${boot.stderr}`);
+      }
+    }
+
+    if (!res.ok && /permission|access is denied|winerror 5|not writable/i.test(res.stderr)) {
+      centralLogger.info('MT5Discovery', 'Retrying MetaTrader5 installation with --user');
+      res = await runPy([...pipArgs, '--user'], 'pip_user');
+    }
+
+    if (!res.ok) {
+      centralLogger.error('MT5Discovery', `MetaTrader5 install failed (code=${res.code}): ${res.stderr || res.stdout}`);
+      if (/no matching distribution|could not find a version/i.test(res.stderr)) {
+        return {
+          success: false,
+          error_code: 'INCOMPATIBLE_PYTHON',
+          error:
+            'No compatible MetaTrader5 package was found for this Python version. Please install 64-bit Python 3.10–3.12 from python.org.',
+        };
+      }
+      if (/timed out|connection|temporary failure|sslerror|name or service not known/i.test(res.stderr)) {
+        return {
+          success: false,
+          error_code: 'NETWORK_ERROR',
+          error: 'Could not download MetaTrader5. Please check your internet connection and try again.',
+        };
+      }
+      return {
+        success: false,
+        error_code: 'INSTALL_FAILED',
+        error: 'Could not install the MetaTrader5 library automatically. Please try again.',
+      };
+    }
+
+    const verify = await runPy(
+      ['-c', 'import MetaTrader5 as mt5; print(getattr(mt5, "__version__", ""))'],
+      'verify',
+      15000
+    );
+    if (!verify.ok) {
+      centralLogger.error('MT5Discovery', `MetaTrader5 post-install verify failed: ${verify.stderr}`);
+      return {
+        success: false,
+        error_code: 'VERIFY_FAILED',
+        error: 'MetaTrader5 installed, but Python could not load it. Try restarting FX Freeplay.',
+      };
+    }
+
+    const version = String(verify.stdout || '').trim() || null;
+    centralLogger.info('MT5Discovery', `MetaTrader5 library installed successfully (version=${version || 'unknown'})`);
+    return { success: true, version };
+  });
+
   ipcMain.on('v2:mt5-cancel-discovery', (_event, requestId) => {
     if (!requestId || requestId === 'all') {
       terminateAllDiscoveryProcesses();

@@ -68,6 +68,8 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
 
   // Step 1: Environment Discovery
   const [checkingEnv, setCheckingEnv] = useState(false);
+  const [installingMt5Lib, setInstallingMt5Lib] = useState(false);
+  const [mt5LibInstallError, setMt5LibInstallError] = useState<string | null>(null);
   const [envResult, setEnvResult] = useState<Mt5EnvironmentDiscoveryResult | null>(null);
 
   // Step 2: Terminal Selection
@@ -203,6 +205,29 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
       });
     }
   }, [cancelInFlight]);
+
+  const handleInstallMt5Library = useCallback(async () => {
+    if (installingMt5Lib) return;
+    setInstallingMt5Lib(true);
+    setMt5LibInstallError(null);
+    try {
+      const reqId = mt5DiscoveryService.createRequestId('install_mt5');
+      const res = await mt5DiscoveryService.installMt5Library(reqId);
+      if (!res.success) {
+        setMt5LibInstallError(
+          res.error || 'Could not install the MetaTrader5 library automatically. Please try again.'
+        );
+        return;
+      }
+      await runEnvironmentCheck();
+    } catch (err) {
+      setMt5LibInstallError(
+        err instanceof Error ? err.message : 'Failed to install the MetaTrader5 library.'
+      );
+    } finally {
+      setInstallingMt5Lib(false);
+    }
+  }, [installingMt5Lib, runEnvironmentCheck]);
 
   const runTerminalInspection = useCallback(
     async (terminal: Mt5TerminalInstance) => {
@@ -1093,23 +1118,37 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
                         <p className="text-[11px] text-txt-muted mt-0.5">
                           {isMt5PkgReady
                             ? 'Official MetaTrader5 library is installed and loadable'
-                            : 'Library required for terminal communication (pip install MetaTrader5)'}
+                            : installingMt5Lib
+                            ? 'Downloading and installing MetaTrader5 automatically…'
+                            : isPythonReady
+                            ? 'Click Install Library to set this up automatically'
+                            : 'Install Python first, then click Install Library'}
                         </p>
+                        {!isMt5PkgReady && mt5LibInstallError && (
+                          <p className="text-[11px] text-rose-400 mt-1">{mt5LibInstallError}</p>
+                        )}
                       </div>
                     </div>
 
                     {!isMt5PkgReady && (
                       <button
                         type="button"
-                        onClick={() =>
-                          mt5DiscoveryService.openExternal(
-                            'https://pypi.org/project/MetaTrader5/'
-                          )
-                        }
-                        className="px-2.5 py-1.5 rounded-lg bg-accent/15 border border-accent/30 text-accent text-xs font-semibold hover:bg-accent/25 flex items-center gap-1.5 cursor-pointer shrink-0"
+                        disabled={!isPythonReady || installingMt5Lib}
+                        onClick={() => void handleInstallMt5Library()}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 shrink-0 ${
+                          !isPythonReady || installingMt5Lib
+                            ? 'bg-surface-active border-border-sub text-txt-muted cursor-not-allowed opacity-60'
+                            : 'bg-accent/15 border-accent/30 text-accent hover:bg-accent/25 cursor-pointer'
+                        }`}
                       >
-                        <span>Install Library</span>
-                        <ExternalLink className="w-3 h-3" />
+                        {installingMt5Lib ? (
+                          <>
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                            <span>Installing…</span>
+                          </>
+                        ) : (
+                          <span>Install Library</span>
+                        )}
                       </button>
                     )}
                   </div>

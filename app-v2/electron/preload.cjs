@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('mt5DiscoveryAPI', {
       expectedServer,
       requestId,
     }),
+  installMt5Library: (requestId) =>
+    ipcRenderer.invoke('v2:mt5-install-library', { requestId }),
   cancelDiscovery: (requestId) => ipcRenderer.send('v2:mt5-cancel-discovery', requestId || 'all'),
 });
 
