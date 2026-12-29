@@ -25,14 +25,14 @@ export default function AccountSelector() {
   }, []);
 
   return (
-    <div className="relative flex items-center gap-1.5" ref={dropdownRef}>
+    <div className="relative flex items-center gap-1.5 shrink-0" ref={dropdownRef}>
       {/* Account Selector Pill Button */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 px-3 py-1.5 bg-accent hover:bg-accent-hover text-txt-inverse rounded-md text-xs font-medium transition shadow-sm cursor-pointer"
+        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-accent hover:bg-accent-hover text-txt-inverse rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition shadow-sm cursor-pointer"
       >
         <span>{activeAccount?.name || 'MT5 Account'}</span>
-        <ChevronDown size={13} className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown size={13} className={`shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
       </button>
 
       {/* Dropdown Menu */}

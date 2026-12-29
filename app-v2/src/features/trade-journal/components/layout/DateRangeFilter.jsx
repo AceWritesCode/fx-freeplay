@@ -422,34 +422,34 @@ export default function DateRangeFilter() {
   const hasActiveFilters = selectedSymbol !== 'ALL' || selectedDirection !== 'ALL';
 
   return (
-    <div className="flex items-center gap-2 text-xs" ref={containerRef}>
+    <div className="flex items-center gap-1.5 text-xs shrink-0" ref={containerRef}>
       {/* Top Navbar Date Range Trigger Button */}
       <button
         onClick={handleOpenCalendar}
-        className="flex items-center gap-2 px-3 py-1.5 bg-surface hover:bg-surface-hover border border-border hover:border-accent/50 rounded-lg text-primary transition shadow-sm font-medium cursor-pointer"
+        className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface hover:bg-surface-hover border border-border hover:border-accent/50 rounded-lg text-primary transition shadow-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
       >
-        <CalendarIcon size={14} className="text-accent" />
-        <span className="font-medium text-xs text-primary">{displayRangeText}</span>
-        <span className="px-2 py-0.5 rounded-full bg-accent/15 text-accent font-bold text-[10px]">
+        <CalendarIcon size={13} className="text-accent shrink-0" />
+        <span className="font-medium text-xs text-primary whitespace-nowrap">{displayRangeText}</span>
+        <span className="px-1.5 py-0.5 rounded-full bg-accent/15 text-accent font-bold text-[10px] whitespace-nowrap shrink-0">
           {presetPillText}
         </span>
-        <ChevronDown size={13} className={`text-muted transition-transform ${isCalendarOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown size={13} className={`text-muted shrink-0 transition-transform ${isCalendarOpen ? 'rotate-180' : ''}`} />
       </button>
 
       {/* Filter Button & Popover */}
-      <div className="relative" ref={filterRef}>
+      <div className="relative shrink-0" ref={filterRef}>
         <button
           onClick={() => {
             setIsFilterOpen(!isFilterOpen);
             setIsCalendarOpen(false);
           }}
-          className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-lg transition font-medium cursor-pointer ${
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 border rounded-lg transition font-medium whitespace-nowrap shrink-0 cursor-pointer ${
             hasActiveFilters
               ? 'bg-accent/15 border-accent text-accent'
               : 'bg-surface border-border hover:border-border-light text-secondary hover:text-primary'
           }`}
         >
-          <Filter size={13} className="text-accent" />
+          <Filter size={13} className="text-accent shrink-0" />
           <span>Filter</span>
           {hasActiveFilters && (
             <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"></span>

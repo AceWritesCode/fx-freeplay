@@ -64,20 +64,20 @@ export default function BoardSelectorDropdown({
   };
 
   return (
-    <div className="relative inline-flex items-center" ref={dropdownRef}>
+    <div className="relative inline-flex items-center shrink-0" ref={dropdownRef}>
       {/* Trigger Group: [Board Name v] [+] [Pencil (Edit Layout)] */}
-      <div className="flex items-center gap-1 bg-surface-inset p-0.5 rounded-xl border border-border/80 shadow-xs">
+      <div className="flex items-center gap-0.5 bg-surface-inset p-0.5 rounded-xl border border-border/80 shadow-xs shrink-0">
         {/* Main Board Dropdown Button (Opens downward) */}
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-txt-inverse font-mono text-xs font-bold transition-all active:scale-95 shadow-sm cursor-pointer"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-accent hover:bg-accent-hover text-txt-inverse font-mono text-xs font-bold whitespace-nowrap shrink-0 transition-all active:scale-95 shadow-sm cursor-pointer"
           title="Switch dashboard board"
         >
           <span>{activeBoard.name}</span>
           <ChevronDown
-            size={14}
-            className={`transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+            size={13}
+            className={`shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
           />
         </button>
 

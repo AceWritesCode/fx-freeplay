@@ -47,11 +47,11 @@ export default function TopNavbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-surface border-b border-border px-3 sm:px-4 lg:px-5 py-3 flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 bg-surface border-b border-border px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 min-w-0">
         {/* Left Section: View Tabs + Board Settings + Account Switcher */}
-        <div className="flex items-center gap-3.5">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
           {/* Navigation Tabs Pill Group */}
-          <nav className="flex items-center bg-surface-inset p-1 rounded-md border border-border">
+          <nav className="flex items-center bg-surface-inset p-1 rounded-md border border-border shrink-0">
             {tabs.map(tab => {
               const Icon = tab.icon;
               const isActive = currentTab === tab.id;
@@ -59,13 +59,13 @@ export default function TopNavbar() {
                 <button
                   key={tab.id}
                   onClick={() => setCurrentTab(tab.id)}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded text-xs font-medium transition ${
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium whitespace-nowrap shrink-0 transition cursor-pointer ${
                     isActive
                       ? 'bg-surface text-primary shadow-sm border border-border-light'
                       : 'text-muted hover:text-secondary'
                   }`}
                 >
-                  <Icon size={14} className={isActive ? 'text-accent' : ''} />
+                  <Icon size={13} className={isActive ? 'text-accent shrink-0' : 'shrink-0'} />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -88,25 +88,25 @@ export default function TopNavbar() {
           )}
 
           {/* Divider */}
-          <div className="h-5 w-px bg-border"></div>
+          <div className="h-5 w-px bg-border shrink-0"></div>
 
           {/* Multi-Account Selector */}
           <AccountSelector />
         </div>
 
         {/* Right Section: Sync Trades + Date Range */}
-        <div className="flex items-center gap-2.5 flex-wrap justify-end">
+        <div className="flex items-center gap-2 justify-end shrink-0">
           {/* Refresh Trades from Connected MT5 */}
           <button
             onClick={handleQuickSync}
             disabled={isSyncing}
             title={lastSyncedTime ? `Last synced at ${lastSyncedTime}. Click to refresh trades from MT5.` : 'Refresh trades from connected MT5'}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-accent-hover active:scale-95 text-txt-inverse font-medium rounded-lg text-xs shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed select-none cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 bg-accent hover:bg-accent-hover active:scale-95 text-txt-inverse font-medium rounded-lg text-xs whitespace-nowrap shrink-0 shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed select-none cursor-pointer"
           >
-            <RefreshCw size={13} className={isSyncing ? 'animate-spin' : ''} />
+            <RefreshCw size={13} className={isSyncing ? 'animate-spin shrink-0' : 'shrink-0'} />
             <span>{isSyncing ? 'Syncing...' : 'Refresh Trades'}</span>
             {lastSyncedTime && !isSyncing && (
-              <span className="opacity-75 text-[10px] pl-1 border-l border-current/25">
+              <span className="hidden xl:inline opacity-75 text-[10px] pl-1 border-l border-current/25 whitespace-nowrap">
                 {lastSyncedTime}
               </span>
             )}

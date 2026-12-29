@@ -61,7 +61,7 @@ export default function MetricsView() {
   };
 
   return (
-    <div className="w-full min-w-[1280px] animate-in fade-in duration-200">
+    <div className="w-full min-w-0 animate-in fade-in duration-200">
       {/* Dynamic Customizable Bento Grid */}
       <CustomizableGridLayout renderWidget={renderWidget} />
 
