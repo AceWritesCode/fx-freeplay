@@ -30,7 +30,7 @@ import {
 } from './modals/AccountMismatchModal';
 import { SymbolSearchModal } from './modals/SymbolSearchModal';
 import type { IndicatorHandle } from '@luxalgo/vela';
-import { IndicatorsModal } from '../pine-script/IndicatorsModal';
+import { IndicatorsModal, type IndicatorsModalTab } from '../pine-script/IndicatorsModal';
 import { IndicatorSettingsModal } from '../pine-script/IndicatorSettingsModal';
 import {
   attachIndicatorPersistence,
@@ -118,6 +118,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   const [nativeActiveCell, setNativeActiveCell] = useState<{ id: string; symbol: string; timeframe: string } | null>(null);
   const [nativeActiveChart, setNativeActiveChart] = useState<VelaChartInstanceLike | null>(null);
   const [isIndicatorsOpen, setIsIndicatorsOpen] = useState(false);
+  const [indicatorsInitialTab, setIndicatorsInitialTab] = useState<IndicatorsModalTab>('builtin');
+  const [indicatorsShowSaveTemplate, setIndicatorsShowSaveTemplate] = useState(false);
   const [settingsIndicatorHandle, setSettingsIndicatorHandle] = useState<IndicatorHandle | null>(null);
   const restoredIndicatorChartRef = useRef<WeakSet<object>>(new WeakSet());
   const [isPineEditorOpen, setIsPineEditorOpen] = useState(false);
@@ -1527,7 +1529,21 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         onSelectChartStyle={(style) => {
           ws.handleSelectChartStyle(style);
         }}
-        onOpenIndicators={() => setIsIndicatorsOpen(true)}
+        onOpenIndicators={(opts) => {
+          setIndicatorsInitialTab(opts?.tab ?? 'builtin');
+          setIndicatorsShowSaveTemplate(Boolean(opts?.showSaveTemplate));
+          setIsIndicatorsOpen(true);
+        }}
+        indicatorsChart={
+          isVelaNativeMode
+            ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
+            : ws.activeChartInstance
+        }
+        indicatorsChartKey={
+          isVelaNativeMode
+            ? `cell:${nativeActiveCell?.id || 'c1'}`
+            : `slot:${ws.activeSlotIndex}`
+        }
         onRefreshChart={() => void ws.handleRefreshChart()}
         onCancelRefresh={() => void ws.cancelRefreshChart()}
         isRefreshing={ws.isRefreshing}
@@ -2307,6 +2323,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
       <IndicatorsModal
         isOpen={isIndicatorsOpen}
+        initialTab={indicatorsInitialTab}
+        initialShowSaveTemplate={indicatorsShowSaveTemplate}
         chart={
           isVelaNativeMode
             ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
@@ -2317,7 +2335,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
             ? `cell:${nativeActiveCell?.id || 'c1'}`
             : `slot:${ws.activeSlotIndex}`
         }
-        onClose={() => setIsIndicatorsOpen(false)}
+        onClose={() => {
+          setIsIndicatorsOpen(false);
+          setIndicatorsShowSaveTemplate(false);
+        }}
         onOpenPineEditor={(req) => openPineEditorWith(req)}
       />
 

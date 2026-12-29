@@ -14,81 +14,30 @@ import {
   X,
 } from 'lucide-react';
 import { pineScriptsRepository } from '@v2/persistence/pineScriptsRepository';
-import type { PersistedChartIndicator, PersistedPineScript } from '@v2/persistence/schema';
+import type { PersistedPineScript } from '@v2/persistence/schema';
 import {
   associateIndicatorScriptId,
   persistChartIndicators,
   snapshotChartIndicators,
   type IndicatorChartLike,
 } from './indicatorBridge';
+import {
+  applyIndicatorTemplateToChart,
+  loadFavoriteIndicators,
+  loadIndicatorTemplates,
+  resolveDescriptorText,
+  saveFavoriteIndicators,
+  saveIndicatorTemplates,
+  type FavoriteIndicatorStore,
+  type IndicatorTemplate,
+} from './indicatorTemplatesStore';
 
-type ModalTab = 'favorites' | 'builtin' | 'my_scripts' | 'templates';
-
-const FAVORITES_STORAGE_KEY = 'fx_v2_favorite_indicators_v1';
-const TEMPLATES_STORAGE_KEY = 'fx_v2_indicator_templates_v1';
-
-interface FavoriteIndicatorStore {
-  builtin: string[];
-  templates: string[];
-}
-
-export interface IndicatorTemplate {
-  id: string;
-  name: string;
-  createdAt: number;
-  indicators: PersistedChartIndicator[];
-}
-
-function loadFavoriteStore(): FavoriteIndicatorStore {
-  try {
-    const raw = localStorage.getItem(FAVORITES_STORAGE_KEY);
-    if (!raw) return { builtin: [], templates: [] };
-    const parsed = JSON.parse(raw) as Partial<FavoriteIndicatorStore>;
-    return {
-      builtin: Array.isArray(parsed.builtin) ? parsed.builtin.filter((x) => typeof x === 'string') : [],
-      templates: Array.isArray(parsed.templates) ? parsed.templates.filter((x) => typeof x === 'string') : [],
-    };
-  } catch {
-    return { builtin: [], templates: [] };
-  }
-}
-
-function saveFavoriteStore(store: FavoriteIndicatorStore): void {
-  try {
-    localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    /* ignore storage quota/privacy errors */
-  }
-}
-
-function loadTemplates(): IndicatorTemplate[] {
-  try {
-    const raw = localStorage.getItem(TEMPLATES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (t): t is IndicatorTemplate =>
-        Boolean(t) &&
-        typeof t.id === 'string' &&
-        typeof t.name === 'string' &&
-        Array.isArray(t.indicators)
-    );
-  } catch {
-    return [];
-  }
-}
-
-function saveTemplates(list: IndicatorTemplate[]): void {
-  try {
-    localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(list));
-  } catch {
-    /* ignore storage quota/privacy errors */
-  }
-}
+export type IndicatorsModalTab = 'favorites' | 'builtin' | 'my_scripts' | 'templates';
 
 interface IndicatorsModalProps {
   isOpen: boolean;
+  initialTab?: IndicatorsModalTab;
+  initialShowSaveTemplate?: boolean;
   chart: unknown;
   chartKey: string;
   onClose: () => void;
@@ -96,30 +45,25 @@ interface IndicatorsModalProps {
   onOpenPineEditor?: (req: { mode: 'new' } | { mode: 'script'; script: PersistedPineScript }) => void;
 }
 
-function resolveDescriptorText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value && typeof value === 'object' && 'default' in value) {
-    return String((value as { default?: unknown }).default ?? '');
-  }
-  return String(value ?? '');
-}
-
 export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
   isOpen,
+  initialTab = 'builtin',
+  initialShowSaveTemplate = false,
   chart,
   chartKey,
   onClose,
   onAdded,
   onOpenPineEditor,
 }) => {
-  const [tab, setTab] = useState<ModalTab>('builtin');
+  const [tab, setTab] = useState<IndicatorsModalTab>(initialTab);
   const [query, setQuery] = useState('');
   const [myScripts, setMyScripts] = useState<PersistedPineScript[]>([]);
   const [loadingScripts, setLoadingScripts] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [runningId, setRunningId] = useState<string | null>(null);
-  const [favorites, setFavorites] = useState<FavoriteIndicatorStore>(() => loadFavoriteStore());
-  const [templates, setTemplates] = useState<IndicatorTemplate[]>(() => loadTemplates());
+  const [favorites, setFavorites] = useState<FavoriteIndicatorStore>(() => loadFavoriteIndicators());
+  const [templates, setTemplates] = useState<IndicatorTemplate[]>(() => loadIndicatorTemplates());
+  const [showSaveTemplateForm, setShowSaveTemplateForm] = useState(false);
   const [templateName, setTemplateName] = useState('');
   const [activeChartCount, setActiveChartCount] = useState(0);
 
@@ -210,23 +154,31 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setTab(initialTab);
+    setShowSaveTemplateForm(initialTab === 'templates' && Boolean(initialShowSaveTemplate));
     setErrorMsg(null);
-    setFavorites(loadFavoriteStore());
-    setTemplates(loadTemplates());
+    setFavorites(loadFavoriteIndicators());
+    setTemplates(loadIndicatorTemplates());
     setActiveChartCount(snapshotChartIndicators(chart).length);
     setTemplateName('');
     void loadBuiltInStudies();
     void loadScripts();
-  }, [isOpen, chart]);
+  }, [isOpen, initialTab, initialShowSaveTemplate, chart]);
 
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (showSaveTemplateForm) {
+          setShowSaveTemplateForm(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, showSaveTemplateForm]);
 
   const builtinFavSet = useMemo(() => new Set(favorites.builtin), [favorites.builtin]);
   const templateFavSet = useMemo(() => new Set(favorites.templates), [favorites.templates]);
@@ -281,7 +233,7 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
       const next = prev.builtin.includes(type)
         ? { ...prev, builtin: prev.builtin.filter((id) => id !== type) }
         : { ...prev, builtin: [...prev.builtin, type] };
-      saveFavoriteStore(next);
+      saveFavoriteIndicators(next);
       return next;
     });
   };
@@ -291,7 +243,7 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
       const next = prev.templates.includes(id)
         ? { ...prev, templates: prev.templates.filter((x) => x !== id) }
         : { ...prev, templates: [...prev.templates, id] };
-      saveFavoriteStore(next);
+      saveFavoriteIndicators(next);
       return next;
     });
   };
@@ -323,103 +275,31 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
         ? templates.map((t, i) => (i === existingIdx ? nextItem : t))
         : [nextItem, ...templates];
     setTemplates(nextList);
-    saveTemplates(nextList);
+    saveIndicatorTemplates(nextList);
     setTemplateName('');
+    setShowSaveTemplateForm(false);
     setActiveChartCount(currentIndicators.length);
   };
 
   const handleDeleteTemplate = (id: string) => {
     const nextList = templates.filter((t) => t.id !== id);
     setTemplates(nextList);
-    saveTemplates(nextList);
+    saveIndicatorTemplates(nextList);
     if (templateFavSet.has(id)) {
       const nextFavs = {
         ...favorites,
         templates: favorites.templates.filter((x) => x !== id),
       };
       setFavorites(nextFavs);
-      saveFavoriteStore(nextFavs);
+      saveFavoriteIndicators(nextFavs);
     }
   };
 
   const applyTemplate = async (tpl: IndicatorTemplate) => {
     setErrorMsg(null);
-    const c = chart as IndicatorChartLike | null;
-    if (!c) {
-      setErrorMsg('Active chart is not ready to apply templates yet.');
-      return;
-    }
     setRunningId(tpl.id);
-    const sorted = [...tpl.indicators].sort((a, b) => a.order - b.order);
-    let addedCount = 0;
-    const failures: string[] = [];
-
     try {
-      for (const item of sorted) {
-        try {
-          if (item.nativeType && typeof c.addNativeIndicator === 'function') {
-            const created = c.addNativeIndicator(item.nativeType, {
-              inputs: item.inputs,
-            });
-            if (created) {
-              if (item.props && Object.keys(item.props).length > 0) {
-                created.setProps?.(item.props);
-              }
-              if (item.visible === false) {
-                created.setVisible?.(false);
-              }
-              addedCount += 1;
-            }
-            continue;
-          }
-
-          let source = item.sourceSnapshot || '';
-          if (item.scriptId) {
-            const libScript = await pineScriptsRepository.getScript(item.scriptId);
-            if (libScript?.source) {
-              source = libScript.source;
-            }
-          }
-          if (!source.trim()) {
-            failures.push(item.title);
-            continue;
-          }
-
-          if (typeof c.runIndicator === 'function') {
-            const res = await c.runIndicator(source, {
-              inputs: item.inputs,
-              props: item.props,
-              visible: item.visible,
-            });
-            if (res.ok) {
-              if (res.handle && item.scriptId) {
-                associateIndicatorScriptId(c, res.handle.id, item.scriptId);
-              }
-              addedCount += 1;
-            } else {
-              failures.push(item.title);
-            }
-          } else if (typeof c.addIndicator === 'function') {
-            const created = c.addIndicator(source, {
-              inputs: item.inputs,
-              props: item.props,
-              visible: item.visible,
-            });
-            if (created) {
-              if (item.scriptId) {
-                associateIndicatorScriptId(c, created.id, item.scriptId);
-              }
-              addedCount += 1;
-            } else {
-              failures.push(item.title);
-            }
-          }
-        } catch {
-          failures.push(item.title);
-        }
-      }
-
-      persistChartIndicators(chartKey, c);
+      const { addedCount, failures } = await applyIndicatorTemplateToChart(chart, chartKey, tpl);
       if (failures.length > 0) {
         setErrorMsg(`Applied ${addedCount} indicator(s), failed: ${failures.join(', ')}.`);
       } else {
@@ -503,7 +383,7 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
   };
 
   const categories: Array<{
-    id: ModalTab;
+    id: IndicatorsModalTab;
     label: string;
     count: number;
     Icon: React.ComponentType<{ className?: string }>;
@@ -719,7 +599,10 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setTab(id)}
+                  onClick={() => {
+                    setTab(id);
+                    if (id !== 'templates') setShowSaveTemplateForm(false);
+                  }}
                   className={`flex items-center justify-between px-4 py-2.5 text-xs font-semibold text-left transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-modal-bg text-txt-primary border-l-2 border-accent'
@@ -744,13 +627,13 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
 
           {/* Right Content Pane */}
           <div className="flex-1 min-w-0 flex flex-col bg-modal-bg overflow-hidden">
-            {/* Search Bar */}
+            {/* Search Bar + Contextual Action Button */}
             <div className="px-5 pt-4 pb-3 border-b border-border-sub flex items-center gap-2 shrink-0">
               <div className="relative flex-1 min-w-0">
                 <Search className="w-3.5 h-3.5 text-txt-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  autoFocus
+                  autoFocus={!showSaveTemplateForm}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={
@@ -773,6 +656,21 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>New Script</span>
+                </button>
+              )}
+
+              {tab === 'templates' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setActiveChartCount(snapshotChartIndicators(chart).length);
+                    setShowSaveTemplateForm((prev) => !prev);
+                  }}
+                  className="h-8 px-3 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Save Template</span>
                 </button>
               )}
             </div>
@@ -861,38 +759,51 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
               )}
 
               {tab === 'templates' && (
-                <div className="space-y-4">
-                  {/* Save current chart indicators as a template */}
-                  <div className="p-3.5 rounded-lg border border-border-def bg-surface flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-txt-primary">
-                        Save indicator template
-                      </span>
-                      <span className="text-[10px] font-mono text-txt-muted">
-                        {activeChartCount} active on chart
-                      </span>
+                <div className="space-y-3">
+                  {/* On-demand Save Template form */}
+                  {showSaveTemplateForm && (
+                    <div className="p-3.5 rounded-lg border border-accent/40 bg-surface flex flex-col gap-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-txt-primary">
+                          Save indicator template
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono text-txt-muted">
+                            {activeChartCount} active on chart
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowSaveTemplateForm(false)}
+                            className="p-0.5 rounded text-txt-muted hover:text-txt-primary cursor-pointer"
+                            aria-label="Cancel saving template"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={templateName}
+                          onChange={(e) => setTemplateName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveTemplate();
+                          }}
+                          placeholder="Template name (e.g. Scalping Setup)..."
+                          className="flex-1 min-w-0 h-8 px-3 rounded-lg bg-modal-bg border border-border-def text-xs text-txt-primary placeholder:text-txt-muted outline-none focus:border-accent"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveTemplate}
+                          className="h-8 px-3 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>Save</span>
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={templateName}
-                        onChange={(e) => setTemplateName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleSaveTemplate();
-                        }}
-                        placeholder="Template name (e.g. Scalping Setup)..."
-                        className="flex-1 min-w-0 h-8 px-3 rounded-lg bg-modal-bg border border-border-def text-xs text-txt-primary placeholder:text-txt-muted outline-none focus:border-accent"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSaveTemplate}
-                        className="h-8 px-3 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
-                      >
-                        <Save className="w-3.5 h-3.5" />
-                        <span>Save</span>
-                      </button>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Saved Templates List */}
                   {filteredTemplates.length === 0 ? (
@@ -900,14 +811,12 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
                       <FolderOpen className="w-7 h-7 mx-auto opacity-35" />
                       <p>
                         {templates.length === 0
-                          ? 'No indicator templates saved yet. Attach indicators to the chart and save them as a group above.'
+                          ? 'No indicator templates saved yet. Click "+ Save Template" to save the indicators currently on your chart.'
                           : `No templates match "${query}".`}
                       </p>
                     </div>
                   ) : (
-                    <div className="space-y-1.5">
-                      {filteredTemplates.map(renderTemplateRow)}
-                    </div>
+                    <div className="space-y-1.5">{filteredTemplates.map(renderTemplateRow)}</div>
                   )}
                 </div>
               )}

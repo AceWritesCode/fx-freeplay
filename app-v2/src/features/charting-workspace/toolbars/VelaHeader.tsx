@@ -14,6 +14,10 @@ import { ChartTypePopover } from '../menus/ChartTypePopover';
 import { LayoutPopover } from '../menus/LayoutPopover';
 import { TimeframePopover } from '../menus/TimeframePopover';
 import { HEADER_TIMEFRAMES } from '../state/workspaceDefaults';
+import {
+  IndicatorsQuickMenu,
+  type IndicatorsOpenOptions,
+} from '../../pine-script/IndicatorsQuickMenu';
 import type {
   CaptureSettingsState,
   CaptureType,
@@ -36,7 +40,9 @@ interface VelaHeaderProps {
   onSelectTimeframe: (tf: string) => void;
   onAddCustomTimeframe?: unknown;
   onSelectChartStyle: (style: ChartStyle) => void;
-  onOpenIndicators?: () => void;
+  onOpenIndicators?: (opts?: IndicatorsOpenOptions) => void;
+  indicatorsChart?: unknown;
+  indicatorsChartKey?: string;
   onRefreshChart: () => void;
   onCancelRefresh?: () => void;
   isRefreshing?: boolean;
@@ -69,6 +75,8 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   onSelectTimeframe,
   onSelectChartStyle,
   onOpenIndicators,
+  indicatorsChart,
+  indicatorsChartKey = '',
   onRefreshChart,
   onCancelRefresh,
   isRefreshing = false,
@@ -187,16 +195,23 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
 
         {onOpenIndicators && (
           <>
-            <button
-              type="button"
-              onClick={onOpenIndicators}
-              data-testid="indicators-button"
-              className="h-8 px-2.5 rounded-lg border border-transparent hover:border-border-def flex items-center gap-1.5 text-xs font-semibold text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
-              title="Indicators & Pine Scripts"
-            >
-              <span className="font-serif italic text-[14px] leading-none text-accent">fx</span>
-              <span className="hidden lg:inline">Indicators</span>
-            </button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenIndicators()}
+                data-testid="indicators-button"
+                className="h-8 px-2.5 rounded-lg border border-transparent hover:border-border-def flex items-center gap-1.5 text-xs font-semibold text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+                title="Indicators & Pine Scripts"
+              >
+                <span className="font-serif italic text-[14px] leading-none text-accent">fx</span>
+                <span className="hidden lg:inline">Indicators</span>
+              </button>
+              <IndicatorsQuickMenu
+                chart={indicatorsChart}
+                chartKey={indicatorsChartKey}
+                onOpenIndicators={onOpenIndicators}
+              />
+            </div>
             <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
           </>
         )}
