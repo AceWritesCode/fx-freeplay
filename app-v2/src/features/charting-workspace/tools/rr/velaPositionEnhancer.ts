@@ -52,6 +52,7 @@ let lastLayerContext: VelaPositionLayerContext | null = null;
 let positionProtoPatched = false;
 let painterProtoPatched = false;
 let interactionProtoPatched = false;
+let layerHoverProtoPatched = false;
 let popupProtoPatched = false;
 let panelProtoPatched = false;
 let toolbarProtoPatched = false;
@@ -354,14 +355,17 @@ export function installVelaPositionEnhancements(): void {
   const MIN_WIDTH_PX = 48;
 
   // Smart first-interaction preview:
-  // Long RR: cursor UP -> anchor 2 (TP), cursor DOWN -> anchor 6 (SL)
-  // Short RR: cursor DOWN -> anchor 2 (TP), cursor UP -> anchor 6 (SL)
+  // On the first move away from entry, `_fxAttachedAnchor` locks to 'tp' (anchor 2) or 'sl' (anchor 6):
+  //   Long RR:  first move UP -> 'tp', first move DOWN -> 'sl'
+  //   Short RR: first move DOWN -> 'tp', first move UP -> 'sl'
+  // Once locked, the cursor stays attached to that anchor so crossing back over entry flips direction!
   if (typeof origResolved === 'function') {
     (proto as unknown as {
       resolved: () => Array<{ time: number; price: number }> | null;
     }).resolved = function (
       this: {
         _fxInitialDirection?: 'long' | 'short';
+        _fxAttachedAnchor?: 'tp' | 'sl';
         anchors?: Array<{ time: number; price: number }>;
       }
     ) {
@@ -372,8 +376,12 @@ export function installVelaPositionEnhancements(): void {
       const c = this.anchors[1];
       if (!e || !c) return null;
       const isLong = this._fxInitialDirection !== 'short';
-      const cursorIsTarget = isLong ? c.price >= e.price : c.price <= e.price;
-      if (cursorIsTarget) {
+      const attached: 'tp' | 'sl' =
+        this._fxAttachedAnchor ??
+        (isLong
+          ? (c.price >= e.price ? 'tp' : 'sl')
+          : (c.price <= e.price ? 'tp' : 'sl'));
+      if (attached === 'tp') {
         const stop = {
           time: c.time,
           price: e.price - (c.price - e.price) / DEFAULT_RR,
@@ -388,14 +396,15 @@ export function installVelaPositionEnhancements(): void {
     };
   }
 
-  // Smart first-interaction placement preserving Long/Short intent on click 2
-  // while keeping full both-sides flipping when dragging handles afterwards.
+  // Smart first-interaction placement:
+  // Respects the anchor locked on first move (`_fxAttachedAnchor`) so crossing entry flips direction naturally.
   const origOnPlaced = (proto as unknown as { onPlaced?: (proj: unknown) => void }).onPlaced;
   if (typeof origOnPlaced === 'function') {
     (proto as unknown as { onPlaced: (proj: unknown) => void }).onPlaced = function (
       this: {
         paneId?: string;
         _fxInitialDirection?: 'long' | 'short';
+        _fxAttachedAnchor?: 'tp' | 'sl';
         anchors?: Array<{ time: number; price: number }>;
       },
       proj: unknown
@@ -425,26 +434,20 @@ export function installVelaPositionEnhancements(): void {
 
       if (c && cy != null && Math.abs(cy - ey) >= MIN_DRAG_PX) {
         endPx = ex + Math.max(Math.abs(p.xOf(c.time) - ex), MIN_WIDTH_PX);
-        if (isLong) {
-          if (cy <= ey) {
-            // Cursor moved UP -> attach to TP (anchor 2)
-            targetPx = cy;
-            stopPx = ey + (ey - cy) / DEFAULT_RR;
-          } else {
-            // Cursor moved DOWN -> attach to SL (anchor 6)
-            stopPx = cy;
-            targetPx = ey - (cy - ey) * DEFAULT_RR;
-          }
+        // Pixel Y increases downward: cy <= ey means cursor is ABOVE entry (UP)
+        const attached: 'tp' | 'sl' =
+          this._fxAttachedAnchor ??
+          (isLong
+            ? (cy <= ey ? 'tp' : 'sl')
+            : (cy >= ey ? 'tp' : 'sl'));
+        if (attached === 'tp') {
+          // Cursor stays attached to TP (anchor 2); SL mirrors to opposite side of entry
+          targetPx = cy;
+          stopPx = ey - (cy - ey) / DEFAULT_RR;
         } else {
-          if (cy >= ey) {
-            // Cursor moved DOWN -> attach to TP (anchor 2)
-            targetPx = cy;
-            stopPx = ey - (cy - ey) / DEFAULT_RR;
-          } else {
-            // Cursor moved UP -> attach to SL (anchor 6)
-            stopPx = cy;
-            targetPx = ey + (ey - cy) * DEFAULT_RR;
-          }
+          // Cursor stays attached to SL (anchor 6); TP mirrors to opposite side of entry
+          stopPx = cy;
+          targetPx = ey - (cy - ey) * DEFAULT_RR;
         }
       } else {
         endPx = ex + DEFAULT_WIDTH_PX;
@@ -674,9 +677,69 @@ export function registerVelaPositionLayerContext(
 
   painterProtoPatched = true;
   injectNoOverlayShadowStyle();
+  installInstantHoverRepaint(chart);
   installShiftRrLockOnChart(chart);
   installPopupEnhancements(chart);
   installToolbarPositionSplit(chart);
+}
+
+/**
+ * Ensures RR label hover/selection changes repaint interleaved cached slices immediately
+ * instead of lingering until the next chart tick or pan/zoom.
+ */
+function installInstantHoverRepaint(chart: unknown): void {
+  if (layerHoverProtoPatched) return;
+  const c = chart as {
+    rendererPort?: { userDrawings?: object };
+    renderer?: { renderer?: { userDrawings?: object }; userDrawings?: object };
+  } | null | undefined;
+  const layer =
+    c?.rendererPort?.userDrawings ??
+    c?.renderer?.renderer?.userDrawings ??
+    c?.renderer?.userDrawings;
+  if (!layer) return;
+
+  const proto = Object.getPrototypeOf(layer) as {
+    hoveredId?: string | null;
+    drawings?: Array<{ id?: string; type?: string }>;
+    updateHover?: (x: number, y: number, mod?: boolean) => void;
+    clearHover?: () => void;
+    invalidateSlices?: () => void;
+    render?: () => void;
+  };
+  if (!proto) return;
+
+  const isPositionId = (inst: typeof proto, id: string | null | undefined): boolean => {
+    if (!id || !Array.isArray(inst.drawings)) return false;
+    return inst.drawings.some((d) => d.id === id && d.type === 'position');
+  };
+
+  if (typeof proto.updateHover === 'function') {
+    const origUpdateHover = proto.updateHover;
+    proto.updateHover = function (this: typeof proto, x, y, mod = false) {
+      const prev = this.hoveredId ?? null;
+      origUpdateHover.call(this, x, y, mod);
+      const next = this.hoveredId ?? null;
+      if (prev !== next && (isPositionId(this, prev) || isPositionId(this, next))) {
+        this.invalidateSlices?.();
+        this.render?.();
+      }
+    };
+  }
+
+  if (typeof proto.clearHover === 'function') {
+    const origClearHover = proto.clearHover;
+    proto.clearHover = function (this: typeof proto) {
+      const prev = this.hoveredId ?? null;
+      origClearHover.call(this);
+      if (prev && isPositionId(this, prev)) {
+        this.invalidateSlices?.();
+        this.render?.();
+      }
+    };
+  }
+
+  layerHoverProtoPatched = true;
 }
 
 function installToolbarPositionSplit(chart: unknown): void {
@@ -927,7 +990,7 @@ function installPopupEnhancements(chart: unknown): void {
                 }
               }
 
-              // Add single "Always show labels" toggle:
+              // Add single "Always show labels" toggle matching the dialog's custom checkmark style:
               // ON  -> labels always stay visible even when inactive
               // OFF -> labels only show on hover or while selected
               if (!grid.querySelector('[data-fx-always-show-labels]')) {
@@ -935,30 +998,40 @@ function installPopupEnhancements(chart: unknown): void {
                   fxPosition?: Record<string, unknown>;
                   showText?: boolean;
                 };
-                const row = document.createElement('label');
+                const initialChecked = getPositionEnhancements(liveAny).alwaysShowStats;
+                const row = document.createElement('button');
+                row.type = 'button';
                 row.dataset.fxAlwaysShowLabels = '1';
-                row.className = 'vela-field-span vela-field-bool';
-                row.style.cssText =
-                  'display:flex;align-items:center;gap:8px;min-height:28px;cursor:pointer;font-size:13px;color:var(--vela-fg-bright);';
-                const chk = document.createElement('input');
-                chk.type = 'checkbox';
-                chk.checked = getPositionEnhancements(liveAny).alwaysShowStats;
-                chk.style.cssText = 'width:15px;height:15px;accent-color:var(--vela-accent,#2962ff);cursor:pointer;';
+                row.className = 'fx-dsp-chk-row vela-field-span';
+                row.style.cssText = 'grid-column: 1 / -1; width: 100%;';
+                row.setAttribute('role', 'checkbox');
+                row.setAttribute('aria-checked', String(initialChecked));
+                row.title = 'When off, labels only appear on hover or while the RR box is selected';
+
+                const box = document.createElement('span');
+                box.className = 'fx-dsp-chk-box';
+                const checkSvg =
+                  '<svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 6.3 2.3 2.3 4.7-5"/></svg>';
+                box.innerHTML = initialChecked ? checkSvg : '';
+
                 const lbl = document.createElement('span');
+                lbl.className = 'fx-dsp-chk-label';
                 lbl.textContent = 'Always show labels';
-                lbl.title = 'When off, labels only appear on hover or while the RR box is selected';
-                chk.addEventListener('change', () => {
+
+                row.addEventListener('click', () => {
                   const target = bRef.live() as {
                     fxPosition?: Record<string, unknown>;
                     showText?: boolean;
                   };
                   const curEnh = getPositionEnhancements(target);
-                  target.fxPosition = { ...curEnh, alwaysShowStats: chk.checked };
-                  // Trigger redraw & persistence through Vela's patch path
+                  const nextChecked = !curEnh.alwaysShowStats;
+                  target.fxPosition = { ...curEnh, alwaysShowStats: nextChecked };
+                  row.setAttribute('aria-checked', String(nextChecked));
+                  box.innerHTML = nextChecked ? checkSvg : '';
                   const actionsObj = (bRef as { actions?: { patch?: (p: Record<string, unknown>) => void } }).actions;
                   actionsObj?.patch?.({ showText: target.showText !== false });
                 });
-                row.append(chk, lbl);
+                row.append(box, lbl);
                 if (showTextRow) {
                   showTextRow.after(row);
                 } else {
@@ -1153,15 +1226,60 @@ function installShiftRrLockOnChart(chart: unknown): void {
   const proto = Object.getPrototypeOf(interaction) as {
     move?: (x: number, y: number, mode: unknown, shift: boolean) => void;
     up?: (x: number, y: number) => void;
+    ghost?: () => (object & {
+      _fxInitialDirection?: 'long' | 'short';
+      _fxAttachedAnchor?: 'tp' | 'sl';
+    }) | null;
   };
   if (!proto || typeof proto.move !== 'function' || typeof proto.up !== 'function') return;
 
   const origMove = proto.move;
   const origUp = proto.up;
+  const origGhost = proto.ghost;
+
+  if (typeof origGhost === 'function') {
+    proto.ghost = function (
+      this: {
+        state?: {
+          kind?: string;
+          draft?: {
+            type?: string;
+            _fxInitialDirection?: 'long' | 'short';
+            _fxAttachedAnchor?: 'tp' | 'sl';
+          };
+        };
+      }
+    ) {
+      const g = origGhost.call(this);
+      const draft = this.state?.kind === 'placing' ? this.state.draft : null;
+      if (g && draft?.type === 'position') {
+        if (draft._fxInitialDirection) {
+          g._fxInitialDirection = draft._fxInitialDirection;
+        }
+        if (draft._fxAttachedAnchor) {
+          g._fxAttachedAnchor = draft._fxAttachedAnchor;
+        }
+      }
+      return g;
+    };
+  }
 
   proto.move = function (
     this: {
-      state?: { kind?: string; id?: string; handle?: number; moved?: boolean };
+      state?: {
+        kind?: string;
+        id?: string;
+        handle?: number;
+        moved?: boolean;
+        draft?: {
+          type?: string;
+          paneId?: string;
+          anchors?: Array<{ time: number; price: number }>;
+          _fxInitialDirection?: 'long' | 'short';
+          _fxAttachedAnchor?: 'tp' | 'sl';
+        };
+        cursor?: { time: number; price: number } | null;
+      };
       byId?: (id: string) => (object & {
         type?: string;
         paneId?: string;
@@ -1171,7 +1289,10 @@ function installShiftRrLockOnChart(chart: unknown): void {
         constrainHandleDrag?: (idx: number) => void;
       }) | undefined;
       resolve?: (x: number, y: number, paneId: string, mode: unknown) => { time: number; price: number };
-      deps?: { changed?: () => void };
+      deps?: {
+        changed?: () => void;
+        projector?: () => { yOf?: (p: number, paneId: string) => number | null };
+      };
     },
     x: number,
     y: number,
@@ -1221,6 +1342,36 @@ function installShiftRrLockOnChart(chart: unknown): void {
     }
 
     origMove.call(this, x, y, mode, shift);
+
+    // Lock the attached anchor ('tp' or 'sl') ONCE on the first meaningful move away from entry
+    // during 2-click placement. Once locked, crossing back over entry flips direction naturally.
+    if (
+      this.state?.kind === 'placing' &&
+      this.state.draft?.type === 'position' &&
+      !this.state.draft._fxAttachedAnchor &&
+      this.state.draft.anchors?.length === 1 &&
+      this.state.cursor
+    ) {
+      const draft = this.state.draft;
+      const entry = draft.anchors?.[0];
+      const cursor = this.state.cursor;
+      if (!entry) return;
+      const proj = this.deps?.projector?.();
+      const paneId = draft.paneId ?? 'price';
+      const ey = proj?.yOf?.(entry.price, paneId);
+      const cy = proj?.yOf?.(cursor.price, paneId);
+      const movedFarEnough =
+        ey != null && cy != null
+          ? Math.abs(cy - ey) >= 4
+          : Math.abs(cursor.price - entry.price) > 0;
+      if (movedFarEnough) {
+        const isInitialLong = draft._fxInitialDirection !== 'short';
+        const cursorAboveEntry = cursor.price > entry.price;
+        draft._fxAttachedAnchor = isInitialLong
+          ? (cursorAboveEntry ? 'tp' : 'sl')
+          : (cursorAboveEntry ? 'sl' : 'tp');
+      }
+    }
 
     // Keep right edge vertical when dragging handles 1 (SL_R) or 2 (TP_R)
     if (this.state?.kind === 'pressed' && this.state.id && (this.state.handle === 1 || this.state.handle === 2)) {

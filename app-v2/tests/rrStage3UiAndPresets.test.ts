@@ -379,6 +379,41 @@ describe('Stage 3 — High-Contrast Pill Badges & Multi-Chart Sync Serialization
     assert.equal(shortUp.direction, 'short');
     assert.ok(Math.abs(shortUp.anchors[1].price - 1.105) < 1e-6);
     assert.ok(Math.abs(shortUp.anchors[2].price - 1.09) < 1e-6);
+
+    // Once locked on first move, crossing back over entry flips direction naturally:
+    // Long locked to SL (moved down first), then dragged UP past entry -> flips to SHORT!
+    const longFlipped = createDrawing('position', {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.105 },
+      ],
+    }) as any;
+    longFlipped._fxAttachedAnchor = 'sl';
+    const flippedPreview = longFlipped.resolved();
+    assert.ok(Math.abs(flippedPreview[1].price - 1.105) < 1e-9); // SL is now above entry
+    assert.ok(Math.abs(flippedPreview[2].price - 1.09) < 1e-9);  // TP flipped below entry
+    longFlipped.onPlaced(proj);
+    assert.equal(longFlipped.direction, 'short');
+    assert.ok(Math.abs(longFlipped.anchors[1].price - 1.105) < 1e-6);
+    assert.ok(Math.abs(longFlipped.anchors[2].price - 1.09) < 1e-6);
+
+    // Short locked to TP (moved down first), then dragged UP past entry -> flips to LONG!
+    const shortFlipped = createDrawing('position_short' as any, {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.11 },
+      ],
+    }) as any;
+    shortFlipped._fxAttachedAnchor = 'tp';
+    const shortFlippedPreview = shortFlipped.resolved();
+    assert.ok(Math.abs(shortFlippedPreview[2].price - 1.11) < 1e-9); // TP is now above entry
+    assert.ok(Math.abs(shortFlippedPreview[1].price - 1.095) < 1e-9); // SL flipped below entry
+    shortFlipped.onPlaced(proj);
+    assert.equal(shortFlipped.direction, 'long');
+    assert.ok(Math.abs(shortFlipped.anchors[2].price - 1.11) < 1e-6);
+    assert.ok(Math.abs(shortFlipped.anchors[1].price - 1.095) < 1e-6);
   });
 
   it('auto-hides RR labels when inactive and shows on hover, selection, or when alwaysShowStats is on', () => {
