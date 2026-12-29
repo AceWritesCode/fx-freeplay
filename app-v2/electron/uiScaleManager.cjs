@@ -1,9 +1,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const REFERENCE_WIDTH = 1920;
-const REFERENCE_HEIGHT = 1040;
-const AUTO_MIN_SCALE = 0.65;
+const REFERENCE_WIDTH = 1280;
+const REFERENCE_HEIGHT = 680;
+const AUTO_MIN_SCALE = 0.75;
 const AUTO_MAX_SCALE = 1.0;
 const MANUAL_MIN_SCALE = 0.6;
 const MANUAL_MAX_SCALE = 1.5;
