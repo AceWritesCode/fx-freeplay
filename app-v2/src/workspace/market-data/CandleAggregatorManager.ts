@@ -557,6 +557,15 @@ export class CandleAggregatorManager implements CandleAggregatorManagerContract 
     }));
   }
 
+  getStalePairs(): PairSubscriptionKey[] {
+    return Array.from(this.pairs.values())
+      .filter((e) => e.status === 'stale' || e.recoveryFailedOrOverflowed)
+      .map((e) => ({
+        symbol: e.symbol,
+        timeframe: e.timeframe,
+      }));
+  }
+
   syncHeadStreams(forceHead = false): void {
     if (this.disposed) return;
     void this.syncHeadStreamsIfConfigured(forceHead);
@@ -693,8 +702,10 @@ export class CandleAggregatorManager implements CandleAggregatorManagerContract 
       }
       this.pendingBarsByConsumer.set(tokenKey, { consumer, bar });
     }
-    const isHidden = typeof document !== 'undefined' && document.hidden;
-    if (!isHidden && typeof requestAnimationFrame === 'function') {
+    const isBackgrounded =
+      typeof document !== 'undefined' &&
+      (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+    if (!isBackgrounded && typeof requestAnimationFrame === 'function') {
       if (this.rafId === null) {
         this.rafId = requestAnimationFrame(() => this.flushPendingBars());
       }

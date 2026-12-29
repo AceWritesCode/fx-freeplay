@@ -116,11 +116,28 @@ export function useMultiChartLiveStream({
       const ids = chartIdsByPairRef.current.get(pairKey) ?? [];
       if (ids.length === 0) return;
       for (const chartId of ids) {
+        const existing = pendingBarsByChartRef.current.get(chartId);
+        // Never drop an unflushed bar from an earlier candle (e.g. when rAF is paused while minimized)
+        if (existing && existing.time !== bar.time) {
+          pendingBarsByChartRef.current.delete(chartId);
+          const offsetMs = brokerTimezone ? getZoneOffsetMs(existing.time, brokerTimezone) : 0;
+          const chartBar = offsetMs !== 0 ? { ...existing, time: existing.time - offsetMs } : existing;
+          callbacksRef.current.onApplyFormingBar(chartId, chartBar);
+        }
         pendingBarsByChartRef.current.set(chartId, bar);
       }
-      if (rafRef.current === null && typeof requestAnimationFrame === 'function') {
-        rafRef.current = requestAnimationFrame(flushPending);
-      } else if (typeof requestAnimationFrame !== 'function') {
+      const isBackgrounded =
+        typeof document !== 'undefined' &&
+        (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+      if (!isBackgrounded && typeof requestAnimationFrame === 'function') {
+        if (rafRef.current === null) {
+          rafRef.current = requestAnimationFrame(flushPending);
+        }
+      } else {
+        if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
         flushPending();
       }
     };
@@ -330,9 +347,16 @@ export function useMultiChartLiveStream({
 
     let lastBlurAt = 0;
     const onWindowBlur = () => {
-      lastBlurAt = Date.now();
+      if (lastBlurAt === 0) {
+        lastBlurAt = Date.now();
+      }
     };
-    const onWindowFocus = () => {
+    const onWindowFocusOrVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        onWindowBlur();
+        return;
+      }
+      flushPending();
       if (lastBlurAt > 0 && Date.now() - lastBlurAt >= 5000) {
         lastBlurAt = 0;
         void api.setLiveChartStreams({
@@ -342,9 +366,12 @@ export function useMultiChartLiveStream({
         });
       }
     };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onWindowFocusOrVisible);
+    }
     if (typeof window !== 'undefined') {
       window.addEventListener('blur', onWindowBlur);
-      window.addEventListener('focus', onWindowFocus);
+      window.addEventListener('focus', onWindowFocusOrVisible);
     }
 
     return () => {
@@ -352,9 +379,12 @@ export function useMultiChartLiveStream({
       unsubBar();
       unsubTicks();
       unsubStatus();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onWindowFocusOrVisible);
+      }
       if (typeof window !== 'undefined') {
         window.removeEventListener('blur', onWindowBlur);
-        window.removeEventListener('focus', onWindowFocus);
+        window.removeEventListener('focus', onWindowFocusOrVisible);
       }
       if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
         cancelAnimationFrame(rafRef.current);

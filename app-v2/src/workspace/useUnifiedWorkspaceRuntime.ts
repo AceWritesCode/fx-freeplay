@@ -899,16 +899,37 @@ export function useUnifiedWorkspaceRuntime({
       void marketDataRef.current?.aggregators.reconcileElapsedBoundaries(Date.now());
     };
     const timer = setInterval(reconcileNow, 1000);
+    let lastBackgroundedAt = 0;
+    const onBackground = () => {
+      if (lastBackgroundedAt === 0) {
+        lastBackgroundedAt = Date.now();
+      }
+    };
     const onVisibilityOrFocus = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      marketDataRef.current?.aggregators.flushPendingBars();
-      void marketDataRef.current?.symbolStreams.reconcile();
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        onBackground();
+        return;
+      }
+      const mdm = marketDataRef.current;
+      if (!mdm) return;
+      mdm.aggregators.flushPendingBars();
+      void mdm.symbolStreams.reconcile();
+      const stalePairs = mdm.aggregators.getStalePairs();
+      for (const pair of stalePairs) {
+        void mdm.retryRecovery(pair, 'manual');
+      }
+      const wasAwayMs = lastBackgroundedAt > 0 ? Date.now() - lastBackgroundedAt : 0;
+      lastBackgroundedAt = 0;
+      if (wasAwayMs >= 5000 && mdm.aggregators.getActivePairs().length > 0) {
+        mdm.aggregators.syncHeadStreams(true);
+      }
       reconcileNow();
     };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityOrFocus);
     }
     if (typeof window !== 'undefined') {
+      window.addEventListener('blur', onBackground);
       window.addEventListener('focus', onVisibilityOrFocus);
     }
     return () => {
@@ -917,6 +938,7 @@ export function useUnifiedWorkspaceRuntime({
         document.removeEventListener('visibilitychange', onVisibilityOrFocus);
       }
       if (typeof window !== 'undefined') {
+        window.removeEventListener('blur', onBackground);
         window.removeEventListener('focus', onVisibilityOrFocus);
       }
     };
