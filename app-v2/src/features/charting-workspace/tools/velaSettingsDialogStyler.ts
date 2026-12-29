@@ -80,7 +80,7 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
-const STYLE_REV = '8';
+const STYLE_REV = '9';
 const SETTINGS_PORTAL_SELECTOR =
   '.fx-dsp-line-pop, .fx-dsp-dd-menu, .vela-popover, .vela-color-picker';
 
@@ -959,7 +959,21 @@ function ensureDialogStyles(): void {
   border-color: var(--vela-fg-bright);
 }
 .fx-dsp-chk-row[aria-checked='false'] .fx-dsp-chk-label {
-  color: var(--vela-fg-muted);
+  color: var(--vela-fg-bright);
+}
+.vela-dsp .vela-field-label,
+.vela-dsp .fx-dsp-chk-label {
+  color: var(--vela-fg-bright) !important;
+  opacity: 1 !important;
+}
+.vela-dsp .vela-dsp-grid .fx-dsp-chk-row {
+  padding: 0 !important;
+  gap: 8px !important;
+  min-height: 22px !important;
+  font-size: inherit !important;
+}
+.vela-dsp .vela-dsp-grid .fx-dsp-chk-row:hover {
+  background: transparent !important;
 }
 .fx-dsp-chk-badge {
   margin-left: auto;

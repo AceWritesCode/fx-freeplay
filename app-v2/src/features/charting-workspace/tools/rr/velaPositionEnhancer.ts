@@ -1002,8 +1002,8 @@ function installPopupEnhancements(chart: unknown): void {
                 const row = document.createElement('button');
                 row.type = 'button';
                 row.dataset.fxAlwaysShowLabels = '1';
-                row.className = 'fx-dsp-chk-row vela-field-span';
-                row.style.cssText = 'grid-column: 1 / -1; width: 100%;';
+                row.className = 'fx-dsp-chk-row vela-field-span vela-field-bool';
+                row.style.cssText = 'grid-column: 1 / -1; width: 100%; padding: 0; gap: 8px; min-height: 22px; font-size: inherit;';
                 row.setAttribute('role', 'checkbox');
                 row.setAttribute('aria-checked', String(initialChecked));
                 row.title = 'When off, labels only appear on hover or while the RR box is selected';
@@ -1015,7 +1015,7 @@ function installPopupEnhancements(chart: unknown): void {
                 box.innerHTML = initialChecked ? checkSvg : '';
 
                 const lbl = document.createElement('span');
-                lbl.className = 'fx-dsp-chk-label';
+                lbl.className = 'fx-dsp-chk-label vela-field-label';
                 lbl.textContent = 'Always show labels';
 
                 row.addEventListener('click', () => {
