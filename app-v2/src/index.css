@@ -192,8 +192,8 @@ div:has(> .vela-pc-btn)[style*='transparent'] {
 /* Theme-matched per-chart temporary maximize/restore button for multi-chart layouts */
 .fx-cell-max-btn {
   position: absolute;
-  top: 4px;
-  right: 6px;
+  top: 6px;
+  right: 72px;
   z-index: 26;
   width: 24px;
   height: 24px;
@@ -207,14 +207,20 @@ div:has(> .vela-pc-btn)[style*='transparent'] {
   color: var(--text-secondary);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
   cursor: pointer;
-  opacity: 0.72;
-  transition: opacity 140ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease, right 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
-.vela-cell:hover > .fx-cell-max-btn,
-.fx-grid-cell:hover > .fx-cell-max-btn,
+/* Shift neatly left when Vela's top-right main-pane control chip is visible */
+.fx-grid-cell:has(div[style*='display: flex'] > .vela-pc-btn) .fx-cell-max-btn,
+.vela-cell:has(div[style*='display: flex'] > .vela-pc-btn) .fx-cell-max-btn {
+  right: 104px;
+}
+.fx-cell-max-btn.fx-cell-max-visible,
 .fx-cell-max-btn:hover,
 .fx-cell-max-btn:focus-visible {
   opacity: 1;
+  pointer-events: auto;
 }
 .fx-cell-max-btn:hover {
   background: var(--surface-hover);
@@ -223,6 +229,7 @@ div:has(> .vela-pc-btn)[style*='transparent'] {
 }
 .fx-cell-max-btn.fx-cell-max-on {
   opacity: 1;
+  pointer-events: auto;
   background: var(--accent-primary);
   border-color: var(--accent-primary);
   color: var(--text-inverse);

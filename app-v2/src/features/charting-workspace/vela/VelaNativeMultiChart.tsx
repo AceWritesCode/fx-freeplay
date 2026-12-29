@@ -2781,6 +2781,23 @@ export const VelaNativeMultiChart = forwardRef<
                 if (!id) return;
                 ws.maximizeCell?.(ws.maximizedCell === id ? null : id);
               });
+              const onHostMove = (ev: PointerEvent) => {
+                if (!btn) return;
+                const rect = host.getBoundingClientRect();
+                const cx = rect.right - 84;
+                const cy = rect.top + 18;
+                const isNear = Math.hypot(ev.clientX - cx, ev.clientY - cy) <= 110;
+                btn.classList.toggle('fx-cell-max-visible', isNear);
+              };
+              const onHostLeave = () => {
+                btn?.classList.remove('fx-cell-max-visible');
+              };
+              host.addEventListener('pointermove', onHostMove);
+              host.addEventListener('pointerleave', onHostLeave);
+              unsubscribers.push(() => {
+                host.removeEventListener('pointermove', onHostMove);
+                host.removeEventListener('pointerleave', onHostLeave);
+              });
               host.appendChild(btn);
             } else {
               btn.dataset.cellId = c.id;

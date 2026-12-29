@@ -35,6 +35,23 @@ export const WorkspaceGrid: React.FC<WorkspaceGridProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [maximizedSlotIndex, setMaximizedSlotIndex] = useState<number | null>(null);
+  const [nearMaxBtnSlot, setNearMaxBtnSlot] = useState<number | null>(null);
+
+  const handleCellPointerMove = useCallback((idx: number, e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    // Anchor proximity around the button's position in the top-right corner of the plot (left of price scale)
+    const cx = rect.right - 84;
+    const cy = rect.top + 18;
+    const isNear = Math.hypot(e.clientX - cx, e.clientY - cy) <= 110;
+    setNearMaxBtnSlot((prev) => {
+      if (isNear) return idx;
+      return prev === idx ? null : prev;
+    });
+  }, []);
+
+  const handleCellPointerLeave = useCallback((idx: number) => {
+    setNearMaxBtnSlot((prev) => (prev === idx ? null : prev));
+  }, []);
 
   const def = resolveLayoutDefinition(layoutType);
   const isMultiLayout = def.cells.length > 1;
@@ -388,6 +405,7 @@ export const WorkspaceGrid: React.FC<WorkspaceGridProps> = ({
         {def.cells.map((cell, idx) => {
           const isThisMaximized = activeMaximizedIndex === idx;
           const isHiddenByMaximize = activeMaximizedIndex !== null && !isThisMaximized;
+          const isNearBtn = nearMaxBtnSlot === idx;
           return (
             <div
               key={idx}
@@ -400,12 +418,14 @@ export const WorkspaceGrid: React.FC<WorkspaceGridProps> = ({
                 visibility: isHiddenByMaximize ? 'hidden' : undefined,
                 pointerEvents: isHiddenByMaximize ? 'none' : undefined,
               }}
+              onPointerMove={isMultiLayout ? (e) => handleCellPointerMove(idx, e) : undefined}
+              onPointerLeave={isMultiLayout ? () => handleCellPointerLeave(idx) : undefined}
             >
               {renderSlot(idx)}
               {isMultiLayout && (
                 <button
                   type="button"
-                  className={`fx-cell-max-btn${isThisMaximized ? ' fx-cell-max-on' : ''}`}
+                  className={`fx-cell-max-btn${isThisMaximized ? ' fx-cell-max-on' : isNearBtn ? ' fx-cell-max-visible' : ''}`}
                   title={isThisMaximized ? 'Restore multi-chart layout' : 'Maximize chart'}
                   aria-label={isThisMaximized ? 'Restore multi-chart layout' : 'Maximize chart'}
                   onPointerDown={(e) => e.stopPropagation()}
