@@ -1485,8 +1485,10 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
                   )}
                 </div>
                 <p className="text-xs text-txt-secondary mt-1 leading-relaxed">
-                  {restorationError?.message ||
-                    'Could not restore the active chart from local SQLite storage. Existing data was preserved.'}
+                  {restorationError?.code === 'PYTHON_MISSING'
+                    ? 'Python 3 is not installed. Click Set Up Python to install it automatically inside FX Freeplay.'
+                    : restorationError?.message ||
+                      'Could not restore the active chart from local SQLite storage. Existing data was preserved.'}
                 </p>
               </div>
             </div>
@@ -1502,6 +1504,18 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
                 Home
               </button>
               <div className="flex items-center gap-2">
+                {restorationError?.code === 'PYTHON_MISSING' && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenBridgeWizard();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-txt-inverse text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    Set Up Python
+                  </button>
+                )}
                 {onOpenDataManagement && (
                   <button
                     type="button"
@@ -1521,7 +1535,11 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
                       e.stopPropagation();
                       onRetryRestoration();
                     }}
-                    className="px-4 py-2 rounded-xl bg-accent hover:bg-accent-hover text-txt-inverse text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      restorationError?.code === 'PYTHON_MISSING'
+                        ? 'border border-border-def text-txt-primary hover:bg-surface-hover'
+                        : 'bg-accent hover:bg-accent-hover text-txt-inverse'
+                    }`}
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Retry Restore</span>
