@@ -80,7 +80,7 @@ export const HORIZONTAL_ALIGN_CHOICES: ReadonlyArray<{ value: 'start' | 'middle'
 
 const DEFAULT_LINE_COLOR = '#2962ff';
 const STYLE_ELEMENT_ID = 'fx-vela-dsp-theme';
-const STYLE_REV = '7';
+const STYLE_REV = '8';
 const SETTINGS_PORTAL_SELECTOR =
   '.fx-dsp-line-pop, .fx-dsp-dd-menu, .vela-popover, .vela-color-picker';
 
@@ -444,7 +444,7 @@ function ensureDialogStyles(): void {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--vela-fg-muted);
+  color: var(--vela-fg-bright);
   margin-bottom: 2px;
 }
 
@@ -458,7 +458,7 @@ function ensureDialogStyles(): void {
 .vela-dsp .vela-dsp-lab {
   flex: 0 0 108px !important;
   font-size: 13.5px !important;
-  color: var(--vela-fg) !important;
+  color: var(--vela-fg-bright) !important;
   font-weight: 450 !important;
 }
 
@@ -526,7 +526,7 @@ function ensureDialogStyles(): void {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--vela-fg-muted);
+  color: var(--vela-fg-bright);
 }
 .fx-dsp-pop-group {
   display: grid;
