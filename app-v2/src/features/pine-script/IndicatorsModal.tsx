@@ -5,7 +5,7 @@ import {
   AlertCircle,
   BookOpen,
   Code2,
-  FolderOpen,
+  LayoutGrid,
   Plus,
   Save,
   Search,
@@ -391,7 +391,7 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
     { id: 'favorites', label: 'Favorites', count: totalFavoritesCount, Icon: Star },
     { id: 'builtin', label: 'Built-in', count: builtInStudies.length, Icon: Activity },
     { id: 'my_scripts', label: 'My Scripts', count: myScripts.length, Icon: Code2 },
-    { id: 'templates', label: 'Templates', count: templates.length, Icon: FolderOpen },
+    { id: 'templates', label: 'Templates', count: templates.length, Icon: LayoutGrid },
   ];
 
   const starClass = (isFav: boolean) =>
@@ -527,17 +527,17 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
           <Star className="w-3.5 h-3.5" fill={isFav ? 'currentColor' : 'none'} />
         </button>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <FolderOpen className="w-3.5 h-3.5 text-accent shrink-0" />
-            <span className="text-xs font-semibold text-txt-primary truncate">{tpl.name}</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-surface border border-border-sub text-txt-muted shrink-0">
-              {tpl.indicators.length} indicator{tpl.indicators.length === 1 ? '' : 's'}
-            </span>
-          </div>
-          <p className="text-[10.5px] text-txt-muted mt-0.5 truncate" title={previewNames}>
+        <div className="w-5 flex items-center justify-center text-accent shrink-0">
+          <LayoutGrid className="w-4 h-4" />
+        </div>
+
+        <div className="min-w-0 flex-1 flex flex-col items-start text-left">
+          <span className="text-xs font-semibold text-txt-primary truncate w-full">
+            {tpl.name}
+          </span>
+          <span className="text-[10.5px] text-txt-muted mt-0.5 truncate w-full" title={previewNames}>
             {previewNames || 'No indicators'}
-          </p>
+          </span>
         </div>
 
         <button
@@ -808,7 +808,7 @@ export const IndicatorsModal: React.FC<IndicatorsModalProps> = ({
                   {/* Saved Templates List */}
                   {filteredTemplates.length === 0 ? (
                     <div className="py-12 text-center text-xs text-txt-muted space-y-2">
-                      <FolderOpen className="w-7 h-7 mx-auto opacity-35" />
+                      <LayoutGrid className="w-7 h-7 mx-auto opacity-35" />
                       <p>
                         {templates.length === 0
                           ? 'No indicator templates saved yet. Click "+ Save Template" to save the indicators currently on your chart.'
