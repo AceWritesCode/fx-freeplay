@@ -255,6 +255,8 @@ interface VelaWorkspaceInternal {
   };
   setLayout: (layout: string | ReturnType<typeof layoutForGrid>) => void;
   setTheme: (theme: 'light' | 'dark') => void;
+  maximizedCell?: string | null;
+  maximizeCell?: (id: string | null) => void;
   on: <T = { id: string; prev?: string | null; layout?: string }>(
     event: string,
     handler: (payload: T) => void
@@ -2735,6 +2737,94 @@ export const VelaNativeMultiChart = forwardRef<
         });
         unsubscribers.push(offCellActive);
 
+        const MAXIMIZE_CELL_SVG =
+          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V3a.5.5 0 0 1 .5-.5h3M10 2.5h3a.5.5 0 0 1 .5.5v3M13.5 10v3a.5.5 0 0 1-.5.5h-3M6 13.5H3a.5.5 0 0 1-.5-.5v-3"/></svg>';
+        const RESTORE_CELL_SVG =
+          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.2 2.5v3.7H2.5M9.8 13.5V9.8h3.7M13.5 6.2H9.8V2.5M2.5 9.8h3.7v3.7"/></svg>';
+
+        const syncCellMaximizeButtons = () => {
+          const allCells = typeof ws.cells === 'function' ? ws.cells() : [];
+          const isMulti = allCells.length > 1;
+          const maxId = ws.maximizedCell ?? null;
+
+          if (!isMulti) {
+            containerRef.current?.querySelectorAll('.fx-cell-max-btn').forEach((el) => el.remove());
+            return;
+          }
+
+          const liveIds = new Set(allCells.map((c) => c.id));
+          containerRef.current?.querySelectorAll('.fx-cell-max-btn').forEach((el) => {
+            const btnCellId = (el as HTMLElement).dataset.cellId;
+            if (!btnCellId || !liveIds.has(btnCellId)) {
+              el.remove();
+            }
+          });
+
+          for (const c of allCells) {
+            const cellObj = ws.cell?.(c.id);
+            const host = c.host || cellObj?.host;
+            if (!host) continue;
+
+            let btn = host.querySelector<HTMLButtonElement>(':scope > .fx-cell-max-btn');
+            if (!btn) {
+              btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'fx-cell-max-btn';
+              btn.dataset.cellId = c.id;
+              const stop = (ev: Event) => ev.stopPropagation();
+              btn.addEventListener('pointerdown', stop);
+              btn.addEventListener('mousedown', stop);
+              btn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                ev.preventDefault();
+                const id = btn?.dataset.cellId;
+                if (!id) return;
+                ws.maximizeCell?.(ws.maximizedCell === id ? null : id);
+              });
+              host.appendChild(btn);
+            } else {
+              btn.dataset.cellId = c.id;
+            }
+
+            const isMax = maxId === c.id;
+            btn.classList.toggle('fx-cell-max-on', isMax);
+            const label = isMax ? 'Restore multi-chart layout' : 'Maximize chart';
+            btn.title = label;
+            btn.setAttribute('aria-label', label);
+            btn.innerHTML = isMax ? RESTORE_CELL_SVG : MAXIMIZE_CELL_SVG;
+          }
+        };
+
+        const onMaximizeEscape = (e: KeyboardEvent) => {
+          if (e.key !== 'Escape') return;
+          if (!ws.maximizedCell) return;
+          const activeEl = document.activeElement as HTMLElement | null;
+          if (
+            activeEl &&
+            (activeEl.tagName === 'INPUT' ||
+              activeEl.tagName === 'TEXTAREA' ||
+              activeEl.tagName === 'SELECT' ||
+              activeEl.isContentEditable)
+          ) {
+            return;
+          }
+          if (document.querySelector('[role="dialog"], .vela-modal, .vela-dlg')) {
+            return;
+          }
+          e.preventDefault();
+          ws.maximizeCell?.(null);
+        };
+        window.addEventListener('keydown', onMaximizeEscape);
+        unsubscribers.push(() => {
+          window.removeEventListener('keydown', onMaximizeEscape);
+          containerRef.current?.querySelectorAll('.fx-cell-max-btn').forEach((el) => el.remove());
+        });
+
+        const offCellMaximized = ws.on('cell:maximized', () => {
+          syncCellMaximizeButtons();
+        });
+        unsubscribers.push(offCellMaximized);
+
         const offCellDestroyed = ws.on('cell:destroyed', ({ id }: { id: string }) => {
           const existingIndHistory = indicatorHistoryUnsubs.get(id);
           if (existingIndHistory) {
@@ -2754,6 +2844,7 @@ export const VelaNativeMultiChart = forwardRef<
           latestPropsRef.current.onCellsChange?.(
             remainingCells.map((c) => ({ id: c.id, symbol: c.symbol, timeframe: c.timeframe }))
           );
+          syncCellMaximizeButtons();
         });
         unsubscribers.push(offCellDestroyed);
 
@@ -2767,6 +2858,7 @@ export const VelaNativeMultiChart = forwardRef<
           latestPropsRef.current.onCellsChange?.(
             layoutCells.map((c) => ({ id: c.id, symbol: c.symbol, timeframe: c.timeframe }))
           );
+          syncCellMaximizeButtons();
           setTimeout(() => {
             const loaders = containerRef.current?.querySelectorAll('.vela-native-cell-loader');
             loaders?.forEach((el) => {
@@ -2781,6 +2873,7 @@ export const VelaNativeMultiChart = forwardRef<
                 wireCellClick(cellObj.chart, c.id);
               }
             }
+            syncCellMaximizeButtons();
           }, 350);
         });
         unsubscribers.push(offLayoutChanged);
@@ -2802,6 +2895,7 @@ export const VelaNativeMultiChart = forwardRef<
         if (ws.active?.chart) {
           wireCellClick(ws.active.chart, ws.active.id || 'c1');
         }
+        syncCellMaximizeButtons();
 
         if (ws.replay && typeof ws.replay.on === 'function') {
           const replayEvents = ['replay:start', 'replay:step', 'replay:tick', 'replay:play', 'replay:pause', 'replay:end'] as const;
@@ -3247,6 +3341,86 @@ export const VelaNativeMultiChart = forwardRef<
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
+      {/* Theme Vela pane/cell control pills and style per-cell multi-chart maximize button */}
+      <style>{`
+        [data-testid='vela-native-multichart-viewport'] div:has(> .vela-pc-btn):not([style*='transparent']),
+        [data-testid='vela-native-multichart-viewport'] div:has(> .vela-cc-btn) {
+          background: var(--bg-surface) !important;
+          border: 1px solid var(--border-default) !important;
+          border-radius: 6px !important;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14) !important;
+          padding: 2px !important;
+          gap: 2px !important;
+        }
+        [data-testid='vela-native-multichart-viewport'] div:has(> .vela-pc-btn)[style*='transparent'] {
+          background: transparent !important;
+          border: none !important;
+          box-shadow: none !important;
+        }
+        [data-testid='vela-native-multichart-viewport'] .vela-pc-btn,
+        [data-testid='vela-native-multichart-viewport'] .vela-cc-btn {
+          color: var(--text-secondary) !important;
+          border-radius: 4px !important;
+          width: 22px !important;
+          height: 22px !important;
+          transition: background-color 120ms ease, color 120ms ease;
+        }
+        [data-testid='vela-native-multichart-viewport'] .vela-pc-btn:not(:disabled):hover,
+        [data-testid='vela-native-multichart-viewport'] .vela-cc-btn:not(:disabled):hover {
+          background: var(--surface-hover) !important;
+          color: var(--text-primary) !important;
+        }
+        [data-testid='vela-native-multichart-viewport'] .vela-pc-on,
+        [data-testid='vela-native-multichart-viewport'] .vela-pc-on:not(:disabled):hover,
+        [data-testid='vela-native-multichart-viewport'] .vela-cc-on,
+        [data-testid='vela-native-multichart-viewport'] .vela-cc-on:not(:disabled):hover {
+          background: var(--accent-primary) !important;
+          color: var(--text-inverse) !important;
+          box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+        }
+        [data-testid='vela-native-multichart-viewport'] .fx-cell-max-btn {
+          position: absolute;
+          top: 4px;
+          right: 6px;
+          z-index: 26;
+          width: 24px;
+          height: 24px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          padding: 0;
+          border-radius: 6px;
+          border: 1px solid var(--border-default);
+          background: var(--bg-surface);
+          color: var(--text-secondary);
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+          cursor: pointer;
+          opacity: 0.72;
+          transition: opacity 140ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+        }
+        [data-testid='vela-native-multichart-viewport'] .vela-cell:hover > .fx-cell-max-btn,
+        [data-testid='vela-native-multichart-viewport'] .fx-cell-max-btn:hover,
+        [data-testid='vela-native-multichart-viewport'] .fx-cell-max-btn:focus-visible {
+          opacity: 1;
+        }
+        [data-testid='vela-native-multichart-viewport'] .fx-cell-max-btn:hover {
+          background: var(--surface-hover);
+          color: var(--text-primary);
+          border-color: var(--border-focus);
+        }
+        [data-testid='vela-native-multichart-viewport'] .fx-cell-max-btn.fx-cell-max-on {
+          opacity: 1;
+          background: var(--accent-primary);
+          border-color: var(--accent-primary);
+          color: var(--text-inverse);
+        }
+        [data-testid='vela-native-multichart-viewport'] .fx-cell-max-btn.fx-cell-max-on:hover {
+          background: var(--accent-hover);
+          border-color: var(--accent-hover);
+          color: var(--text-inverse);
+        }
+      `}</style>
+
       {/* Force crosshair cursor across all Vela canvases when selecting cutpoint */}
       {isSelectingCutPoint && (
         <style>{`
