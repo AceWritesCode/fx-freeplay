@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, CloudUpload, FolderOpen } from 'lucide-react';
+import { ChevronDown, CloudUpload, FolderOpen, Save, X } from 'lucide-react';
 import { pineScriptsRepository } from '@v2/persistence/pineScriptsRepository';
 import type { PersistedPineScript } from '@v2/persistence/schema';
 import {
   associateIndicatorScriptId,
   persistChartIndicators,
+  snapshotChartIndicators,
   type IndicatorChartLike,
 } from './indicatorBridge';
 import {
@@ -12,6 +13,7 @@ import {
   getBuiltInTitleMap,
   loadFavoriteIndicators,
   loadIndicatorTemplates,
+  saveIndicatorTemplates,
   type IndicatorTemplate,
 } from './indicatorTemplatesStore';
 
@@ -39,18 +41,28 @@ export const IndicatorsQuickMenu: React.FC<IndicatorsQuickMenuProps> = ({
   const [favScripts, setFavScripts] = useState<PersistedPineScript[]>([]);
   const [templates, setTemplates] = useState<IndicatorTemplate[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showQuickSave, setShowQuickSave] = useState(false);
+  const [quickSaveName, setQuickSaveName] = useState('');
+  const [quickSaveError, setQuickSaveError] = useState<string | null>(null);
+  const [activeChartCount, setActiveChartCount] = useState(0);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   const builtInTitles = useMemo(() => getBuiltInTitleMap(), []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setShowQuickSave(false);
+      setQuickSaveName('');
+      setQuickSaveError(null);
+      return;
+    }
     setFavBuiltinIds(loadFavoriteIndicators().builtin);
     setTemplates(loadIndicatorTemplates());
+    setActiveChartCount(snapshotChartIndicators(chart).length);
     void pineScriptsRepository.listScripts().then((list) => {
       setFavScripts(list.filter((s) => Boolean(s.isFavorite)));
     });
-  }, [open]);
+  }, [open, chart]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +72,14 @@ export const IndicatorsQuickMenu: React.FC<IndicatorsQuickMenuProps> = ({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        if (showQuickSave) {
+          setShowQuickSave(false);
+          setQuickSaveError(null);
+        } else {
+          setOpen(false);
+        }
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -68,7 +87,7 @@ export const IndicatorsQuickMenu: React.FC<IndicatorsQuickMenuProps> = ({
       document.removeEventListener('mousedown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, showQuickSave]);
 
   const favIndicators = favScripts.filter((s) => s.kind !== 'strategy');
   const favStrategies = favScripts.filter((s) => s.kind === 'strategy');
@@ -119,6 +138,39 @@ export const IndicatorsQuickMenu: React.FC<IndicatorsQuickMenuProps> = ({
     }
   };
 
+  const handleQuickSaveTemplate = () => {
+    setQuickSaveError(null);
+    const trimmed = quickSaveName.trim();
+    const currentIndicators = snapshotChartIndicators(chart);
+    if (currentIndicators.length === 0) {
+      setQuickSaveError('Add at least one indicator first.');
+      return;
+    }
+    if (!trimmed) {
+      setQuickSaveError('Enter a template name.');
+      return;
+    }
+
+    const existingIdx = templates.findIndex(
+      (t) => t.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    const nextItem: IndicatorTemplate = {
+      id: existingIdx >= 0 ? templates[existingIdx].id : `ind_tpl_${Date.now()}`,
+      name: trimmed,
+      createdAt: Date.now(),
+      indicators: currentIndicators,
+    };
+    const nextList =
+      existingIdx >= 0
+        ? templates.map((t, i) => (i === existingIdx ? nextItem : t))
+        : [nextItem, ...templates];
+    setTemplates(nextList);
+    saveIndicatorTemplates(nextList);
+    setQuickSaveName('');
+    setShowQuickSave(false);
+    setActiveChartCount(currentIndicators.length);
+  };
+
   return (
     <div ref={wrapRef} className="relative flex items-center shrink-0">
       <button
@@ -144,14 +196,25 @@ export const IndicatorsQuickMenu: React.FC<IndicatorsQuickMenuProps> = ({
           role="menu"
           className="absolute left-0 top-full mt-1.5 w-64 rounded-xl bg-modal-bg border border-border-def shadow-2xl p-2 z-[90] flex flex-col gap-2"
         >
-          {/* Segmented Tabs matching reference screenshot */}
-          <div className="grid grid-cols-2 p-0.5 rounded-lg bg-surface border border-border-sub gap-0.5">
+          {/* Segmented Tabs with sliding active background pill */}
+          <div className="relative grid grid-cols-2 p-0.5 rounded-lg bg-surface border border-border-sub">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-md bg-modal-bg border border-border-def shadow-sm transition-transform duration-200 ease-out"
+              style={{
+                transform: tab === 'templates' ? 'translateX(100%)' : 'translateX(0%)',
+              }}
+            />
             <button
               type="button"
-              onClick={() => setTab('indicators')}
-              className={`h-7 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+              onClick={() => {
+                setTab('indicators');
+                setShowQuickSave(false);
+                setQuickSaveError(null);
+              }}
+              className={`relative z-10 h-7 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 tab === 'indicators'
-                  ? 'bg-modal-bg text-txt-primary shadow-xs'
+                  ? 'text-txt-primary'
                   : 'text-txt-muted hover:text-txt-primary'
               }`}
             >
@@ -160,9 +223,9 @@ export const IndicatorsQuickMenu: React.FC<IndicatorsQuickMenuProps> = ({
             <button
               type="button"
               onClick={() => setTab('templates')}
-              className={`h-7 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+              className={`relative z-10 h-7 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
                 tab === 'templates'
-                  ? 'bg-modal-bg text-txt-primary shadow-xs'
+                  ? 'text-txt-primary'
                   : 'text-txt-muted hover:text-txt-primary'
               }`}
             >
@@ -242,18 +305,65 @@ export const IndicatorsQuickMenu: React.FC<IndicatorsQuickMenuProps> = ({
               )}
             </div>
           ) : (
-            <div className="flex flex-col gap-0.5 max-h-80 overflow-y-auto">
+            <div className="flex flex-col gap-1 max-h-80 overflow-y-auto">
               <button
                 type="button"
                 onClick={() => {
-                  setOpen(false);
-                  onOpenIndicators({ tab: 'templates', showSaveTemplate: true });
+                  setQuickSaveError(null);
+                  setActiveChartCount(snapshotChartIndicators(chart).length);
+                  setShowQuickSave((prev) => !prev);
                 }}
                 className="w-full px-2.5 py-2 rounded-lg text-left text-xs font-medium text-txt-primary hover:bg-surface-hover flex items-center gap-2.5 transition-colors cursor-pointer"
               >
                 <CloudUpload className="w-4 h-4 text-txt-muted shrink-0" />
                 <span>Save indicator template...</span>
               </button>
+
+              {showQuickSave && (
+                <div className="mx-1 p-2 rounded-lg bg-surface border border-accent/40 flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[10px] text-txt-muted">
+                    <span className="font-mono">{activeChartCount} active on chart</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowQuickSave(false);
+                        setQuickSaveError(null);
+                      }}
+                      className="hover:text-txt-primary cursor-pointer"
+                      aria-label="Cancel quick save"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={quickSaveName}
+                      onChange={(e) => {
+                        setQuickSaveName(e.target.value);
+                        if (quickSaveError) setQuickSaveError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleQuickSaveTemplate();
+                      }}
+                      placeholder="Template name..."
+                      className="flex-1 min-w-0 h-7 px-2 rounded-md bg-modal-bg border border-border-def text-xs text-txt-primary placeholder:text-txt-muted outline-none focus:border-accent"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleQuickSaveTemplate}
+                      className="h-7 px-2.5 rounded-md bg-accent hover:bg-accent/90 text-white text-[11px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <Save className="w-3 h-3" />
+                      <span>Save</span>
+                    </button>
+                  </div>
+                  {quickSaveError && (
+                    <span className="text-[10.5px] text-status-error">{quickSaveError}</span>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
