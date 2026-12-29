@@ -27,6 +27,25 @@ export interface ElectronAPI {
   toggleMaximizeWindow: () => void;
   closeWindow: () => void;
   isMaximized: () => Promise<boolean>;
+  toggleFullScreen?: () => void;
+  reloadWindow?: () => void;
+  getUiScale?: () => Promise<{
+    mode: 'auto' | number;
+    factor: number;
+    workArea: { width: number; height: number };
+  }>;
+  setUiScale?: (mode: 'auto' | number) => Promise<{
+    mode: 'auto' | number;
+    factor: number;
+    workArea: { width: number; height: number };
+  }>;
+  onUiScaleChange?: (
+    callback: (state: {
+      mode: 'auto' | number;
+      factor: number;
+      workArea: { width: number; height: number };
+    }) => void
+  ) => () => void;
   onMaximizedChange: (callback: (isMaximized: boolean) => void) => () => void;
   logger: {
     log: (level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR', category: string, message: unknown) => void;

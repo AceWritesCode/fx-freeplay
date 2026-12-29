@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, Menu, nativeTheme, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, Menu, nativeTheme, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
@@ -6,6 +6,13 @@ const { centralLogger } = require('./logger.cjs');
 const { registerMt5DiscoveryHandlers } = require('./mt5DiscoveryHandler.cjs');
 const { registerMt5DataHandlers } = require('./mt5DataHandler.cjs');
 const { lifecycleManager, LifecycleState } = require('./lifecycleManager.cjs');
+const {
+  MANUAL_MIN_SCALE,
+  MANUAL_MAX_SCALE,
+  loadUiScaleMode,
+  saveUiScaleMode,
+  resolveEffectiveScaleFactor,
+} = require('./uiScaleManager.cjs');
 
 // Prevent broken-pipe errors on detached/closed stdio streams from crashing Electron.
 for (const stream of [process.stdout, process.stderr]) {
@@ -132,12 +139,55 @@ function wireAutoUpdaterEvents(win) {
 }
 
 let mainWindow = null;
+let currentUiScaleMode = 'auto';
+let currentUiScaleFactor = 1.0;
+
+function getWindowWorkArea(win) {
+  try {
+    const display =
+      win && !win.isDestroyed()
+        ? screen.getDisplayMatching(win.getBounds())
+        : screen.getPrimaryDisplay();
+    return display?.workAreaSize || { width: 1920, height: 1040 };
+  } catch (_) {
+    return { width: 1920, height: 1040 };
+  }
+}
+
+function applyUiScaleToWindow(win, mode = currentUiScaleMode) {
+  if (!win || win.isDestroyed()) return { mode: currentUiScaleMode, factor: currentUiScaleFactor };
+  const workArea = getWindowWorkArea(win);
+  const factor = resolveEffectiveScaleFactor(mode, workArea);
+  currentUiScaleMode = mode;
+  currentUiScaleFactor = factor;
+  try {
+    win.webContents.setZoomFactor(factor);
+  } catch (err) {
+    centralLogger.warn('UIScale', `Failed to apply zoom factor ${factor}: ${err?.message || err}`);
+  }
+  const state = { mode: currentUiScaleMode, factor, workArea };
+  try {
+    win.webContents.send('v2:ui-scale-changed', state);
+  } catch (_) {}
+  return state;
+}
 
 function createWindow() {
   const isDark = nativeTheme.shouldUseDarkColors;
+  currentUiScaleMode = loadUiScaleMode(app);
+  const primaryWorkArea = (() => {
+    try {
+      return screen.getPrimaryDisplay()?.workAreaSize || { width: 1280, height: 800 };
+    } catch (_) {
+      return { width: 1280, height: 800 };
+    }
+  })();
+  const initialWidth = Math.max(960, Math.min(1440, primaryWorkArea.width));
+  const initialHeight = Math.max(600, Math.min(900, primaryWorkArea.height));
+
   const win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: initialWidth,
+    height: initialHeight,
     minWidth: 960,
     minHeight: 600,
     backgroundColor: isDark ? '#131722' : '#ffffff',
@@ -160,14 +210,61 @@ function createWindow() {
     if (!win.isDestroyed()) win.webContents.send('v2:window-maximized-changed', false);
   });
 
-  if (!app.isPackaged) {
-    win.webContents.on('before-input-event', (event, input) => {
-      if (input.type !== 'keyDown') return;
+  let moveScaleTimer = null;
+  let lastDisplayId = null;
+  try {
+    lastDisplayId = screen.getDisplayMatching(win.getBounds()).id;
+  } catch (_) {}
+  win.on('moved', () => {
+    if (currentUiScaleMode !== 'auto') return;
+    clearTimeout(moveScaleTimer);
+    moveScaleTimer = setTimeout(() => {
+      if (win.isDestroyed()) return;
+      try {
+        const nextId = screen.getDisplayMatching(win.getBounds()).id;
+        if (nextId !== lastDisplayId) {
+          lastDisplayId = nextId;
+          applyUiScaleToWindow(win, currentUiScaleMode);
+        }
+      } catch (_) {}
+    }, 150);
+  });
+
+  win.webContents.on('did-finish-load', () => {
+    applyUiScaleToWindow(win, currentUiScaleMode);
+  });
+
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return;
+    const mod = input.control || input.meta;
+    if (input.key === 'F11') {
+      event.preventDefault();
+      win.setFullScreen(!win.isFullScreen());
+      return;
+    }
+    if (mod && !input.shift && (input.key === '=' || input.key === '+')) {
+      event.preventDefault();
+      const next = Math.min(MANUAL_MAX_SCALE, Math.round((currentUiScaleFactor + 0.05) * 100) / 100);
+      applyUiScaleToWindow(win, saveUiScaleMode(app, next));
+      return;
+    }
+    if (mod && !input.shift && input.key === '-') {
+      event.preventDefault();
+      const next = Math.max(MANUAL_MIN_SCALE, Math.round((currentUiScaleFactor - 0.05) * 100) / 100);
+      applyUiScaleToWindow(win, saveUiScaleMode(app, next));
+      return;
+    }
+    if (mod && !input.shift && input.key === '0') {
+      event.preventDefault();
+      applyUiScaleToWindow(win, saveUiScaleMode(app, 'auto'));
+      return;
+    }
+    if (!app.isPackaged) {
       const isF12 = input.key === 'F12';
       const isCtrlShiftI =
-        (input.control || input.meta) && input.shift && (input.key === 'I' || input.key === 'i');
+        mod && input.shift && (input.key === 'I' || input.key === 'i');
       const isCtrlR =
-        (input.control || input.meta) && !input.shift && (input.key === 'r' || input.key === 'R');
+        mod && !input.shift && (input.key === 'r' || input.key === 'R');
 
       if (isF12 || isCtrlShiftI) {
         event.preventDefault();
@@ -176,8 +273,8 @@ function createWindow() {
         event.preventDefault();
         win.webContents.reload();
       }
-    });
-  }
+    }
+  });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http:') || url.startsWith('https:')) {
@@ -314,6 +411,43 @@ ipcMain.on('v2:window-close', (event) => {
 ipcMain.handle('v2:window-is-maximized', (event) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   return win && !win.isDestroyed() ? win.isMaximized() : false;
+});
+
+ipcMain.on('v2:window-toggle-fullscreen', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win && !win.isDestroyed()) {
+    win.setFullScreen(!win.isFullScreen());
+  }
+});
+
+ipcMain.on('v2:window-reload', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win && !win.isDestroyed()) {
+    win.webContents.reload();
+  }
+});
+
+ipcMain.handle('v2:get-ui-scale', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  const workArea = getWindowWorkArea(win);
+  const factor = resolveEffectiveScaleFactor(currentUiScaleMode, workArea);
+  return { mode: currentUiScaleMode, factor, workArea };
+});
+
+ipcMain.handle('v2:set-ui-scale', (event, mode) => {
+  const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  const saved = saveUiScaleMode(app, mode);
+  return applyUiScaleToWindow(win, saved);
+});
+
+app.whenReady().then(() => {
+  try {
+    screen.on('display-metrics-changed', () => {
+      if (mainWindow && !mainWindow.isDestroyed() && currentUiScaleMode === 'auto') {
+        applyUiScaleToWindow(mainWindow, currentUiScaleMode);
+      }
+    });
+  } catch (_) {}
 });
 
 // --- Central Logger IPC ---

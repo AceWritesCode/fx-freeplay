@@ -322,6 +322,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toggleMaximizeWindow: () => ipcRenderer.send('v2:window-maximize-toggle'),
   closeWindow: () => ipcRenderer.send('v2:window-close'),
   isMaximized: () => ipcRenderer.invoke('v2:window-is-maximized'),
+  toggleFullScreen: () => ipcRenderer.send('v2:window-toggle-fullscreen'),
+  reloadWindow: () => ipcRenderer.send('v2:window-reload'),
+  getUiScale: () => ipcRenderer.invoke('v2:get-ui-scale'),
+  setUiScale: (mode) => ipcRenderer.invoke('v2:set-ui-scale', mode),
+  onUiScaleChange: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('v2:ui-scale-changed', listener);
+    return () => ipcRenderer.removeListener('v2:ui-scale-changed', listener);
+  },
   onMaximizedChange: (callback) => {
     const listener = (_event, isMax) => callback(Boolean(isMax));
     ipcRenderer.on('v2:window-maximized-changed', listener);
