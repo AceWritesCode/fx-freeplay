@@ -77,6 +77,7 @@ import {
   type ManagedPineEngine,
 } from '../../pine-script/pineEngineFactory.ts';
 import { ResetViewOverlay } from '../layout/ResetViewOverlay';
+import { applyVelaStatuslineMeta, type VelaStatuslineCellLike } from './velaStatuslineSync.ts';
 import { Scissors } from 'lucide-react';
 import { formatTimestampInTimezone } from '../state/timezones.ts';
 import {
@@ -164,6 +165,8 @@ export interface VelaNativeMultiChartProps {
   onCellsChange?: (cells: Array<{ id: string; symbol: string; timeframe: string }>) => void;
   onLayoutChange?: (layoutId: string) => void;
   onChartLifecycleChange?: (event: ChartMountLifecycleEvent) => void;
+  brokerName?: string;
+  isLiveStreamConnected?: boolean;
   syncInterval?: boolean;
   syncSymbol?: boolean;
   syncDateRange?: boolean;
@@ -283,6 +286,8 @@ export const VelaNativeMultiChart = forwardRef<
   onCellsChange,
   onLayoutChange,
   onChartLifecycleChange,
+  brokerName = '',
+  isLiveStreamConnected = false,
   syncInterval = false,
   syncSymbol = false,
   syncDateRange = false,
@@ -322,6 +327,8 @@ export const VelaNativeMultiChart = forwardRef<
 
   // Keep references to latest props for DataProvider & listeners
   const latestPropsRef = useRef({
+    brokerName,
+    isLiveStreamConnected,
     themeMode,
     chartSettings,
     activeSymbol,
@@ -371,6 +378,8 @@ export const VelaNativeMultiChart = forwardRef<
       onCellsChange,
       onLayoutChange,
       onChartLifecycleChange,
+      brokerName,
+      isLiveStreamConnected,
       syncInterval,
       syncSymbol,
       syncDateRange,
@@ -2710,6 +2719,11 @@ export const VelaNativeMultiChart = forwardRef<
 
           const cell = ws.cell?.(id);
           if (cell) {
+            applyVelaStatuslineMeta(
+              cell as unknown as VelaStatuslineCellLike,
+              latestPropsRef.current.brokerName,
+              latestPropsRef.current.isLiveStreamConnected
+            );
             if (cell.chart) {
               wireCellClick(cell.chart, id);
             }
@@ -2904,6 +2918,11 @@ export const VelaNativeMultiChart = forwardRef<
           liveCells.map((c) => ({ id: c.id, symbol: c.symbol, timeframe: c.timeframe }))
         );
         for (const c of liveCells) {
+          applyVelaStatuslineMeta(
+            c as unknown as VelaStatuslineCellLike,
+            latestPropsRef.current.brokerName,
+            latestPropsRef.current.isLiveStreamConnected
+          );
           const cellObj = ws.cell?.(c.id);
           if (cellObj?.chart) {
             wireCellClick(cellObj.chart, c.id);
@@ -2995,6 +3014,24 @@ export const VelaNativeMultiChart = forwardRef<
       workspaceRef.current = null;
     };
   }, []); // Mounts once on mount; unmounts on unmount. Theme handled independently.
+
+  useEffect(() => {
+    latestPropsRef.current = {
+      ...latestPropsRef.current,
+      brokerName,
+      isLiveStreamConnected,
+    };
+    const ws = workspaceRef.current;
+    if (!ws) return;
+    const liveCells = typeof ws.cells === 'function' ? ws.cells() : [];
+    for (const c of liveCells) {
+      applyVelaStatuslineMeta(
+        c as unknown as VelaStatuslineCellLike,
+        brokerName,
+        isLiveStreamConnected
+      );
+    }
+  }, [brokerName, isLiveStreamConnected]);
 
   useEffect(() => {
     if (workspaceRef.current) {

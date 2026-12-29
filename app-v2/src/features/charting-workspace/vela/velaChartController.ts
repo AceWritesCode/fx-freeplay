@@ -8,6 +8,7 @@ import {
   type VisibleRange,
 } from '@luxalgo/vela';
 import { VelaWorkspace } from '@luxalgo/vela/workspace';
+import { applyVelaStatuslineMeta, type VelaStatuslineCellLike } from './velaStatuslineSync.ts';
 import {
   alignLiveBarWithPreviousClose,
   chartSettingsToVelaConfig,
@@ -73,6 +74,7 @@ export interface VelaChartHandle {
   getDataset(): VelaPreparedDataset;
   getRevealedBars(): readonly OHLCV[];
   updateFormingBar(bar: OHLCV): void;
+  setStatuslineMeta(brokerName: string, isLive: boolean): void;
   resize(): void;
   resetView(overrideRatio?: number, replayTimestamp?: number | null, instant?: boolean): void;
   calculateCurrentResetRatio(replayTimestamp?: number | null): ResetRatioCalculation;
@@ -1274,6 +1276,18 @@ export async function mountVelaChart(
         const renderer = (activeChart as any).rendererPort ?? getNativeRenderer(activeChart);
         if (renderer && typeof (renderer as any).updateBar === 'function') {
           (renderer as any).updateBar(nextBar);
+        }
+      },
+      setStatuslineMeta(brokerName: string, isLive: boolean): void {
+        if (destroyed) return;
+        try {
+          applyVelaStatuslineMeta(
+            workspace?.active as unknown as VelaStatuslineCellLike | null,
+            brokerName,
+            isLive
+          );
+        } catch {
+          /* ignore */
         }
       },
       resize(): void {

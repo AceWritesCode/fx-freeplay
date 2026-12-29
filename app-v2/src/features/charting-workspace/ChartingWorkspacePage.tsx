@@ -860,7 +860,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   );
 
   // Single-chart live streaming (preserved untouched when <= 1 chart is active)
-  useSingleChartLiveStream({
+  const singleStreamStatus = useSingleChartLiveStream({
     enabled: isLegacyArchitecture,
     isActiveView: appCtx?.currentView === 'charts' && !isMultiChartLive,
     suppressDeactivateClear: isMultiChartLive,
@@ -878,7 +878,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   });
 
   // Multi-chart live streaming (gated until layoutInit confirms all charts are ready)
-  useMultiChartLiveStream({
+  const multiStreamStatus = useMultiChartLiveStream({
     enabled: isLegacyArchitecture,
     isActiveView: appCtx?.currentView === 'charts' && isMultiChartLive && layoutInit.snapshot.isLiveAllowed,
     suppressDeactivateClear: !isMultiChartLive && Boolean(effectiveSymbol && effectiveTimeframe),
@@ -955,6 +955,23 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       unifiedRuntime.notifyLayoutRendered(ws.layoutType);
     }
   }, [isLegacyArchitecture, ws.layoutType, unifiedRuntime.notifyLayoutRendered]);
+
+  const activeMt5Account =
+    appCtx?.mt5Connection?.accounts?.find(
+      (a) => a.accountId === appCtx?.mt5Connection?.activeAccountId
+    ) ??
+    appCtx?.mt5Connection?.accounts?.[0] ??
+    null;
+  const activeBrokerName = (
+    activeMt5Account?.brokerName ||
+    activeMt5Account?.server ||
+    ''
+  ).trim();
+  const isLiveStreamConnected = Boolean(appCtx?.mt5Connection?.connected) && (
+    isLegacyArchitecture
+      ? (isMultiChartLive ? multiStreamStatus === 'live' : singleStreamStatus === 'live')
+      : unifiedRuntime.streamStatus === 'connected'
+  );
 
   const activeIndicatorChartKey = isVelaNativeMode
     ? `cell:${nativeActiveCell?.id || 'c1'}`
@@ -1683,6 +1700,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
               onVisibleSymbolsChange={setNativeVisibleSymbols}
               onCellsChange={setNativeCells}
               onChartLifecycleChange={handleCoordinatedChartLifecycle}
+              brokerName={activeBrokerName}
+              isLiveStreamConnected={isLiveStreamConnected}
               syncInterval={ws.sync.interval}
               syncSymbol={ws.sync.symbol}
               syncDateRange={ws.sync.dateRange}
@@ -1807,6 +1826,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
                     onRetryChartInit={ws.retryChartInitialization}
                     onChartLifecycleChange={handleCoordinatedChartLifecycle}
                     onChartHandleChange={ws.handleChartHandleChange}
+                    brokerName={activeBrokerName}
+                    isLiveStreamConnected={isLiveStreamConnected}
                   />
                 );
               }}

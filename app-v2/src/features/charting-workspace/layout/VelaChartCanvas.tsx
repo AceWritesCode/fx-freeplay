@@ -72,6 +72,8 @@ export interface VelaChartCanvasProps {
   onRetryChartInit?: () => void;
   onChartLifecycleChange?: (event: ChartMountLifecycleEvent) => void;
   onChartHandleChange?: (slotIndex: number, handle: VelaChartHandle | null) => void;
+  brokerName?: string;
+  isLiveStreamConnected?: boolean;
 }
 
 interface MountState {
@@ -117,6 +119,8 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
   onRetryChartInit,
   onChartLifecycleChange,
   onChartHandleChange,
+  brokerName = '',
+  isLiveStreamConnected = false,
 }) => {
   const [isHoveringBottom10, setIsHoveringBottom10] = useState(false);
   const [isHoldingResetView, setIsHoldingResetView] = useState(false);
@@ -142,6 +146,14 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
   const lifecycleCallbackRef = useRef(onChartLifecycleChange);
   const handleCallbackRef = useRef(onChartHandleChange);
   handleCallbackRef.current = onChartHandleChange;
+  const brokerNameRef = useRef(brokerName);
+  brokerNameRef.current = brokerName;
+  const isLiveStreamConnectedRef = useRef(isLiveStreamConnected);
+  isLiveStreamConnectedRef.current = isLiveStreamConnected;
+
+  useEffect(() => {
+    activeHandleRef.current?.setStatuslineMeta(brokerName, isLiveStreamConnected);
+  }, [brokerName, isLiveStreamConnected]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -793,6 +805,7 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
           return;
         }
         activeHandleRef.current = handle;
+        handle.setStatuslineMeta(brokerNameRef.current, isLiveStreamConnectedRef.current);
         mountedRevisionRef.current = initialRevision;
         prevCanonicalTfRef.current = initialDataset.canonicalTimeframe;
         activeSymbolRef.current = symbol;
