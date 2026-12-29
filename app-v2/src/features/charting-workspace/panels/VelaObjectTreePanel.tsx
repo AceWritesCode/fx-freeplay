@@ -223,6 +223,19 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
   const [renameValue, setRenameValue] = useState('');
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const selectionAnchorRef = useRef<string | null>(null);
+  const panelRootRef = useRef<HTMLDivElement | null>(null);
+
+  // Stop native pointerdown from reaching document so Vela's floating drawing toolbar
+  // outside-click handler does NOT clear selectedIds before Object Tree toolbar clicks fire.
+  useEffect(() => {
+    const el = panelRootRef.current;
+    if (!el) return;
+    const stopOutsideDismiss = (e: PointerEvent) => {
+      e.stopPropagation();
+    };
+    el.addEventListener('pointerdown', stopOutsideDismiss);
+    return () => el.removeEventListener('pointerdown', stopOutsideDismiss);
+  }, []);
 
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
   const [dropIndicator, setDropIndicator] = useState<DropIndicator | null>(null);
@@ -313,8 +326,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
       setCandlesVisible(readCandlesVisible(chart));
       setSelectedIds((prev) => prev.filter((id) => rows.some((r) => r.id === id)));
 
-      // Avoid wiping saved folders before drawings finish restoring on a fresh symbol mount
-      if (allowPrune && rows.length > 0) {
+      if (allowPrune) {
         const liveIds = new Set(rows.map((r) => r.id));
         updateMeta((prev) => {
           const { next, changed } = pruneOrphanedMeta(prev, liveIds);
@@ -625,8 +637,10 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
 
   // ── Folder actions ──────────────────────────────────────────
   const handleCreateFolderFromSelection = () => {
-    const newFolderId = generateFolderId();
     const liveIds = new Set(rawDrawings.map((r) => r.id));
+    const drawingIdsToGroup = selectedIds.filter((id) => liveIds.has(id));
+    if (drawingIdsToGroup.length === 0) return;
+    const newFolderId = generateFolderId();
     updateMeta((prev) => {
       const newFolder = {
         id: newFolderId,
@@ -636,17 +650,17 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
         isVisible: true,
       };
       const nextMap = { ...prev.folderByDrawingId };
-      for (const id of selectedIds) {
-        if (liveIds.has(id)) {
-          nextMap[id] = newFolderId;
-        }
+      for (const id of drawingIdsToGroup) {
+        nextMap[id] = newFolderId;
       }
-      return {
+      const nextState: ObjectTreeMetaState = {
         ...prev,
         folders: [...prev.folders, newFolder],
         folderByDrawingId: nextMap,
         activeFolderId: newFolderId,
       };
+      // Auto-delete any previous folder that became empty after moving these drawings
+      return pruneOrphanedMeta(nextState, liveIds).next;
     });
     setSelectedFolderId(newFolderId);
     setSelectedIndicatorId(null);
@@ -864,7 +878,14 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     }
     if (selectedIds.length === 0 || !chart?.drawings) return;
     try {
-      chart.drawings.removeMany(selectedIds);
+      const idsToDelete = [...selectedIds];
+      if (typeof chart.drawings.removeMany === 'function') {
+        chart.drawings.removeMany(idsToDelete);
+      } else {
+        for (const id of idsToDelete) {
+          chart.drawings.remove(id);
+        }
+      }
       const nextRows = readRawDrawings(chart);
       setRawDrawings(nextRows);
       setSelectedIds([]);
@@ -925,7 +946,7 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
         delete nextMap[drawingId];
       }
       const nextState: ObjectTreeMetaState = { ...prev, folderByDrawingId: nextMap };
-      return folderId === null ? pruneOrphanedMeta(nextState, liveIds).next : nextState;
+      return pruneOrphanedMeta(nextState, liveIds).next;
     });
   };
 
@@ -1148,12 +1169,12 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     );
   };
 
-  const hasToolbarSelection = selectedIds.length > 0 || selectedIndicatorId !== null;
-  const isEmpty =
-    drawingRows.length === 0 && indicatorHandles.length === 0 && meta.folders.length === 0;
+  const hasDrawingSelection = selectedIds.length > 0;
+  const hasToolbarSelection = hasDrawingSelection || selectedIndicatorId !== null;
+  const isEmpty = drawingRows.length === 0 && indicatorHandles.length === 0;
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-surface select-none">
+    <div ref={panelRootRef} className="flex-1 flex flex-col h-full overflow-hidden bg-surface select-none">
       {/* ── Top Tabs (Object Tree / Data Window) ── */}
       <div className="p-2 border-b border-border-def flex-shrink-0">
         <div className="flex bg-surface-elevated/40 p-0.5 rounded-lg border border-border-sub/30">
@@ -1191,7 +1212,8 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
           {!isEmpty && (
             <ObjectTreeToolbar
               hasSelection={hasToolbarSelection}
-              canCreateFolder={true}
+              canCreateFolder={hasDrawingSelection}
+              canLock={hasDrawingSelection}
               onGroupSelected={handleCreateFolderFromSelection}
               onLockSelected={handleLockSelected}
               onHideSelected={handleHideSelected}

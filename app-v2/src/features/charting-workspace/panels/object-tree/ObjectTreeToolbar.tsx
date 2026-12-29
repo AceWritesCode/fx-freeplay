@@ -11,6 +11,7 @@ import { DeleteAllDrawingsIcon } from '../../components/ToolIcons';
 export interface ObjectTreeToolbarProps {
   hasSelection: boolean;
   canCreateFolder?: boolean;
+  canLock?: boolean;
   onGroupSelected: () => void;
   onLockSelected: () => void;
   onHideSelected: () => void;
@@ -21,7 +22,8 @@ export interface ObjectTreeToolbarProps {
 
 export const ObjectTreeToolbar: React.FC<ObjectTreeToolbarProps> = ({
   hasSelection,
-  canCreateFolder = true,
+  canCreateFolder = false,
+  canLock = false,
   onGroupSelected,
   onLockSelected,
   onHideSelected,
@@ -39,7 +41,7 @@ export const ObjectTreeToolbar: React.FC<ObjectTreeToolbarProps> = ({
           type="button"
           disabled={!canCreateFolder}
           onClick={onGroupSelected}
-          title={hasSelection ? 'Create a group from selected drawings' : 'Create a new folder'}
+          title="Group selected drawings into a folder"
           aria-label="Create folder"
           className={btnCls}
         >
@@ -48,7 +50,7 @@ export const ObjectTreeToolbar: React.FC<ObjectTreeToolbarProps> = ({
 
         <button
           type="button"
-          disabled={!hasSelection}
+          disabled={!canLock}
           onClick={onLockSelected}
           title="Toggle lock selected"
           aria-label="Toggle lock selected"
