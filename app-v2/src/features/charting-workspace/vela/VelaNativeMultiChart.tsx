@@ -1,5 +1,12 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import type { ChartConfig, OHLCV } from '@luxalgo/vela';
+import { timeframeToMs, type ChartConfig, type OHLCV } from '@luxalgo/vela';
+import {
+  computeReplayTimeframeCut,
+  mergeReplaySourceSnapshot,
+  resolveCompletedBarCursor,
+  type PartialReplayBucketState,
+  type ReplaySourceSnapshot,
+} from '../state/replayTimeframeBridge.ts';
 import { VelaWorkspace, layoutForGrid } from '@luxalgo/vela/workspace';
 import { TimeframeService } from '../../../shared/timeframes.ts';
 import { chartOperationCoordinator } from '../../../state/chartOperationCoordinator.ts';
@@ -39,6 +46,7 @@ import {
   clearInlineMarketData,
   fetchVelaRangeBars,
   setCleanCandlesEnabled,
+  toVelaTimeframe,
   validateAndPrepareVelaDataset,
   normalizeCandlesToUtcBars,
 } from './velaDatasetAdapter.ts';
@@ -536,6 +544,100 @@ export const VelaNativeMultiChart = forwardRef<
     []
   );
 
+  const replaySourceRef = useRef<ReplaySourceSnapshot | null>(null);
+  const partialReplayStateRef = useRef<PartialReplayBucketState | null>(null);
+  const canonicalReplayCursorRef = useRef<number | null>(null);
+  const isNativeTfSwitchReplayRef = useRef(false);
+
+  const captureNativeReplaySource = useCallback((ws: VelaWorkspaceInternal) => {
+    const activeCell = ws.active ?? (typeof ws.cells === 'function' ? ws.cells()[0] : null);
+    const orch = (activeCell as any)?.chart?.orchestrator;
+    if (!activeCell || !orch) return;
+    const raw: OHLCV[] = Array.isArray(orch.rawBars) ? orch.rawBars : [];
+    const queue: OHLCV[] = Array.isArray(orch.replayQueue) ? orch.replayQueue : [];
+    const fullBars = queue.length > 0 ? [...raw, ...queue] : raw;
+    if (!fullBars.length) return;
+    const velaTf = toVelaTimeframe(activeCell.timeframe);
+    replaySourceRef.current = mergeReplaySourceSnapshot(replaySourceRef.current, {
+      symbol: activeCell.symbol,
+      timeframe: activeCell.timeframe,
+      tfMs: timeframeToMs(velaTf),
+      bars: fullBars,
+    });
+  }, []);
+
+  const restoreNativeReplayAfterSwitch = useCallback(
+    (ws: VelaWorkspaceInternal, targetReplayTs: number, wasPlaying: boolean, speed: number) => {
+      isNativeTfSwitchReplayRef.current = true;
+      const timer = setTimeout(async () => {
+        try {
+          if (!ws.replay) return;
+          const activeCell = ws.active ?? (typeof ws.cells === 'function' ? ws.cells()[0] : null);
+          const activeChart = (activeCell as any)?.chart;
+          const orch = activeChart?.orchestrator;
+          const raw: OHLCV[] = Array.isArray(orch?.rawBars) ? orch.rawBars : [];
+          const queue: OHLCV[] = Array.isArray(orch?.replayQueue) ? orch.replayQueue : [];
+          const targetBars = queue.length > 0 ? [...raw, ...queue] : raw;
+          const targetTfMs = activeCell ? timeframeToMs(toVelaTimeframe(activeCell.timeframe)) : 0;
+
+          const src = replaySourceRef.current;
+          const cutPlan = computeReplayTimeframeCut({
+            targetBars,
+            targetTfMs,
+            canonicalCursorTime: targetReplayTs,
+            sourceBars: activeCell && src?.symbol === activeCell.symbol ? src.bars : null,
+            sourceTfMs: activeCell && src?.symbol === activeCell.symbol ? src.tfMs : undefined,
+          });
+
+          if (activeCell && targetBars.length > 0) {
+            replaySourceRef.current = mergeReplaySourceSnapshot(replaySourceRef.current, {
+              symbol: activeCell.symbol,
+              timeframe: activeCell.timeframe,
+              tfMs: targetTfMs,
+              bars: targetBars,
+            });
+          }
+
+          await ws.replay.start({ from: cutPlan.cutFrom });
+          if (cutPlan.isPartial && cutPlan.formingCandle && cutPlan.bucketStart !== null && activeChart) {
+            const existingBars = orch?.bars ?? activeChart?.scene?.bars;
+            const nextBar = alignLiveBarWithPreviousClose(cutPlan.formingCandle, existingBars);
+            if (orch && typeof orch.applyBar === 'function') {
+              orch.applyBar(nextBar, true);
+            }
+            partialReplayStateRef.current = {
+              isPartial: true,
+              canonicalCursorTime: cutPlan.preservedCursorTime,
+              bucketStart: cutPlan.bucketStart,
+              bucketNextTime: cutPlan.bucketNextTime,
+            };
+          } else {
+            partialReplayStateRef.current = null;
+          }
+          canonicalReplayCursorRef.current = cutPlan.preservedCursorTime;
+          if (ws.replay.state) {
+            latestPropsRef.current.onReplayStateChange?.({
+              ...ws.replay.state,
+              cursorTime: cutPlan.preservedCursorTime,
+            });
+          }
+          if (wasPlaying) {
+            const intervalMs = Math.max(10, Math.round(speed * 1000));
+            ws.replay.play(intervalMs);
+          } else {
+            ws.replay.pause();
+          }
+        } catch (err) {
+          console.warn('[VelaNativeEngine] Error re-establishing replay after timeframe switch:', err);
+        } finally {
+          isNativeTfSwitchReplayRef.current = false;
+        }
+      }, 150);
+      return timer;
+    },
+    []
+  );
+
   const executeAnimatedReplayCut = useCallback(async (targetTime: number, targetCellId?: string) => {
     const ws = workspaceRef.current;
     if (!ws?.replay) return;
@@ -903,9 +1005,16 @@ export const VelaNativeMultiChart = forwardRef<
       const ws = workspaceRef.current;
       if (!ws) return;
       const isReplaying = Boolean(ws.replay?.state?.active || latestPropsRef.current.isReplayMode);
-      const replayTs = ws.replay?.state?.cursorTime ?? latestPropsRef.current.replayTimestamp;
+      const replayTs =
+        partialReplayStateRef.current?.canonicalCursorTime ??
+        canonicalReplayCursorRef.current ??
+        ws.replay?.state?.cursorTime ??
+        latestPropsRef.current.replayTimestamp;
       const wasPlaying = Boolean(ws.replay?.state?.playing || latestPropsRef.current.isReplayPlaying);
       const speed = latestPropsRef.current.replaySpeed;
+      if (isReplaying) {
+        captureNativeReplaySource(ws);
+      }
 
       const performTimeframe = async () => {
         if (allCells || latestPropsRef.current.syncInterval) {
@@ -922,21 +1031,7 @@ export const VelaNativeMultiChart = forwardRef<
         }
 
         if (isReplaying && typeof replayTs === 'number') {
-          setTimeout(async () => {
-            try {
-              if (ws.replay) {
-                await ws.replay.start({ from: replayTs });
-                if (wasPlaying) {
-                  const intervalMs = Math.max(10, Math.round(speed * 1000));
-                  ws.replay.play(intervalMs);
-                } else {
-                  ws.replay.pause();
-                }
-              }
-            } catch (err) {
-              console.warn('[VelaNativeEngine] Error re-establishing replay after setTimeframe:', err);
-            }
-          }, 100);
+          restoreNativeReplayAfterSwitch(ws, replayTs, wasPlaying, speed);
         }
       };
       void performTimeframe();
@@ -1001,9 +1096,16 @@ export const VelaNativeMultiChart = forwardRef<
       const ws = workspaceRef.current;
       if (!ws) return;
       const isReplaying = Boolean(ws.replay?.state?.active || latestPropsRef.current.isReplayMode);
-      const replayTs = ws.replay?.state?.cursorTime ?? latestPropsRef.current.replayTimestamp;
+      const replayTs =
+        partialReplayStateRef.current?.canonicalCursorTime ??
+        canonicalReplayCursorRef.current ??
+        ws.replay?.state?.cursorTime ??
+        latestPropsRef.current.replayTimestamp;
       const wasPlaying = Boolean(ws.replay?.state?.playing || latestPropsRef.current.isReplayPlaying);
       const speed = latestPropsRef.current.replaySpeed;
+      if (isReplaying) {
+        captureNativeReplaySource(ws);
+      }
 
       if (allCells || latestPropsRef.current.syncInterval) {
         const liveCells = typeof ws.cells === 'function' ? ws.cells() : [];
@@ -1023,21 +1125,7 @@ export const VelaNativeMultiChart = forwardRef<
       }
 
       if (isReplaying && typeof replayTs === 'number') {
-        setTimeout(async () => {
-          try {
-            if (ws.replay) {
-              await ws.replay.start({ from: replayTs });
-              if (wasPlaying) {
-                const intervalMs = Math.max(10, Math.round(speed * 1000));
-                ws.replay.play(intervalMs);
-              } else {
-                ws.replay.pause();
-              }
-            }
-          } catch (err) {
-            console.warn('[VelaNativeEngine] Error re-establishing replay after setCellTimeframe:', err);
-          }
-        }, 100);
+        restoreNativeReplayAfterSwitch(ws, replayTs, wasPlaying, speed);
       }
     },
     setCellChartStyle: (cellId: string, style: string, allCells?: boolean) => {
@@ -2936,10 +3024,48 @@ export const VelaNativeMultiChart = forwardRef<
         if (ws.replay && typeof ws.replay.on === 'function') {
           const replayEvents = ['replay:start', 'replay:step', 'replay:tick', 'replay:play', 'replay:pause', 'replay:end'] as const;
           for (const ev of replayEvents) {
-            const unsub = ws.replay.on(ev, () => {
+            const unsub = ws.replay.on(ev, (payload?: { reason?: string }) => {
               if (ws.replay?.state) {
+                if (isNativeTfSwitchReplayRef.current) return;
+                if (ev === 'replay:end' && payload?.reason === 'market') return;
                 console.log(`[VelaReplay] ${ev} ->`, ws.replay.state);
-                latestPropsRef.current.onReplayStateChange?.(ws.replay.state);
+                let nextState = ws.replay.state;
+                const activeCell = ws.active ?? (typeof ws.cells === 'function' ? ws.cells()[0] : null);
+                const rawCursor = ws.replay.state.cursorTime;
+
+                if (ev === 'replay:step' && typeof rawCursor === 'number') {
+                  partialReplayStateRef.current = null;
+                  let effectiveCursor = rawCursor;
+                  if (activeCell) {
+                    const orch = (activeCell as any)?.chart?.orchestrator;
+                    const raw: OHLCV[] = Array.isArray(orch?.rawBars) ? orch.rawBars : [];
+                    const queue: OHLCV[] = Array.isArray(orch?.replayQueue) ? orch.replayQueue : [];
+                    const fullBars = queue.length > 0 ? [...raw, ...queue] : raw;
+                    const curTfMs = timeframeToMs(toVelaTimeframe(activeCell.timeframe));
+                    const srcTfMs = replaySourceRef.current?.tfMs ?? curTfMs;
+                    if (curTfMs > srcTfMs && fullBars.length > 0) {
+                      effectiveCursor = resolveCompletedBarCursor(rawCursor, fullBars, curTfMs);
+                    }
+                  }
+                  canonicalReplayCursorRef.current = effectiveCursor;
+                  nextState = { ...nextState, cursorTime: effectiveCursor };
+                } else if (ev === 'replay:play' || ev === 'replay:pause') {
+                  const effectiveCursor =
+                    partialReplayStateRef.current?.canonicalCursorTime ??
+                    canonicalReplayCursorRef.current ??
+                    rawCursor;
+                  nextState = { ...nextState, cursorTime: effectiveCursor };
+                } else if (ev === 'replay:end') {
+                  partialReplayStateRef.current = null;
+                  canonicalReplayCursorRef.current = null;
+                  replaySourceRef.current = null;
+                } else if (ev === 'replay:start' && typeof rawCursor === 'number') {
+                  canonicalReplayCursorRef.current = rawCursor;
+                  partialReplayStateRef.current = null;
+                  captureNativeReplaySource(ws);
+                }
+
+                latestPropsRef.current.onReplayStateChange?.(nextState);
 
                 // Reset candle-animation tracking when replay starts/restarts so previously seen bars animate again
                 if (ev === 'replay:start') {
@@ -2957,7 +3083,6 @@ export const VelaNativeMultiChart = forwardRef<
                 // Auto Shift viewport positioning on replay advancement
                 if (ev === 'replay:step' || ev === 'replay:tick') {
                   const isAutoShift = latestPropsRef.current.replayAutoShift ?? true;
-                  const activeCell = ws.active ?? (typeof ws.cells === 'function' ? ws.cells()[0] : null);
                   const activeChart = (activeCell as any)?.chart;
                   if (activeChart) {
                     const resetRatio = latestPropsRef.current.resetViewOffsetRatio ?? 0.75;

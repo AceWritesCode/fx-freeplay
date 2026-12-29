@@ -75,6 +75,9 @@ export interface VelaChartHandle {
   getRevealedBars(): readonly OHLCV[];
   updateFormingBar(bar: OHLCV): void;
   setStatuslineMeta(brokerName: string, isLive: boolean): void;
+  getCanonicalReplayCursor?(): number | null;
+  syncReplayCutPoint?(cursorTime: number, options?: { preserveSource?: boolean }): void;
+  resolveReplayStepBackwardCursor?(prevBarTime: number): number;
   resize(): void;
   resetView(overrideRatio?: number, replayTimestamp?: number | null, instant?: boolean): void;
   calculateCurrentResetRatio(replayTimestamp?: number | null): ResetRatioCalculation;

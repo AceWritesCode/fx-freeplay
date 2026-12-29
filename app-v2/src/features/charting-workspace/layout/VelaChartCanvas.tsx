@@ -23,6 +23,14 @@ import { ResetViewOverlay } from './ResetViewOverlay';
 import { resolveEffectiveBrokerTimezone } from '../vela/velaCanvasSettings.ts';
 import { formatTimestampInTimezone } from '../state/timezones.ts';
 import { attachDrawingPersistence, type DrawingPersistenceChartLike } from '../state/drawingPersistenceBridge.ts';
+import { timeframeToMs } from '@luxalgo/vela';
+import {
+  computeReplayTimeframeCut,
+  mergeReplaySourceSnapshot,
+  resolveCompletedBarCursor,
+  type PartialReplayBucketState,
+  type ReplaySourceSnapshot,
+} from '../state/replayTimeframeBridge.ts';
 import { colorWithAlpha, getThemeChartBackground } from '@v2/theme/tokens';
 
 export interface ChartMountLifecycleEvent {
@@ -589,6 +597,45 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
     }
   }, [slot.timeframe]);
   const replayUnsubsRef = useRef<Array<() => void>>([]);
+  const replaySourceRef = useRef<ReplaySourceSnapshot | null>(null);
+  const partialReplayStateRef = useRef<PartialReplayBucketState | null>(null);
+  const canonicalReplayCursorRef = useRef<number | null>(null);
+
+  const attachReplayHandleHelpers = useCallback((handle: VelaChartHandle): VelaChartHandle => {
+    handle.getCanonicalReplayCursor = () => canonicalReplayCursorRef.current;
+    handle.syncReplayCutPoint = (cursorTime: number, options?: { preserveSource?: boolean }) => {
+      canonicalReplayCursorRef.current = cursorTime;
+      partialReplayStateRef.current = null;
+      const ds = handle.getDataset();
+      const candidate: ReplaySourceSnapshot = {
+        symbol: ds.symbol,
+        timeframe: ds.canonicalTimeframe,
+        tfMs: timeframeToMs(ds.velaTimeframe),
+        bars: ds.bars,
+      };
+      replaySourceRef.current = options?.preserveSource
+        ? mergeReplaySourceSnapshot(replaySourceRef.current, candidate)
+        : candidate;
+    };
+    handle.resolveReplayStepBackwardCursor = (prevBarTime: number) => {
+      const ds = latestResolvedDatasetRef.current ?? handle.getDataset();
+      const curTfMs = timeframeToMs(ds.velaTimeframe);
+      const srcTfMs = replaySourceRef.current?.tfMs ?? curTfMs;
+      if (curTfMs > srcTfMs) {
+        return resolveCompletedBarCursor(prevBarTime, ds.bars, curTfMs);
+      }
+      return prevBarTime;
+    };
+    return handle;
+  }, []);
+
+  useEffect(() => {
+    if (!isReplayMode) {
+      replaySourceRef.current = null;
+      partialReplayStateRef.current = null;
+      canonicalReplayCursorRef.current = null;
+    }
+  }, [isReplayMode]);
 
   const onReplayCursorChangeRef = useRef(onReplayCursorChange);
   onReplayCursorChangeRef.current = onReplayCursorChange;
@@ -669,9 +716,23 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
 
       const onStep = (ev: any) => {
         if (isSwitchingTimeframeRef.current) return;
-        const cursorTime = ev && typeof ev.cursorTime === 'number' ? ev.cursorTime : null;
-        if (cursorTime !== null) {
-          onReplayCursorChangeRef.current?.(cursorTime);
+        const rawCursorTime = ev && typeof ev.cursorTime === 'number' ? ev.cursorTime : null;
+        if (rawCursorTime !== null) {
+          let effectiveCursor = rawCursorTime;
+          if (ev && typeof ev.remaining === 'number') {
+            // replay:step — full bar revealed (completes partial forming bar if one was active)
+            partialReplayStateRef.current = null;
+            const ds = latestResolvedDatasetRef.current ?? activeHandleRef.current?.getDataset();
+            if (ds) {
+              const curTfMs = timeframeToMs(ds.velaTimeframe);
+              const srcTfMs = replaySourceRef.current?.tfMs ?? curTfMs;
+              if (curTfMs > srcTfMs) {
+                effectiveCursor = resolveCompletedBarCursor(rawCursorTime, ds.bars, curTfMs);
+              }
+            }
+          }
+          canonicalReplayCursorRef.current = effectiveCursor;
+          onReplayCursorChangeRef.current?.(effectiveCursor);
         }
 
         // Auto Shift viewport positioning: Only the active driving chart adjusts viewport
@@ -687,7 +748,11 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
         onReplayStateChangeRef.current?.({
           active: true,
           playing: true,
-          cursorTime: chart?.replay?.state?.cursorTime ?? null,
+          cursorTime:
+            partialReplayStateRef.current?.canonicalCursorTime ??
+            canonicalReplayCursorRef.current ??
+            chart?.replay?.state?.cursorTime ??
+            null,
         });
       };
 
@@ -696,7 +761,11 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
         onReplayStateChangeRef.current?.({
           active: true,
           playing: false,
-          cursorTime: chart?.replay?.state?.cursorTime ?? null,
+          cursorTime:
+            partialReplayStateRef.current?.canonicalCursorTime ??
+            canonicalReplayCursorRef.current ??
+            chart?.replay?.state?.cursorTime ??
+            null,
         });
       };
 
@@ -704,6 +773,9 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
         if (isSwitchingTimeframeRef.current) return;
         // reason 'market' is emitted when Vela's setMarket switches dataset; do NOT treat as user exiting replay
         if (ev?.reason === 'market') return;
+        partialReplayStateRef.current = null;
+        canonicalReplayCursorRef.current = null;
+        replaySourceRef.current = null;
         onReplayStateChangeRef.current?.({
           active: false,
           playing: false,
@@ -804,6 +876,7 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
           handle.destroy();
           return;
         }
+        attachReplayHandleHelpers(handle);
         activeHandleRef.current = handle;
         handle.setStatuslineMeta(brokerNameRef.current, isLiveStreamConnectedRef.current);
         mountedRevisionRef.current = initialRevision;
@@ -945,14 +1018,52 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
     } = latestResetViewParamsRef.current;
 
     const chartInstance = handle.getChart() as any;
-    // Capture canonical replay timestamp before dataset updates
-    const targetReplayTs =
-      curReplay && chartInstance?.replay?.state?.active && typeof chartInstance.replay.state.cursorTime === 'number'
-        ? chartInstance.replay.state.cursorTime
-        : curReplay && typeof curTs === 'number'
-        ? curTs
-        : null;
+    const prevDataset = handle.getDataset();
+    if (curReplay && prevDataset && prevDataset.bars.length > 0) {
+      replaySourceRef.current = mergeReplaySourceSnapshot(replaySourceRef.current, {
+        symbol: prevDataset.symbol,
+        timeframe: prevDataset.canonicalTimeframe,
+        tfMs: timeframeToMs(prevDataset.velaTimeframe),
+        bars: prevDataset.bars,
+      });
+    }
+    // Preserve exact sub-bar canonical replay timestamp before dataset updates
+    const targetReplayTs = curReplay
+      ? partialReplayStateRef.current?.canonicalCursorTime ??
+        canonicalReplayCursorRef.current ??
+        (typeof curTs === 'number'
+          ? curTs
+          : chartInstance?.replay?.state?.active && typeof chartInstance.replay.state.cursorTime === 'number'
+          ? chartInstance.replay.state.cursorTime
+          : null)
+      : null;
     const wasPlaying = Boolean(curPlaying || chartInstance?.replay?.state?.playing);
+
+    const cutPlan =
+      curReplay && typeof targetReplayTs === 'number'
+        ? computeReplayTimeframeCut({
+            targetBars: resolvedDataset.bars,
+            targetTfMs: timeframeToMs(resolvedDataset.velaTimeframe),
+            canonicalCursorTime: targetReplayTs,
+            sourceBars:
+              replaySourceRef.current?.symbol === resolvedDataset.symbol
+                ? replaySourceRef.current.bars
+                : null,
+            sourceTfMs:
+              replaySourceRef.current?.symbol === resolvedDataset.symbol
+                ? replaySourceRef.current.tfMs
+                : undefined,
+          })
+        : null;
+
+    if (curReplay && resolvedDataset.bars.length > 0) {
+      replaySourceRef.current = mergeReplaySourceSnapshot(replaySourceRef.current, {
+        symbol: resolvedDataset.symbol,
+        timeframe: resolvedDataset.canonicalTimeframe,
+        tfMs: timeframeToMs(resolvedDataset.velaTimeframe),
+        bars: resolvedDataset.bars,
+      });
+    }
 
     void handle
       .updateDataset(resolvedDataset, { isTimeframeSwitch: isTfSwitch })
@@ -985,18 +1096,27 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
           }
         }
 
-        // Unblock replay listeners and timeframe switching state immediately upon dataset update completion
-        isSwitchingTimeframeRef.current = false;
-        setIsTimeframeSwitching(false);
-
-        if (curReplay && typeof targetReplayTs === 'number') {
-          console.log(
-            `[VelaReplay:TimeframeSwitch] Slot [${slotIndex}] Re-establishing replay at canonical ${targetReplayTs} on ${canonicalTimeframe}`
-          );
-          try {
+        try {
+          if (curReplay && cutPlan) {
+            console.log(
+              `[VelaReplay:TimeframeSwitch] Slot [${slotIndex}] Re-establishing replay at canonical ${cutPlan.preservedCursorTime} (cutFrom=${cutPlan.cutFrom}, partial=${cutPlan.isPartial}) on ${canonicalTimeframe}`
+            );
             const chart = handle.getChart() as any;
             if (chart?.replay?.start) {
-              await chart.replay.start({ from: targetReplayTs });
+              await chart.replay.start({ from: cutPlan.cutFrom });
+              if (cutPlan.isPartial && cutPlan.formingCandle && cutPlan.bucketStart !== null) {
+                handle.updateFormingBar(cutPlan.formingCandle);
+                partialReplayStateRef.current = {
+                  isPartial: true,
+                  canonicalCursorTime: cutPlan.preservedCursorTime,
+                  bucketStart: cutPlan.bucketStart,
+                  bucketNextTime: cutPlan.bucketNextTime,
+                };
+              } else {
+                partialReplayStateRef.current = null;
+              }
+              canonicalReplayCursorRef.current = cutPlan.preservedCursorTime;
+              onReplayCursorChangeRef.current?.(cutPlan.preservedCursorTime);
               if (wasPlaying && chart.replay.play) {
                 const intervalMs = Math.max(10, Math.round((curSpeed ?? 1) * 1000));
                 chart.replay.play(intervalMs);
@@ -1004,9 +1124,13 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
                 chart.replay.pause();
               }
             }
-          } catch (replayErr) {
-            console.warn(`[VelaReplay:TimeframeSwitch] Error re-establishing replay:`, replayErr);
           }
+        } catch (replayErr) {
+          console.warn(`[VelaReplay:TimeframeSwitch] Error re-establishing replay:`, replayErr);
+        } finally {
+          // Unblock replay listeners and timeframe switching state after replay restoration settles
+          isSwitchingTimeframeRef.current = false;
+          setIsTimeframeSwitching(false);
         }
 
         setIsUpdatingDataset(false);
@@ -1051,13 +1175,12 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
             nextHandle.destroy();
             return;
           }
+          attachReplayHandleHelpers(nextHandle);
           activeHandleRef.current = nextHandle;
           mountedRevisionRef.current = dataRevision;
           prevCanonicalTfRef.current = resolvedDataset.canonicalTimeframe;
           activeSymbolRef.current = resolvedDataset.symbol;
           pendingTimeframeAnchorRef.current = null;
-          isSwitchingTimeframeRef.current = false;
-          setIsTimeframeSwitching(false);
 
           wireReplayListeners(nextHandle.getChart() as any);
           drawingPersistenceUnsubRef.current = attachDrawingPersistence(
@@ -1067,11 +1190,24 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
               slotIndex,
             }
           );
-          if (curReplay && typeof targetReplayTs === 'number') {
-            try {
+          try {
+            if (curReplay && cutPlan) {
               const cInstance = nextHandle.getChart() as any;
               if (cInstance?.replay?.start) {
-                await cInstance.replay.start({ from: targetReplayTs });
+                await cInstance.replay.start({ from: cutPlan.cutFrom });
+                if (cutPlan.isPartial && cutPlan.formingCandle && cutPlan.bucketStart !== null) {
+                  nextHandle.updateFormingBar(cutPlan.formingCandle);
+                  partialReplayStateRef.current = {
+                    isPartial: true,
+                    canonicalCursorTime: cutPlan.preservedCursorTime,
+                    bucketStart: cutPlan.bucketStart,
+                    bucketNextTime: cutPlan.bucketNextTime,
+                  };
+                } else {
+                  partialReplayStateRef.current = null;
+                }
+                canonicalReplayCursorRef.current = cutPlan.preservedCursorTime;
+                onReplayCursorChangeRef.current?.(cutPlan.preservedCursorTime);
                 if (wasPlaying && cInstance.replay.play) {
                   const intervalMs = Math.max(10, Math.round((curSpeed ?? 1) * 1000));
                   cInstance.replay.play(intervalMs);
@@ -1079,9 +1215,12 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
                   cInstance.replay.pause();
                 }
               }
-            } catch (err) {
-              console.warn('[VelaReplay] Fallback remount replay error:', err);
             }
+          } catch (err) {
+            console.warn('[VelaReplay] Fallback remount replay error:', err);
+          } finally {
+            isSwitchingTimeframeRef.current = false;
+            setIsTimeframeSwitching(false);
           }
           nextHandle.resetView(curRatio, curReplay ? targetReplayTs : null, true);
           handleCallbackRef.current?.(slotIndex, nextHandle);

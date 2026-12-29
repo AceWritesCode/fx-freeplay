@@ -1334,6 +1334,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
         console.log(`[VelaReplay] Starting animated replay at ${ts} across ${charts.length} chart slot(s)`);
         await executeAnimatedReplayCutOnCharts(charts, getCutTimeForChart, resetRatio);
+        handles.forEach((handle, idx) => {
+          const cutTs = idx === ws.activeSlotIndex ? ts : getCutTimeForChart(charts[idx], idx);
+          handle.syncReplayCutPoint?.(cutTs);
+        });
         syncOtherChartsToTimestamp(ws.activeSlotIndex, ts);
       }
     },
@@ -1416,7 +1420,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     const stepped = activeChart.replay.step();
     if (!stepped) return;
 
-    const newCursorTime = activeChart.replay?.state?.cursorTime;
+    const newCursorTime =
+      activeHandle?.getCanonicalReplayCursor?.() ?? activeChart.replay?.state?.cursorTime;
     if (typeof newCursorTime !== 'number') return;
 
     ws.setReplayTimestamp(newCursorTime);
@@ -1456,7 +1461,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       if (coords && coords.barCount > 1) {
         const prevBarTime = coords.logicalToTime(coords.barCount - 2);
         if (typeof prevBarTime === 'number') {
-          ws.setReplayTimestamp(prevBarTime);
+          const resolvedPrevCursor =
+            activeHandle?.resolveReplayStepBackwardCursor?.(prevBarTime) ?? prevBarTime;
+          activeHandle?.syncReplayCutPoint?.(resolvedPrevCursor, { preserveSource: true });
+          ws.setReplayTimestamp(resolvedPrevCursor);
           const handles = ws.getAllChartHandles();
           const charts = handles.map((h) => h.getChart()).filter(Boolean);
           const resetRatio = ws.resetViewOffsetRatio ?? 0.75;
@@ -1480,15 +1488,15 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
             const dataset = handle.getDataset?.();
             const secondaryBars = dataset?.bars ?? [];
-            const bucketInfo = findBucketBar(prevBarTime, secondaryBars);
+            const bucketInfo = findBucketBar(resolvedPrevCursor, secondaryBars);
             if (bucketInfo) {
               return bucketInfo.current.time - 1;
             }
-            return prevBarTime;
+            return resolvedPrevCursor;
           };
 
           await executeAnimatedReplayCutOnCharts(charts, getCutTimeForChart, resetRatio);
-          syncOtherChartsToTimestamp(ws.activeSlotIndex, prevBarTime);
+          syncOtherChartsToTimestamp(ws.activeSlotIndex, resolvedPrevCursor);
         }
       }
     }
