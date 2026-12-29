@@ -1,14 +1,75 @@
 const TOOLBAR_STYLE_ID = 'fx-vela-dpop-theme';
-const TOOLBAR_STYLE_REV = '2';
+const TOOLBAR_STYLE_REV = '3';
 
-// 2x2 grid with "+" icon matching TradingView's Templates toolbar button.
-const TEMPLATE_ICON_SVG =
-  '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<rect x="2.75" y="2.75" width="5.5" height="5.5" rx="1.25"/>' +
-  '<rect x="11.75" y="2.75" width="5.5" height="5.5" rx="1.25"/>' +
-  '<rect x="2.75" y="11.75" width="5.5" height="5.5" rx="1.25"/>' +
-  '<path d="M14.5 11.75v5.5M11.75 14.5h5.5"/>' +
+// Exact TradingView floating toolbar SVG icons
+const GRIP_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 12" width="8" height="12" fill="currentColor" aria-hidden="true">' +
+  '<rect width="2" height="2" rx="1"></rect>' +
+  '<rect width="2" height="2" rx="1" y="5"></rect>' +
+  '<rect width="2" height="2" rx="1" y="10"></rect>' +
+  '<rect width="2" height="2" rx="1" x="6"></rect>' +
+  '<rect width="2" height="2" rx="1" x="6" y="5"></rect>' +
+  '<rect width="2" height="2" rx="1" x="6" y="10"></rect>' +
   '</svg>';
+
+const TEMPLATE_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" aria-hidden="true">' +
+  '<path stroke-linecap="round" d="M15.5 18.5h6m-3 3v-6"></path>' +
+  '<rect width="6" height="6" rx="1.5" x="6.5" y="6.5"></rect>' +
+  '<rect width="6" height="6" rx="1.5" x="15.5" y="6.5"></rect>' +
+  '<rect width="6" height="6" rx="1.5" x="6.5" y="15.5"></rect>' +
+  '</svg>';
+
+const LINE_COLOR_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">' +
+  '<path fill="currentColor" d="M10.62.72a2.47 2.47 0 0 1 3.5 0l1.16 1.16c.96.97.96 2.54 0 3.5l-.58.58-8.9 8.9-1 1-.14.14H0v-4.65l.14-.15 1-1 8.9-8.9.58-.58Zm2.8.7a1.48 1.48 0 0 0-2.1 0l-.23.23 3.26 3.26.23-.23c.58-.58.58-1.52 0-2.1l-1.16-1.16Zm.23 4.2-3.26-3.27-8.2 8.2 3.25 3.27 8.2-8.2Zm-8.9 8.9-3.27-3.26-.5.5V15h3.27l.5-.5Z"></path>' +
+  '</svg>';
+
+const TEXT_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13 15" width="13" height="15" fill="none" aria-hidden="true">' +
+  '<path stroke="currentColor" d="M4 14.5h2.5m2.5 0H6.5m0 0V.5m0 0h-5a1 1 0 0 0-1 1V4m6-3.5h5a1 1 0 0 1 1 1V4"></path>' +
+  '</svg>';
+
+const SETTINGS_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="currentColor" aria-hidden="true">' +
+  '<path fill-rule="evenodd" d="M18 14a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm-1 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"></path>' +
+  '<path fill-rule="evenodd" d="M8.5 5h11l5 9-5 9h-11l-5-9 5-9Zm-3.86 9L9.1 6h9.82l4.45 8-4.45 8H9.1l-4.45-8Z"></path>' +
+  '</svg>';
+
+const UNLOCK_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">' +
+  '<path fill="currentColor" fill-rule="evenodd" d="M14 6a3 3 0 0 0-3 3v3h8.5a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 6 21.5v-7A2.5 2.5 0 0 1 8.5 12H10V9a4 4 0 0 1 8 0h-1a3 3 0 0 0-3-3zm-1 11a1 1 0 1 1 2 0v2a1 1 0 1 1-2 0v-2zm-6-2.5c0-.83.67-1.5 1.5-1.5h11c.83 0 1.5.67 1.5 1.5v7c0 .83-.67 1.5-1.5 1.5h-11A1.5 1.5 0 0 1 7 21.5v-7z"></path>' +
+  '</svg>';
+
+const LOCK_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">' +
+  '<path fill="currentColor" fill-rule="evenodd" d="M14 6a3 3 0 0 0-3 3v3h6V9a3 3 0 0 0-3-3zm4 6h1.5a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 6 21.5v-7A2.5 2.5 0 0 1 8.5 12H10V9a4 4 0 0 1 8 0v3zm-5 5a1 1 0 1 1 2 0v2a1 1 0 1 1-2 0v-2zm-6-2.5c0-.83.67-1.5 1.5-1.5h11c.83 0 1.5.67 1.5 1.5v7c0 .83-.67 1.5-1.5 1.5h-11A1.5 1.5 0 0 1 7 21.5v-7z"></path>' +
+  '</svg>';
+
+const REMOVE_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true">' +
+  '<path fill="currentColor" d="M18 7h5v1h-2.01l-1.33 14.64a1.5 1.5 0 0 1-1.5 1.36H9.84a1.5 1.5 0 0 1-1.49-1.36L7.01 8H5V7h5V6c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v1Zm-6-2a1 1 0 0 0-1 1v1h6V6a1 1 0 0 0-1-1h-4ZM8.02 8l1.32 14.54a.5.5 0 0 0 .5.46h8.33a.5.5 0 0 0 .5-.46L19.99 8H8.02Z"></path>' +
+  '</svg>';
+
+const MORE_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" fill="none" aria-hidden="true">' +
+  '<path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M7.5 13a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0zm9.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM19 14.5a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0z"></path>' +
+  '</svg>';
+
+function makeWidthIconSvg(w: number): string {
+  const h = Math.max(1, Math.min(8, Number(w) || 1));
+  const rx = h / 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 ${h}" width="18" height="${h}" aria-hidden="true"><rect width="18" height="${h}" fill="currentColor" rx="${rx}"></rect></svg>`;
+}
+
+function makeStyleIconSvg(style: string): string {
+  const s = String(style || 'solid').toLowerCase();
+  const dash =
+    s.includes('dot') ? ' stroke-dasharray="1.2 2.6" stroke-linecap="round"' :
+    s.includes('dash') ? ' stroke-dasharray="4 3"' :
+    '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><path stroke="currentColor" stroke-width="1"${dash} d="M4 13.5h20"></path></svg>`;
+}
 
 let popupStylerPatched = false;
 
@@ -21,30 +82,31 @@ function ensureToolbarStyles(): void {
   el.dataset.rev = TOOLBAR_STYLE_REV;
   el.textContent = `
 .vela-dpop {
-  border-radius: 10px !important;
+  border-radius: 6px !important;
   border: 1px solid var(--vela-border-strong, var(--vela-border)) !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14) !important;
   padding: 0 !important;
   color: var(--vela-fg-bright) !important;
 }
 
 .vela-dpop > div {
-  padding: 4px 6px !important;
-  gap: 2px !important;
+  padding: 2px 4px !important;
+  gap: 1px !important;
   align-items: center !important;
 }
 
 .vela-dpop-grip {
   width: 22px !important;
-  height: 30px !important;
+  height: 34px !important;
   color: var(--vela-fg-muted) !important;
-  opacity: 0.6 !important;
+  opacity: 0.72 !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
 }
 .vela-dpop-grip:hover {
-  opacity: 0.95 !important;
+  opacity: 1 !important;
+  color: var(--vela-fg-bright) !important;
 }
 
 .vela-dpop .vela-dpop-btn,
@@ -54,19 +116,20 @@ function ensureToolbarStyles(): void {
 }
 
 .vela-dpop .vela-dpop-btn {
-  min-width: 30px !important;
-  height: 30px !important;
-  border-radius: 6px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  border-radius: 4px !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
   vertical-align: middle !important;
-  transition: background 120ms ease, color 120ms ease !important;
+  background: transparent !important;
+  transition: background 100ms ease, color 100ms ease !important;
 }
 .vela-dpop .vela-dpop-btn svg {
-  color: var(--vela-fg-bright) !important;
-  stroke: currentColor;
+  color: currentColor;
   opacity: 1 !important;
+  flex-shrink: 0;
 }
 .vela-dpop .vela-dpop-btn:hover {
   background: var(--vela-hover-strong, var(--vela-hover)) !important;
@@ -78,14 +141,50 @@ function ensureToolbarStyles(): void {
   color: var(--vela-fg-bright) !important;
 }
 
-/* Keep the divider centered & subtle */
+.vela-dpop .fx-dpop-color-btn {
+  width: 34px !important;
+  height: 34px !important;
+  display: inline-flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  padding: 0 !important;
+}
+.vela-dpop .fx-dpop-color-bar {
+  display: block !important;
+  height: 3px !important;
+  width: 20px !important;
+  border-radius: 2px !important;
+}
+
+.vela-dpop .fx-dpop-width-btn {
+  padding: 0 7px !important;
+  gap: 6px !important;
+}
+.vela-dpop .fx-dpop-width-btn span:last-child {
+  font-size: 13px !important;
+  font-weight: 400 !important;
+  line-height: 1 !important;
+}
+
+.vela-dpop .fx-dpop-style-btn {
+  width: 34px !important;
+  padding: 0 3px !important;
+}
+
+.vela-dpop .fx-dpop-remove-btn:hover {
+  color: var(--vela-danger, #ef4444) !important;
+}
+.vela-dpop .fx-dpop-remove-btn:hover svg {
+  color: var(--vela-danger, #ef4444) !important;
+}
+
+/* Hide redundant divider inside the floating bar for a tighter TradingView pill */
 .vela-dpop > div > div[style*="width:1px"],
 .vela-dpop > div > span[style*="width:1px"],
 .vela-dpop-sep {
-  height: 20px !important;
-  margin: 0 3px !important;
-  align-self: center !important;
-  opacity: 0.75 !important;
+  display: none !important;
 }
 
 .fx-dpop-template-btn {
@@ -228,6 +327,32 @@ interface PopupProtoLike {
   closeColorPopover?: () => void;
   closeMenu?: () => void;
   hideTip?: () => void;
+  dragHandle?: () => HTMLElement;
+  kebabButton?: (actions: PopupActionsLike) => HTMLElement;
+  iconBtn?: (tip: string, icon: string, onClick: (e: MouseEvent) => void) => HTMLElement;
+  toggle?: (
+    tip: string,
+    icon: string,
+    active: unknown,
+    onChange: (v: unknown) => void,
+    off?: string
+  ) => HTMLElement;
+  colorButton?: (
+    tip: string,
+    icon: string,
+    color: unknown,
+    onChange: (v: string) => void,
+    iconSize?: number,
+    used?: string[]
+  ) => HTMLElement;
+  dropdown?: (
+    tip: string,
+    values: unknown[],
+    current: unknown,
+    render: (v: unknown) => string,
+    onChange: (v: unknown) => void,
+    opts?: { label?: (v: unknown) => string; labelInTrigger?: boolean }
+  ) => HTMLElement;
   open?: (
     drawings: Array<{ id?: string; type?: string }>,
     anchor: unknown,
@@ -238,7 +363,7 @@ interface PopupProtoLike {
 
 /**
  * Enhances Vela's floating drawing toolbar (`.vela-dpop`):
- * - Restores crisp high-contrast icons and aligned layout.
+ * - Applies TradingView's exact icon set and compact crisp styling.
  * - Adds ONLY the Templates button right after the grip dots, reusing Vela's native template menu.
  */
 export function registerVelaFloatingToolbarStyler(chart: unknown): void {
@@ -261,6 +386,124 @@ export function registerVelaFloatingToolbarStyler(chart: unknown): void {
   const proto = Object.getPrototypeOf(popup) as PopupProtoLike;
   if (!proto || typeof proto.open !== 'function') return;
 
+  if (typeof proto.dragHandle === 'function') {
+    const origDragHandle = proto.dragHandle;
+    proto.dragHandle = function (this: PopupProtoLike) {
+      const btn = origDragHandle.call(this);
+      btn.innerHTML = GRIP_ICON_SVG;
+      return btn;
+    };
+  }
+
+  if (typeof proto.kebabButton === 'function') {
+    const origKebab = proto.kebabButton;
+    proto.kebabButton = function (this: PopupProtoLike, actions) {
+      const btn = origKebab.call(this, actions);
+      btn.innerHTML = MORE_ICON_SVG;
+      return btn;
+    };
+  }
+
+  if (typeof proto.iconBtn === 'function') {
+    const origIconBtn = proto.iconBtn;
+    proto.iconBtn = function (this: PopupProtoLike, tip, icon, onClick) {
+      const t = String(tip || '').toLowerCase();
+      let nextIcon = icon;
+      let isRemove = false;
+      if (t === 'settings' || t.includes('setting')) {
+        nextIcon = SETTINGS_ICON_SVG;
+      } else if (t === 'delete' || t === 'remove' || t.includes('delete') || t.includes('remove')) {
+        nextIcon = REMOVE_ICON_SVG;
+        isRemove = true;
+      } else if (t === 'text') {
+        nextIcon = TEXT_ICON_SVG;
+      }
+      const btn = origIconBtn.call(this, tip, nextIcon, onClick);
+      btn.innerHTML = nextIcon;
+      if (isRemove) {
+        btn.classList.add('fx-dpop-remove-btn');
+        btn.style.color = '';
+      }
+      return btn;
+    };
+  }
+
+  if (typeof proto.toggle === 'function') {
+    const origToggle = proto.toggle;
+    proto.toggle = function (this: PopupProtoLike, tip, icon, active, onChange, off) {
+      const t = String(tip || '').toLowerCase();
+      const isLock = Boolean(off) && (t.includes('lock') || t === '');
+      if (isLock) {
+        return origToggle.call(this, tip, LOCK_ICON_SVG, active, onChange, UNLOCK_ICON_SVG);
+      }
+      return origToggle.call(this, tip, icon, active, onChange, off);
+    };
+  }
+
+  if (typeof proto.colorButton === 'function') {
+    const origColorButton = proto.colorButton;
+    proto.colorButton = function (this: PopupProtoLike, tip, icon, color, onChange, iconSize, used) {
+      const t = String(tip || '').toLowerCase();
+      const isTextColor = t.includes('text');
+      const isFill = t.includes('fill') || t.includes('zone') || t.includes('candle');
+      const nextIcon = isTextColor
+        ? TEXT_ICON_SVG
+        : !isFill && t.includes('color')
+        ? LINE_COLOR_ICON_SVG
+        : icon;
+      const btn = origColorButton.call(this, tip, nextIcon, color, onChange, iconSize, used);
+      if (nextIcon !== icon) {
+        const isCompactPanel = typeof iconSize === 'number' && iconSize < 16;
+        const ic = btn.children[0] as HTMLElement | undefined;
+        const bar = btn.children[1] as HTMLElement | undefined;
+        if (ic) {
+          ic.innerHTML = nextIcon;
+          if (isCompactPanel) {
+            const svg = ic.querySelector('svg');
+            if (svg) {
+              svg.setAttribute('width', '12');
+              svg.setAttribute('height', '13');
+            }
+          }
+        }
+        if (bar && !isCompactPanel) {
+          btn.classList.add('fx-dpop-color-btn');
+          bar.classList.add('fx-dpop-color-bar');
+        }
+      }
+      return btn;
+    };
+  }
+
+  if (typeof proto.dropdown === 'function') {
+    const origDropdown = proto.dropdown;
+    proto.dropdown = function (this: PopupProtoLike, tip, values, current, render, onChange, opts) {
+      const t = String(tip || '').toLowerCase();
+      const isWidth = t.includes('width') || t.includes('thickness');
+      const isLineStyle = t.includes('style') && !t.includes('text');
+      if (!isWidth && !isLineStyle) {
+        return origDropdown.call(this, tip, values, current, render, onChange, opts);
+      }
+      const nextRender = isWidth
+        ? (v: unknown) => makeWidthIconSvg(Number(v))
+        : (v: unknown) => makeStyleIconSvg(String(v));
+      const btn = origDropdown.call(this, tip, values, current, nextRender, onChange, opts);
+      btn.classList.add(isWidth ? 'fx-dpop-width-btn' : 'fx-dpop-style-btn');
+
+      // Remove the trailing dropdown chevron to match TradingView's clean width/style buttons
+      const stripChevron = () => {
+        const last = btn.lastElementChild as HTMLElement | null;
+        if (last && last.style.opacity === '0.55' && last.querySelector('svg')) {
+          last.remove();
+        }
+      };
+      stripChevron();
+      const mo = new MutationObserver(stripChevron);
+      mo.observe(btn, { childList: true });
+      return btn;
+    };
+  }
+
   const origOpen = proto.open;
   proto.open = function (this: PopupProtoLike, drawings, anchor, actions, onClose) {
     ensureToolbarStyles();
@@ -271,6 +514,10 @@ export function registerVelaFloatingToolbarStyler(chart: unknown): void {
     if (el.querySelector('.fx-dpop-template-btn')) return;
     if (typeof this.panel?.openStyleMenu !== 'function') return;
 
+    // Clear inline red tint on delete button so it matches TradingView's monochrome bar (red on hover)
+    const delBtn = el.querySelector('.fx-dpop-remove-btn') as HTMLElement | null;
+    if (delBtn) delBtn.style.color = '';
+
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'vela-dpop-btn fx-dpop-template-btn';
@@ -279,7 +526,7 @@ export function registerVelaFloatingToolbarStyler(chart: unknown): void {
     btn.setAttribute('aria-haspopup', 'menu');
     btn.setAttribute('aria-expanded', 'false');
     btn.style.cssText =
-      'width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:none;border-radius:6px;padding:0;background:transparent;';
+      'width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:none;border-radius:4px;padding:0;background:transparent;';
     btn.innerHTML = TEMPLATE_ICON_SVG;
 
     btn.addEventListener('pointerdown', (e) => e.stopPropagation());
