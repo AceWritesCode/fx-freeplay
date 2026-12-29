@@ -1,5 +1,5 @@
 const TOOLBAR_STYLE_ID = 'fx-vela-dpop-theme';
-const TOOLBAR_STYLE_REV = '3';
+const TOOLBAR_STYLE_REV = '4';
 
 // Exact TradingView floating toolbar SVG icons
 const GRIP_ICON_SVG =
@@ -115,6 +115,22 @@ function ensureToolbarStyles(): void {
   opacity: 1 !important;
 }
 
+.vela-dpop-item,
+.vela-dpop-item span {
+  color: var(--vela-fg-bright) !important;
+  opacity: 1 !important;
+}
+.vela-dpop-item svg {
+  color: var(--vela-fg-bright) !important;
+  opacity: 1 !important;
+  flex-shrink: 0;
+}
+.vela-dpop-item[data-active='1'],
+.vela-dpop-item:hover {
+  background: var(--vela-hover-strong, var(--vela-hover)) !important;
+  color: var(--vela-fg-bright) !important;
+}
+
 .vela-dpop .vela-dpop-btn {
   min-width: 34px !important;
   height: 34px !important;
@@ -162,15 +178,30 @@ function ensureToolbarStyles(): void {
   padding: 0 7px !important;
   gap: 6px !important;
 }
+.vela-dpop .fx-dpop-width-btn svg {
+  width: 18px !important;
+  height: auto !important;
+}
 .vela-dpop .fx-dpop-width-btn span:last-child {
   font-size: 13px !important;
   font-weight: 400 !important;
   line-height: 1 !important;
+  opacity: 1 !important;
+  color: var(--vela-fg-bright) !important;
 }
 
 .vela-dpop .fx-dpop-style-btn {
   width: 34px !important;
   padding: 0 3px !important;
+}
+.vela-dpop .fx-dpop-style-btn svg {
+  width: 28px !important;
+  height: 28px !important;
+}
+
+.vela-dpop .fx-dpop-lock-btn svg {
+  width: 28px !important;
+  height: 28px !important;
 }
 
 .vela-dpop .fx-dpop-remove-btn:hover {
@@ -182,7 +213,9 @@ function ensureToolbarStyles(): void {
 
 /* Hide redundant divider inside the floating bar for a tighter TradingView pill */
 .vela-dpop > div > div[style*="width:1px"],
+.vela-dpop > div > div[style*="width: 1px"],
 .vela-dpop > div > span[style*="width:1px"],
+.vela-dpop > div > span[style*="width: 1px"],
 .vela-dpop-sep {
   display: none !important;
 }
@@ -434,7 +467,15 @@ export function registerVelaFloatingToolbarStyler(chart: unknown): void {
       const t = String(tip || '').toLowerCase();
       const isLock = Boolean(off) && (t.includes('lock') || t === '');
       if (isLock) {
-        return origToggle.call(this, tip, LOCK_ICON_SVG, active, onChange, UNLOCK_ICON_SVG);
+        const btn = origToggle.call(this, tip, LOCK_ICON_SVG, active, onChange, UNLOCK_ICON_SVG);
+        btn.classList.add('fx-dpop-lock-btn');
+        // Replace Vela's sized() duplicate width/height so the padlock stays full 28x28
+        const syncLockIcon = () => {
+          btn.innerHTML = btn.dataset.active === '1' ? LOCK_ICON_SVG : UNLOCK_ICON_SVG;
+        };
+        syncLockIcon();
+        btn.addEventListener('click', () => queueMicrotask(syncLockIcon));
+        return btn;
       }
       return origToggle.call(this, tip, icon, active, onChange, off);
     };
