@@ -55,7 +55,7 @@ export const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
   isVisible,
   childCount,
   isSelected,
-  isActiveFolder,
+  isActiveFolder: _isActiveFolder,
   isDragOverNest,
   isDragOverReorder,
   dragOverPosition,
@@ -95,8 +95,6 @@ export const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
         className={`group relative flex items-center justify-between px-1.5 py-1.5 rounded-lg border cursor-pointer transition-all ${
           isSelected
             ? 'bg-accent-muted border-accent/30 text-txt-primary'
-            : isActiveFolder
-            ? 'bg-status-success/10 border-status-success/30 text-txt-primary'
             : isDragOverNest
             ? 'bg-accent-muted border-accent/50 text-txt-primary'
             : 'border-transparent hover:bg-surface-hover text-txt-secondary'
@@ -134,13 +132,6 @@ export const FolderTreeItem: React.FC<FolderTreeItemProps> = ({
               <FolderOpen className="w-3.5 h-3.5" />
             )}
           </span>
-
-          {isActiveFolder && (
-            <span
-              className="w-1.5 h-1.5 rounded-full bg-status-success flex-shrink-0"
-              title="Active folder for new drawings"
-            />
-          )}
 
           {isRenaming ? (
             <input
