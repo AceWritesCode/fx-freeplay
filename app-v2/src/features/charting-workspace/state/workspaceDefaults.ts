@@ -40,9 +40,9 @@ export const PRESET_TIMEFRAMES: TimeframePreset[] = TimeframeService.getStandard
   });
 
 export const CHART_STYLES: Array<{ label: string; value: ChartStyle }> = [
+  { label: 'Line', value: 'line' },
   { label: 'Candles', value: 'candles' },
   { label: 'Bars', value: 'bars' },
-  { label: 'Line', value: 'line' },
   { label: 'Area', value: 'area' },
   { label: 'Baseline', value: 'baseline' },
   { label: 'Heikin Ashi', value: 'heikin_ashi' },

@@ -10,7 +10,12 @@ import {
 } from 'lucide-react';
 import { CaptureButton } from '../capture/CaptureButton';
 import { ChartStyleIcon } from '../components/ToolIcons';
-import { ChartTypePopover } from '../menus/ChartTypePopover';
+import {
+  ChartTypePopover,
+  loadFavoriteChartStyles,
+  saveFavoriteChartStyles,
+} from '../menus/ChartTypePopover';
+import { CHART_STYLES } from '../state/workspaceDefaults';
 import { LayoutPopover } from '../menus/LayoutPopover';
 import { TimeframePopover } from '../menus/TimeframePopover';
 import { HEADER_TIMEFRAMES } from '../state/workspaceDefaults';
@@ -95,6 +100,22 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   onOpenNativeLayoutPicker,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [favoriteChartStyles, setFavoriteChartStyles] = useState<ChartStyle[]>(() =>
+    loadFavoriteChartStyles()
+  );
+
+  const handleToggleFavoriteChartStyle = (style: ChartStyle) => {
+    setFavoriteChartStyles((prev) => {
+      const next = prev.includes(style) ? prev.filter((s) => s !== style) : [...prev, style];
+      saveFavoriteChartStyles(next);
+      return next;
+    });
+  };
+
+  const orderedFavoriteStyles = CHART_STYLES.filter((opt) =>
+    favoriteChartStyles.includes(opt.value)
+  );
+  const isActiveStyleFavorited = favoriteChartStyles.includes(activeChartStyle);
 
   const toggleMenu = (menu: Exclude<OpenMenu, null>) => {
     setOpenMenu((prev) => (prev === menu ? null : menu));
@@ -167,25 +188,51 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
         <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
 
         {/* Chart Type */}
-        <div className="relative shrink-0">
+        <div className="relative flex items-center gap-0.5 shrink-0">
+          {orderedFavoriteStyles.map((opt) => {
+            const isSelected = activeChartStyle === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onSelectChartStyle(opt.value)}
+                className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isSelected
+                    ? 'bg-accent-muted border-accent text-accent'
+                    : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                }`}
+                title={opt.label}
+                aria-label={opt.label}
+                aria-pressed={isSelected}
+              >
+                <ChartStyleIcon styleType={opt.value} className="w-4 h-4" />
+              </button>
+            );
+          })}
           <button
             type="button"
             onClick={() => toggleMenu('style')}
-            className={`h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`h-8 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              isActiveStyleFavorited ? 'px-1.5' : 'px-2.5'
+            } ${
               openMenu === 'style'
                 ? 'bg-accent-muted border-accent text-accent'
                 : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
             }`}
             title="Chart Style"
           >
-            <ChartStyleIcon styleType={activeChartStyle} className="w-4 h-4" />
+            {!isActiveStyleFavorited && (
+              <ChartStyleIcon styleType={activeChartStyle} className="w-4 h-4" />
+            )}
             <ChevronDown className="w-3 h-3 opacity-75" />
           </button>
 
           {openMenu === 'style' && (
             <ChartTypePopover
               activeStyle={activeChartStyle}
+              favoriteStyles={favoriteChartStyles}
               onSelectStyle={onSelectChartStyle}
+              onToggleFavorite={handleToggleFavoriteChartStyle}
               onClose={() => setOpenMenu(null)}
             />
           )}
