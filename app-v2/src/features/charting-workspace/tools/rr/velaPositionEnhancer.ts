@@ -33,7 +33,14 @@ export interface PositionEnhancedMetrics {
   enhancements: PositionEnhancementProps;
 }
 
+interface ControllerLike {
+  selectedIds?: Set<string>;
+  hoveredId?: string | null;
+  interaction?: { state?: { kind?: string; draft?: unknown } };
+}
+
 const PAINTER_CONTEXT_MAP = new WeakMap<object, VelaPositionLayerContext>();
+const PAINTER_CONTROLLER_MAP = new WeakMap<object, ControllerLike>();
 const DRAWING_CONTEXT_MAP = new WeakMap<object, VelaPositionLayerContext>();
 const SHIFT_RR_LOCK_MAP = new WeakMap<
   object,
@@ -336,17 +343,126 @@ export function installVelaPositionEnhancements(): void {
     };
   }
 
-  // Support Short Position toolbar tool initial orientation while keeping full Long/Short interchangeability
+  const origResolved = (proto as unknown as {
+    resolved?: () => Array<{ time: number; price: number }> | null;
+  }).resolved;
+
+  const DEFAULT_RR = 2;
+  const MIN_DRAG_PX = 6;
+  const DEFAULT_RISK_PX = 64;
+  const DEFAULT_WIDTH_PX = 150;
+  const MIN_WIDTH_PX = 48;
+
+  // Smart first-interaction preview:
+  // Long RR: cursor UP -> anchor 2 (TP), cursor DOWN -> anchor 6 (SL)
+  // Short RR: cursor DOWN -> anchor 2 (TP), cursor UP -> anchor 6 (SL)
+  if (typeof origResolved === 'function') {
+    (proto as unknown as {
+      resolved: () => Array<{ time: number; price: number }> | null;
+    }).resolved = function (
+      this: {
+        _fxInitialDirection?: 'long' | 'short';
+        anchors?: Array<{ time: number; price: number }>;
+      }
+    ) {
+      if (!this.anchors || this.anchors.length !== 2) {
+        return origResolved.call(this);
+      }
+      const e = this.anchors[0];
+      const c = this.anchors[1];
+      if (!e || !c) return null;
+      const isLong = this._fxInitialDirection !== 'short';
+      const cursorIsTarget = isLong ? c.price >= e.price : c.price <= e.price;
+      if (cursorIsTarget) {
+        const stop = {
+          time: c.time,
+          price: e.price - (c.price - e.price) / DEFAULT_RR,
+        };
+        return [e, stop, c];
+      }
+      const target = {
+        time: c.time,
+        price: e.price + (e.price - c.price) * DEFAULT_RR,
+      };
+      return [e, c, target];
+    };
+  }
+
+  // Smart first-interaction placement preserving Long/Short intent on click 2
+  // while keeping full both-sides flipping when dragging handles afterwards.
   const origOnPlaced = (proto as unknown as { onPlaced?: (proj: unknown) => void }).onPlaced;
   if (typeof origOnPlaced === 'function') {
     (proto as unknown as { onPlaced: (proj: unknown) => void }).onPlaced = function (
-      this: { _fxInitialDirection?: 'long' | 'short'; direction?: 'long' | 'short' },
+      this: {
+        paneId?: string;
+        _fxInitialDirection?: 'long' | 'short';
+        anchors?: Array<{ time: number; price: number }>;
+      },
       proj: unknown
     ) {
-      origOnPlaced.call(this, proj);
-      if (this._fxInitialDirection === 'short' && this.direction !== 'short') {
-        this.direction = 'short';
+      const p = proj as {
+        xOf?: (t: number) => number;
+        yOf?: (pr: number, paneId: string) => number | null;
+        pxToPoint?: (x: number, y: number, paneId: string) => { time: number; price: number };
+      };
+      const e = this.anchors?.[0];
+      if (!e || !p?.xOf || !p?.yOf || !p?.pxToPoint) {
+        origOnPlaced.call(this, proj);
+        return;
       }
+      const paneId = this.paneId ?? 'price';
+      const ex = p.xOf(e.time);
+      const ey = p.yOf(e.price, paneId);
+      if (ey == null) return;
+
+      const c = this.anchors?.[1];
+      const cy = c ? p.yOf(c.price, paneId) : null;
+      const isLong = this._fxInitialDirection !== 'short';
+
+      let targetPx: number;
+      let stopPx: number;
+      let endPx: number;
+
+      if (c && cy != null && Math.abs(cy - ey) >= MIN_DRAG_PX) {
+        endPx = ex + Math.max(Math.abs(p.xOf(c.time) - ex), MIN_WIDTH_PX);
+        if (isLong) {
+          if (cy <= ey) {
+            // Cursor moved UP -> attach to TP (anchor 2)
+            targetPx = cy;
+            stopPx = ey + (ey - cy) / DEFAULT_RR;
+          } else {
+            // Cursor moved DOWN -> attach to SL (anchor 6)
+            stopPx = cy;
+            targetPx = ey - (cy - ey) * DEFAULT_RR;
+          }
+        } else {
+          if (cy >= ey) {
+            // Cursor moved DOWN -> attach to TP (anchor 2)
+            targetPx = cy;
+            stopPx = ey - (cy - ey) / DEFAULT_RR;
+          } else {
+            // Cursor moved UP -> attach to SL (anchor 6)
+            stopPx = cy;
+            targetPx = ey + (ey - cy) * DEFAULT_RR;
+          }
+        }
+      } else {
+        endPx = ex + DEFAULT_WIDTH_PX;
+        if (isLong) {
+          stopPx = ey + DEFAULT_RISK_PX;
+          targetPx = ey - DEFAULT_RISK_PX * DEFAULT_RR;
+        } else {
+          stopPx = ey - DEFAULT_RISK_PX;
+          targetPx = ey + DEFAULT_RISK_PX * DEFAULT_RR;
+        }
+      }
+
+      const endTime = p.pxToPoint(endPx, ey, paneId).time;
+      this.anchors = [
+        { time: e.time, price: e.price },
+        { time: endTime, price: p.pxToPoint(ex, stopPx, paneId).price },
+        { time: endTime, price: p.pxToPoint(ex, targetPx, paneId).price },
+      ];
     };
   }
 
@@ -505,13 +621,17 @@ export function registerVelaPositionLayerContext(
   }
 
   PAINTER_CONTEXT_MAP.set(painter, ctx);
-  // Associate existing position drawings on this chart with the symbol context for precision & lot sizing
+  // Associate existing position drawings and controller (hover/selection state) with this painter
   const c = chart as {
-    rendererPort?: { userDrawings?: { drawings?: object[] } };
-    renderer?: { renderer?: { userDrawings?: { drawings?: object[] } } };
+    rendererPort?: { userDrawings?: ControllerLike & { drawings?: object[] } };
+    renderer?: { renderer?: { userDrawings?: ControllerLike & { drawings?: object[] } } };
   } | null | undefined;
-  const drawings =
-    c?.rendererPort?.userDrawings?.drawings ?? c?.renderer?.renderer?.userDrawings?.drawings;
+  const userDrawings =
+    c?.rendererPort?.userDrawings ?? c?.renderer?.renderer?.userDrawings ?? null;
+  if (userDrawings) {
+    PAINTER_CONTROLLER_MAP.set(painter, userDrawings);
+  }
+  const drawings = userDrawings?.drawings;
   if (Array.isArray(drawings)) {
     for (const d of drawings) {
       if (d && typeof d === 'object') DRAWING_CONTEXT_MAP.set(d, ctx);
@@ -778,8 +898,74 @@ function installPopupEnhancements(chart: unknown): void {
             () => {
               const blk = origRichBlock.call(this, title, fill) as HTMLElement;
               const grid = (blk.querySelector('.vela-dsp-grid') as HTMLElement | null) ?? blk;
-              // Remove trailing summary & divider line below the last checkbox
-              grid.querySelector('.vela-field-span')?.remove();
+              // Remove trailing summary & divider line below the last checkbox (without touching boolean toggles)
+              for (const span of Array.from(grid.querySelectorAll('.vela-field-span')) as HTMLElement[]) {
+                if (
+                  span.parentElement === grid &&
+                  !span.classList.contains('vela-field-bool') &&
+                  !span.classList.contains('vela-field-section') &&
+                  span === grid.lastElementChild
+                ) {
+                  span.remove();
+                }
+              }
+
+              // Remove individual label toggles (Show direction & ratio, Show target label, Show stop label)
+              const removedLabels = new Set([
+                'show direction & ratio',
+                'show target label',
+                'show stop label',
+              ]);
+              let showTextRow: HTMLElement | null = null;
+              for (const row of Array.from(grid.querySelectorAll('.vela-field-bool')) as HTMLElement[]) {
+                if (row.parentElement !== grid) continue;
+                const txt = (row.textContent ?? '').trim().toLowerCase();
+                if (removedLabels.has(txt)) {
+                  row.remove();
+                } else if (txt === 'show text') {
+                  showTextRow = row;
+                }
+              }
+
+              // Add single "Always show labels" toggle:
+              // ON  -> labels always stay visible even when inactive
+              // OFF -> labels only show on hover or while selected
+              if (!grid.querySelector('[data-fx-always-show-labels]')) {
+                const liveAny = bRef.live() as {
+                  fxPosition?: Record<string, unknown>;
+                  showText?: boolean;
+                };
+                const row = document.createElement('label');
+                row.dataset.fxAlwaysShowLabels = '1';
+                row.className = 'vela-field-span vela-field-bool';
+                row.style.cssText =
+                  'display:flex;align-items:center;gap:8px;min-height:28px;cursor:pointer;font-size:13px;color:var(--vela-fg-bright);';
+                const chk = document.createElement('input');
+                chk.type = 'checkbox';
+                chk.checked = getPositionEnhancements(liveAny).alwaysShowStats;
+                chk.style.cssText = 'width:15px;height:15px;accent-color:var(--vela-accent,#2962ff);cursor:pointer;';
+                const lbl = document.createElement('span');
+                lbl.textContent = 'Always show labels';
+                lbl.title = 'When off, labels only appear on hover or while the RR box is selected';
+                chk.addEventListener('change', () => {
+                  const target = bRef.live() as {
+                    fxPosition?: Record<string, unknown>;
+                    showText?: boolean;
+                  };
+                  const curEnh = getPositionEnhancements(target);
+                  target.fxPosition = { ...curEnh, alwaysShowStats: chk.checked };
+                  // Trigger redraw & persistence through Vela's patch path
+                  const actionsObj = (bRef as { actions?: { patch?: (p: Record<string, unknown>) => void } }).actions;
+                  actionsObj?.patch?.({ showText: target.showText !== false });
+                });
+                row.append(chk, lbl);
+                if (showTextRow) {
+                  showTextRow.after(row);
+                } else {
+                  grid.appendChild(row);
+                }
+              }
+
               return [grid];
             }
           );
@@ -1215,7 +1401,9 @@ function paintEnhancedPosition(
   layerCtx: VelaPositionLayerContext | null
 ): void {
   const d = drawing as {
+    id?: string;
     paneId: string;
+    anchors?: Array<{ time: number; price: number }>;
     profitColor: string;
     lossColor: string;
     showText: boolean;
@@ -1250,6 +1438,18 @@ function paintEnhancedPosition(
   const w = x2 - x1;
   const enh = getPositionEnhancements(d);
   const metrics = computePositionMetrics(d, layerCtx);
+
+  // Label visibility:
+  // When alwaysShowStats is ON -> always visible (respecting global showText)
+  // When alwaysShowStats is OFF -> only visible on hover, when selected, or while placing this box
+  const ctrl = PAINTER_CONTROLLER_MAP.get(painter);
+  const isSelected = Boolean(d.id && ctrl?.selectedIds?.has?.(d.id));
+  const isHovered = Boolean(d.id && ctrl?.hoveredId === d.id);
+  const isPlacingThis =
+    !Array.isArray(d.anchors) ||
+    d.anchors.length < 3 ||
+    ctrl?.interaction?.state?.draft === d;
+  const shouldShowLabels = d.showText && (enh.alwaysShowStats || isSelected || isHovered || isPlacingThis);
 
   // 1. Base profit & loss zones
   const fillZone = (yA: number, yB: number, color: string, alphaFactor: number) => {
@@ -1372,7 +1572,7 @@ function paintEnhancedPosition(
       const ly = proj.yOf(lvl.price, d.paneId);
       if (ly == null) continue;
       strokeLine(ctx2d, x1, ly, x2, ly, withAlpha(d.profitColor, 0.8), 1, 'dashed');
-      if (d.showText) {
+      if (shouldShowLabels) {
         ctx2d.save();
         ctx2d.font = `600 10px ${theme.fontFamily}`;
         ctx2d.fillStyle = d.text?.color ?? theme.textColor;
@@ -1396,7 +1596,7 @@ function paintEnhancedPosition(
     if (effY != null) {
       const beColor = '#f59e0b';
       strokeLine(ctx2d, x1, effY, x2, effY, beColor, 1, 'dashed');
-      if (d.showText) {
+      if (shouldShowLabels) {
         ctx2d.save();
         ctx2d.font = `600 10px ${theme.fontFamily}`;
         ctx2d.fillStyle = beColor;
@@ -1441,7 +1641,8 @@ function drawTextBadge(
 }
 
   // 5. Text readouts (Clean 3-badge V1 layout: TP on ty, SL on sy, R:R + Lot Size on ey)
-  if (d.showText && metrics) {
+  // Individual header/target/stop toggles were replaced by the single auto-show/hide control.
+  if (shouldShowLabels && metrics) {
     const fs =
       d.text?.size === 'tiny'
         ? 10
@@ -1474,22 +1675,20 @@ function drawTextBadge(
     const headerFont = `600 ${fs}px ${theme.fontFamily}`;
     const subFont = `600 ${Math.max(10, fs - 0.5)}px ${theme.fontFamily}`;
 
-    if (d.showHeader) {
-      const estMark = metrics.sizing.isConversionEstimated ? '~' : '';
-      const sizePart = d.showLossSize ? ` · ${estMark}${metrics.sizing.displaySizeLabel}` : '';
-      const headerText = `${d.directionLabel()} · R:R ${effectiveRR.toFixed(2)}${sizePart}${statusSuffix}`;
-      drawTextBadge(
-        ctx2d,
-        cx,
-        ey,
-        headerText,
-        '#455a64',
-        badgeTextColor,
-        headerFont
-      );
-    }
+    const estMark = metrics.sizing.isConversionEstimated ? '~' : '';
+    const sizePart = d.showLossSize ? ` · ${estMark}${metrics.sizing.displaySizeLabel}` : '';
+    const headerText = `${d.directionLabel()} · R:R ${effectiveRR.toFixed(2)}${sizePart}${statusSuffix}`;
+    drawTextBadge(
+      ctx2d,
+      cx,
+      ey,
+      headerText,
+      '#455a64',
+      badgeTextColor,
+      headerFont
+    );
 
-    if (d.showTargetLabel) {
+    {
       const distStr = enh.showPips
         ? `${formatDistanceValue(metrics.distances.targetDistanceUnits, metrics.distances.distanceUnit)} `
         : '';
@@ -1512,7 +1711,7 @@ function drawTextBadge(
       );
     }
 
-    if (d.showStopLabel) {
+    {
       const distStr = enh.showPips
         ? `${formatDistanceValue(metrics.distances.stopDistanceUnits, metrics.distances.distanceUnit)} `
         : '';

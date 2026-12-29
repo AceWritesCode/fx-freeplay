@@ -204,6 +204,7 @@ describe('Stage 1 Integration — Persistence, Undo/Redo & Visual Rendering', ()
       ],
     });
     assert.ok(pos);
+    setPositionEnhancements(pos, { alwaysShowStats: true });
 
     const candles: SimCandle[] = [
       { time: 1000, open: 1.101, high: 1.1015, low: 1.0998, close: 1.1005 }, // activates
