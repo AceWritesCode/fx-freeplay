@@ -68,9 +68,14 @@ export interface Mt5DiscoveryAPI {
     expectedServer?: string | null,
     requestId?: string
   ) => Promise<unknown>;
+  installPython?: () => Promise<{ success: boolean; python_path?: string; error?: string; error_code?: string }>;
+  installMt5Terminal?: () => Promise<{ success: boolean; exe_path?: string; error?: string; error_code?: string }>;
   installMt5Library?: (
     requestId?: string
   ) => Promise<{ success: boolean; version?: string | null; error?: string; error_code?: string }>;
+  onSetupProgress?: (
+    callback: (payload: { target: 'python' | 'library' | 'terminal'; stage: string; percent: number; message: string }) => void
+  ) => () => void;
   cancelDiscovery: (requestId?: string) => void;
 }
 

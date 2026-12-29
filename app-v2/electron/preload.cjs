@@ -14,8 +14,18 @@ contextBridge.exposeInMainWorld('mt5DiscoveryAPI', {
       expectedServer,
       requestId,
     }),
+  installPython: () => ipcRenderer.invoke('v2:mt5-install-python'),
+  installMt5Terminal: () => ipcRenderer.invoke('v2:mt5-install-terminal'),
   installMt5Library: (requestId) =>
     ipcRenderer.invoke('v2:mt5-install-library', { requestId }),
+  onSetupProgress: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, payload) => {
+      if (payload && typeof payload === 'object') callback(payload);
+    };
+    ipcRenderer.on('v2:mt5-setup-progress', listener);
+    return () => ipcRenderer.removeListener('v2:mt5-setup-progress', listener);
+  },
   cancelDiscovery: (requestId) => ipcRenderer.send('v2:mt5-cancel-discovery', requestId || 'all'),
 });
 

@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  ExternalLink,
   Eye,
   EyeOff,
   Folder,
@@ -68,8 +67,19 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
 
   // Step 1: Environment Discovery
   const [checkingEnv, setCheckingEnv] = useState(false);
+  const [installingPython, setInstallingPython] = useState(false);
+  const [pythonInstallError, setPythonInstallError] = useState<string | null>(null);
   const [installingMt5Lib, setInstallingMt5Lib] = useState(false);
   const [mt5LibInstallError, setMt5LibInstallError] = useState<string | null>(null);
+  const [installingMt5App, setInstallingMt5App] = useState(false);
+  const [mt5AppInstallError, setMt5AppInstallError] = useState<string | null>(null);
+  const [runningAutoSetup, setRunningAutoSetup] = useState(false);
+  const [setupProgress, setSetupProgress] = useState<{
+    target: 'python' | 'library' | 'terminal';
+    stage: string;
+    percent: number;
+    message: string;
+  } | null>(null);
   const [envResult, setEnvResult] = useState<Mt5EnvironmentDiscoveryResult | null>(null);
 
   // Step 2: Terminal Selection
@@ -206,10 +216,37 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
     }
   }, [cancelInFlight]);
 
-  const handleInstallMt5Library = useCallback(async () => {
-    if (installingMt5Lib) return;
+  const handleInstallPython = useCallback(async (): Promise<boolean> => {
+    setInstallingPython(true);
+    setPythonInstallError(null);
+    setSetupProgress({ target: 'python', stage: 'downloading', percent: 0, message: 'Starting Python download…' });
+    try {
+      const res = await mt5DiscoveryService.installPython();
+      if (!res.success) {
+        setPythonInstallError(
+          res.error || 'Could not install Python automatically. Please try again.'
+        );
+        return false;
+      }
+      await runEnvironmentCheck();
+      return true;
+    } catch (err) {
+      setPythonInstallError(err instanceof Error ? err.message : 'Failed to install Python.');
+      return false;
+    } finally {
+      setInstallingPython(false);
+    }
+  }, [runEnvironmentCheck]);
+
+  const handleInstallMt5Library = useCallback(async (): Promise<boolean> => {
     setInstallingMt5Lib(true);
     setMt5LibInstallError(null);
+    setSetupProgress({
+      target: 'library',
+      stage: 'installing',
+      percent: 50,
+      message: 'Installing MetaTrader5 Python library…',
+    });
     try {
       const reqId = mt5DiscoveryService.createRequestId('install_mt5');
       const res = await mt5DiscoveryService.installMt5Library(reqId);
@@ -217,17 +254,88 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
         setMt5LibInstallError(
           res.error || 'Could not install the MetaTrader5 library automatically. Please try again.'
         );
-        return;
+        return false;
       }
       await runEnvironmentCheck();
+      return true;
     } catch (err) {
       setMt5LibInstallError(
         err instanceof Error ? err.message : 'Failed to install the MetaTrader5 library.'
       );
+      return false;
     } finally {
       setInstallingMt5Lib(false);
     }
-  }, [installingMt5Lib, runEnvironmentCheck]);
+  }, [runEnvironmentCheck]);
+
+  const handleInstallMt5Terminal = useCallback(async (): Promise<boolean> => {
+    setInstallingMt5App(true);
+    setMt5AppInstallError(null);
+    setSetupProgress({
+      target: 'terminal',
+      stage: 'downloading',
+      percent: 0,
+      message: 'Starting MetaTrader 5 download…',
+    });
+    try {
+      const res = await mt5DiscoveryService.installMt5Terminal();
+      if (!res.success) {
+        setMt5AppInstallError(
+          res.error || 'Could not finish installing MetaTrader 5. Please try again.'
+        );
+        return false;
+      }
+      await runEnvironmentCheck();
+      return true;
+    } catch (err) {
+      setMt5AppInstallError(
+        err instanceof Error ? err.message : 'Failed to install MetaTrader 5.'
+      );
+      return false;
+    } finally {
+      setInstallingMt5App(false);
+    }
+  }, [runEnvironmentCheck]);
+
+  const handleAutoSetupAll = useCallback(async () => {
+    if (runningAutoSetup || installingPython || installingMt5Lib || installingMt5App) return;
+    setRunningAutoSetup(true);
+    setPythonInstallError(null);
+    setMt5LibInstallError(null);
+    setMt5AppInstallError(null);
+    try {
+      if (!envResult?.python_installed) {
+        const ok = await handleInstallPython();
+        if (!ok) return;
+      }
+      if (!envResult?.mt5_library_installed) {
+        const ok = await handleInstallMt5Library();
+        if (!ok) return;
+      }
+      if (!envResult || envResult.terminals.length === 0) {
+        await handleInstallMt5Terminal();
+      }
+    } finally {
+      setRunningAutoSetup(false);
+      setSetupProgress(null);
+    }
+  }, [
+    envResult,
+    handleInstallMt5Library,
+    handleInstallMt5Terminal,
+    handleInstallPython,
+    installingMt5App,
+    installingMt5Lib,
+    installingPython,
+    runningAutoSetup,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    return mt5DiscoveryService.onSetupProgress((payload) => {
+      setSetupProgress(payload);
+    });
+  }, [isOpen]);
 
   const runTerminalInspection = useCallback(
     async (terminal: Mt5TerminalInstance) => {
@@ -1019,16 +1127,61 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void runEnvironmentCheck()}
-                  disabled={checkingEnv}
-                  className="text-xs text-accent hover:text-accent font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors bg-accent/10 hover:bg-accent/20 border border-accent/30 px-3 py-1.5 rounded-lg shrink-0"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${checkingEnv ? 'animate-spin' : ''}`} />
-                  <span>{checkingEnv ? 'Scanning...' : 'Re-check'}</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {envResult && !allPrereqsMet && (
+                    <button
+                      type="button"
+                      onClick={() => void handleAutoSetupAll()}
+                      disabled={runningAutoSetup || installingPython || installingMt5Lib || installingMt5App || checkingEnv}
+                      className="text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors bg-accent text-white hover:bg-accent/90 px-3 py-1.5 rounded-lg shrink-0"
+                    >
+                      {runningAutoSetup ? (
+                        <>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                          <span>Setting up…</span>
+                        </>
+                      ) : (
+                        <span>Set Up Automatically</span>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void runEnvironmentCheck()}
+                    disabled={checkingEnv || runningAutoSetup || installingPython || installingMt5Lib || installingMt5App}
+                    className="text-xs text-accent hover:text-accent font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors bg-accent/10 hover:bg-accent/20 border border-accent/30 px-3 py-1.5 rounded-lg shrink-0"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${checkingEnv ? 'animate-spin' : ''}`} />
+                    <span>{checkingEnv ? 'Scanning...' : 'Re-check'}</span>
+                  </button>
+                </div>
               </div>
+
+              {(runningAutoSetup || installingPython || installingMt5Lib || installingMt5App) && setupProgress && (
+                <div className="bg-accent/10 border border-accent/25 rounded-xl p-3 flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-txt-primary flex items-center gap-2">
+                      <RefreshCw className="w-3.5 h-3.5 text-accent animate-spin" />
+                      <span>{setupProgress.message}</span>
+                    </span>
+                    {setupProgress.stage === 'downloading' && setupProgress.percent > 0 && (
+                      <span className="font-mono text-[11px] text-accent">{setupProgress.percent}%</span>
+                    )}
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-surface-active overflow-hidden">
+                    <div
+                      className={`h-full rounded-full bg-accent transition-all duration-200 ${
+                        setupProgress.stage === 'installing' && setupProgress.percent === 100
+                          ? 'animate-pulse'
+                          : ''
+                      }`}
+                      style={{
+                        width: `${Math.max(8, Math.min(100, setupProgress.percent || 15))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {checkingEnv && !envResult ? (
                 <div className="bg-surface-elevated border border-border-sub rounded-xl p-8 flex flex-col items-center justify-center gap-3">
@@ -1066,24 +1219,36 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
                         </div>
                         <p className="text-[11px] text-txt-muted mt-0.5">
                           {isPythonReady
-                            ? 'Valid 64-bit Python environment is active on system PATH'
-                            : 'Python 3.10+ (x64) is required on your system PATH'}
+                            ? 'Valid 64-bit Python environment is ready'
+                            : installingPython
+                            ? 'Downloading and installing Python 3.12 silently…'
+                            : 'Click Install Python to set this up automatically'}
                         </p>
+                        {!isPythonReady && pythonInstallError && (
+                          <p className="text-[11px] text-rose-400 mt-1">{pythonInstallError}</p>
+                        )}
                       </div>
                     </div>
 
                     {!isPythonReady && (
                       <button
                         type="button"
-                        onClick={() =>
-                          mt5DiscoveryService.openExternal(
-                            'https://www.python.org/downloads/windows/'
-                          )
-                        }
-                        className="px-2.5 py-1.5 rounded-lg bg-accent/15 border border-accent/30 text-accent text-xs font-semibold hover:bg-accent/25 flex items-center gap-1.5 cursor-pointer shrink-0"
+                        disabled={installingPython || runningAutoSetup}
+                        onClick={() => void handleInstallPython()}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 shrink-0 ${
+                          installingPython || runningAutoSetup
+                            ? 'bg-surface-active border-border-sub text-txt-muted cursor-not-allowed opacity-60'
+                            : 'bg-accent/15 border-accent/30 text-accent hover:bg-accent/25 cursor-pointer'
+                        }`}
                       >
-                        <span>Download Python</span>
-                        <ExternalLink className="w-3 h-3" />
+                        {installingPython ? (
+                          <>
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                            <span>Installing…</span>
+                          </>
+                        ) : (
+                          <span>Install Python</span>
+                        )}
                       </button>
                     )}
                   </div>
@@ -1183,23 +1348,35 @@ export const VelaBridgeWizardModal: React.FC<VelaBridgeWizardModalProps> = ({
                         <p className="text-[11px] text-txt-muted mt-0.5">
                           {hasTerminals
                             ? `${envResult?.installations_count ?? terminals.length} installation(s) located across Windows registry, folders, and profiles`
-                            : 'No MetaTrader 5 terminal installations detected on this computer'}
+                            : installingMt5App
+                            ? 'Downloading and installing MetaTrader 5 (approve the Windows prompt if shown)…'
+                            : 'Click Install MT5 to download and install MetaTrader 5 automatically'}
                         </p>
+                        {!hasTerminals && mt5AppInstallError && (
+                          <p className="text-[11px] text-rose-400 mt-1">{mt5AppInstallError}</p>
+                        )}
                       </div>
                     </div>
 
                     {!hasTerminals && (
                       <button
                         type="button"
-                        onClick={() =>
-                          mt5DiscoveryService.openExternal(
-                            'https://www.metatrader5.com/en/download'
-                          )
-                        }
-                        className="px-2.5 py-1.5 rounded-lg bg-surface-active border border-border-def text-txt-primary text-xs font-semibold hover:bg-surface-active flex items-center gap-1.5 cursor-pointer shrink-0"
+                        disabled={installingMt5App || runningAutoSetup}
+                        onClick={() => void handleInstallMt5Terminal()}
+                        className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 shrink-0 ${
+                          installingMt5App || runningAutoSetup
+                            ? 'bg-surface-active border-border-sub text-txt-muted cursor-not-allowed opacity-60'
+                            : 'bg-accent/15 border-accent/30 text-accent hover:bg-accent/25 cursor-pointer'
+                        }`}
                       >
-                        <span>Download MT5</span>
-                        <ExternalLink className="w-3 h-3" />
+                        {installingMt5App ? (
+                          <>
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                            <span>Installing…</span>
+                          </>
+                        ) : (
+                          <span>Install MT5</span>
+                        )}
                       </button>
                     )}
                   </div>
