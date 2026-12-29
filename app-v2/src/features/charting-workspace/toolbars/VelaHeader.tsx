@@ -15,10 +15,13 @@ import {
   loadFavoriteChartStyles,
   saveFavoriteChartStyles,
 } from '../menus/ChartTypePopover';
-import { CHART_STYLES } from '../state/workspaceDefaults';
+import { CHART_STYLES, PRESET_TIMEFRAMES } from '../state/workspaceDefaults';
 import { LayoutPopover } from '../menus/LayoutPopover';
-import { TimeframePopover } from '../menus/TimeframePopover';
-import { HEADER_TIMEFRAMES } from '../state/workspaceDefaults';
+import {
+  TimeframePopover,
+  loadFavoriteTimeframes,
+  saveFavoriteTimeframes,
+} from '../menus/TimeframePopover';
 import {
   IndicatorsQuickMenu,
   type IndicatorsOpenOptions,
@@ -100,9 +103,20 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   onOpenNativeLayoutPicker,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [favoriteTimeframes, setFavoriteTimeframes] = useState<string[]>(() =>
+    loadFavoriteTimeframes()
+  );
   const [favoriteChartStyles, setFavoriteChartStyles] = useState<ChartStyle[]>(() =>
     loadFavoriteChartStyles()
   );
+
+  const handleToggleFavoriteTimeframe = (tf: string) => {
+    setFavoriteTimeframes((prev) => {
+      const next = prev.includes(tf) ? prev.filter((item) => item !== tf) : [...prev, tf];
+      saveFavoriteTimeframes(next);
+      return next;
+    });
+  };
 
   const handleToggleFavoriteChartStyle = (style: ChartStyle) => {
     setFavoriteChartStyles((prev) => {
@@ -112,10 +126,12 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
     });
   };
 
-  const orderedFavoriteStyles = CHART_STYLES.filter((opt) =>
-    favoriteChartStyles.includes(opt.value)
+  const visibleTimeframes = PRESET_TIMEFRAMES.filter(
+    (tf) => favoriteTimeframes.includes(tf.value) || tf.value === activeTimeframe
   );
-  const isActiveStyleFavorited = favoriteChartStyles.includes(activeChartStyle);
+  const visibleChartStyles = CHART_STYLES.filter(
+    (opt) => favoriteChartStyles.includes(opt.value) || opt.value === activeChartStyle
+  );
 
   const toggleMenu = (menu: Exclude<OpenMenu, null>) => {
     setOpenMenu((prev) => (prev === menu ? null : menu));
@@ -140,21 +156,21 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
 
       {/* Center: Timeframes + Chart Type + Refresh */}
       <div className="flex items-center gap-1.5 min-w-0">
-        <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5">
-          {HEADER_TIMEFRAMES.map((tf) => {
-            const isActive = activeTimeframe === tf;
+        <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5 shrink-0">
+          {visibleTimeframes.map((tf) => {
+            const isActive = activeTimeframe === tf.value;
             return (
               <button
-                key={tf}
+                key={tf.value}
                 type="button"
-                onClick={() => onSelectTimeframe(tf)}
+                onClick={() => onSelectTimeframe(tf.value)}
                 className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                   isActive
                     ? 'bg-accent text-txt-inverse shadow-xs'
                     : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
                 }`}
               >
-                {tf}
+                {tf.value}
               </button>
             );
           })}
@@ -170,16 +186,15 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             }`}
             title="More Timeframes"
           >
-            {!HEADER_TIMEFRAMES.includes(activeTimeframe as (typeof HEADER_TIMEFRAMES)[number]) && (
-              <span className="text-accent" data-testid="active-extra-timeframe">{activeTimeframe}</span>
-            )}
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
 
           {openMenu === 'tf' && (
             <TimeframePopover
               activeTimeframe={activeTimeframe}
+              favoriteTimeframes={favoriteTimeframes}
               onSelectTimeframe={onSelectTimeframe}
+              onToggleFavorite={handleToggleFavoriteTimeframe}
               onClose={() => setOpenMenu(null)}
             />
           )}
@@ -188,18 +203,18 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
         <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
 
         {/* Chart Type */}
-        <div className="relative flex items-center gap-0.5 shrink-0">
-          {orderedFavoriteStyles.map((opt) => {
+        <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5 shrink-0">
+          {visibleChartStyles.map((opt) => {
             const isSelected = activeChartStyle === opt.value;
             return (
               <button
                 key={opt.value}
                 type="button"
                 onClick={() => onSelectChartStyle(opt.value)}
-                className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                className={`px-2 py-1 rounded-md flex items-center justify-center transition-all cursor-pointer shrink-0 ${
                   isSelected
-                    ? 'bg-accent-muted border-accent text-accent'
-                    : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                    ? 'bg-accent text-txt-inverse shadow-xs'
+                    : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
                 }`}
                 title={opt.label}
                 aria-label={opt.label}
@@ -212,19 +227,14 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
           <button
             type="button"
             onClick={() => toggleMenu('style')}
-            className={`h-8 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-              isActiveStyleFavorited ? 'px-1.5' : 'px-2.5'
-            } ${
+            className={`px-1.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
               openMenu === 'style'
-                ? 'bg-accent-muted border-accent text-accent'
-                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                ? 'bg-surface-elevated text-txt-primary'
+                : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
             }`}
             title="Chart Style"
           >
-            {!isActiveStyleFavorited && (
-              <ChartStyleIcon styleType={activeChartStyle} className="w-4 h-4" />
-            )}
-            <ChevronDown className="w-3 h-3 opacity-75" />
+            <ChevronDown className="w-3.5 h-3.5" />
           </button>
 
           {openMenu === 'style' && (
