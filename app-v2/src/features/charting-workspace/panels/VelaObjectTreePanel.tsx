@@ -1102,17 +1102,30 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
     e.preventDefault();
     const payload = readDragPayload(e);
     clearDragState();
-    if (!payload || payload.kind !== 'drawing') return;
-    const sourceRow = drawingsById[payload.id];
-    if (!sourceRow || !sourceRow.folderId) return;
+    if (!payload) return;
 
-    const nextGrouped = { ...groupedDrawings };
-    nextGrouped[sourceRow.folderId] = (nextGrouped[sourceRow.folderId] ?? []).filter(
-      (c) => c.id !== sourceRow.id
-    );
-    assignDrawingToFolder(sourceRow.id, null);
-    const nextRoots: ObjectTreeRootNode[] = [{ type: 'drawing', id: sourceRow.id }, ...rootNodes];
-    commitUnifiedOrder(nextRoots, nextGrouped);
+    if (payload.kind === 'drawing') {
+      const sourceRow = drawingsById[payload.id];
+      if (!sourceRow) return;
+      const nextGrouped = { ...groupedDrawings };
+      if (sourceRow.folderId) {
+        nextGrouped[sourceRow.folderId] = (nextGrouped[sourceRow.folderId] ?? []).filter(
+          (c) => c.id !== sourceRow.id
+        );
+        assignDrawingToFolder(sourceRow.id, null);
+      }
+      const nextRoots: ObjectTreeRootNode[] = [
+        ...rootNodes.filter((n) => n.id !== sourceRow.id),
+        { type: 'drawing', id: sourceRow.id },
+      ];
+      commitUnifiedOrder(nextRoots, nextGrouped);
+      return;
+    }
+
+    const movingNode = rootNodes.find((n) => n.id === payload.id);
+    if (!movingNode) return;
+    const nextRoots = [...rootNodes.filter((n) => n.id !== payload.id), movingNode];
+    commitUnifiedOrder(nextRoots, groupedDrawings);
   };
 
   const renderDrawingRow = (row: ObjectTreeDrawingRow, variant: 'root' | 'folderChild') => {
@@ -1224,10 +1237,24 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
           )}
 
           <div
-            className="flex-1 overflow-y-auto px-1 py-1.5 space-y-0.5"
+            className="flex-1 overflow-y-auto px-1 py-1.5 space-y-0.5 flex flex-col"
             onClick={handleContainerClick}
             onDragOver={(e) => {
               e.preventDefault();
+              if (e.target === e.currentTarget && dragPayload) {
+                setDropIndicator({
+                  targetId: '__root_bottom__',
+                  kind: 'drawing',
+                  position: 'below',
+                });
+              }
+            }}
+            onDragLeave={(e) => {
+              if (e.target === e.currentTarget) {
+                setDropIndicator((prev) =>
+                  prev?.targetId === '__root_bottom__' ? null : prev
+                );
+              }
             }}
             onDrop={handleDropOnRoot}
           >
@@ -1419,6 +1446,10 @@ export const VelaObjectTreePanel: React.FC<VelaObjectTreePanelProps> = ({
                   if (!row) return null;
                   return renderDrawingRow(row, 'root');
                 })}
+
+                {dropIndicator?.targetId === '__root_bottom__' && (
+                  <div className="h-0.5 bg-accent rounded-full mx-1 mt-0.5 pointer-events-none" />
+                )}
 
                 {separatePaneIndicators.length > 0 && (
                   <div className="mt-2 pt-2 border-t border-border-sub/60 space-y-0.5">
