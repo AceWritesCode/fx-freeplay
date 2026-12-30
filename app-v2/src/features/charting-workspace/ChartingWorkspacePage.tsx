@@ -657,21 +657,25 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     const root = document.documentElement;
     if (isFullMediaBgActive && fullAppBgMedia?.url) {
       root.dataset.fxFullMediaBg = 'true';
+      root.dataset.fxChromeEffect = ws.chartSettings.chromeGlassEffect ?? 'glass';
       const op = Math.max(0.15, Math.min(0.95, (ws.chartSettings.chromeGlassOpacity ?? 58) / 100));
       const bl = Math.max(0, Math.min(32, ws.chartSettings.chromeGlassBlur ?? 14));
       root.style.setProperty('--fx-chrome-opacity', String(op));
       root.style.setProperty('--fx-chrome-blur', `${bl}px`);
     } else {
       delete root.dataset.fxFullMediaBg;
+      delete root.dataset.fxChromeEffect;
       root.style.removeProperty('--fx-chrome-opacity');
       root.style.removeProperty('--fx-chrome-blur');
     }
     return () => {
       delete root.dataset.fxFullMediaBg;
+      delete root.dataset.fxChromeEffect;
     };
   }, [
     isFullMediaBgActive,
     fullAppBgMedia?.url,
+    ws.chartSettings.chromeGlassEffect,
     ws.chartSettings.chromeGlassOpacity,
     ws.chartSettings.chromeGlassBlur,
   ]);
@@ -1775,11 +1779,11 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
   return (
     <div className="h-full w-full min-h-0 min-w-0 relative bg-app-bg text-txt-secondary flex flex-col overflow-hidden select-none">
-      {/* Full App Glass Wallpaper Layer (sits behind translucent header, sidebars, and footer) */}
+      {/* Full App Glass Wallpaper Layer (fixed across whole window including behind TitleBar) */}
       {isFullMediaBgActive && fullAppBgMedia?.url && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 z-0 pointer-events-none overflow-hidden"
+          className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
           style={{ backgroundColor: ws.chartSettings.background || '#131722' }}
         >
           {fullAppBgMedia.kind === 'video' ? (

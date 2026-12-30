@@ -309,7 +309,9 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   color: var(--text-inverse);
 }
 
-/* Full App Glass Wallpaper mode: translucent frosted chrome over the full-app background media */
+/* Full App Wallpaper mode: translucent chrome effects over the full-app background media
+   (including the top TitleBar, header, left/right sidebars, docked replay bar, and footer). */
+:root[data-fx-full-media-bg='true'] [data-app-titlebar='true'],
 :root[data-fx-full-media-bg='true'] header,
 :root[data-fx-full-media-bg='true'] [data-testid='vela-drawing-toolbar'],
 :root[data-fx-full-media-bg='true'] [data-workspace-sidebar='true'],
@@ -323,6 +325,73 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   ) !important;
   backdrop-filter: blur(var(--fx-chrome-blur, 14px)) saturate(1.25) !important;
   -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 14px)) saturate(1.25) !important;
+}
+
+/* Frosted Glass: deeper blur + brighter satin sheen */
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-app-titlebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] header,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-testid='vela-drawing-toolbar'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-workspace-sidebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-workspace-sidebar='true'] > div,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] footer,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-testid='replay-toolbar-docked'] {
+  backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 12px)) saturate(1.45) brightness(1.04) !important;
+  -webkit-backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 12px)) saturate(1.45) brightness(1.04) !important;
+}
+
+/* Acrylic: Fluent-style blur with subtle luminance tint & crisp sheen */
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-app-titlebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] header,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-testid='vela-drawing-toolbar'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-workspace-sidebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-workspace-sidebar='true'] > div,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] footer,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-testid='replay-toolbar-docked'] {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 0) !important;
+  background-size: 3px 3px !important;
+  backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 16px)) saturate(1.55) contrast(1.02) !important;
+  -webkit-backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 16px)) saturate(1.55) contrast(1.02) !important;
+}
+
+/* Mica: soft opaque Windows 11 tint with ultra-wide ambient color blur */
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-app-titlebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] header,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-testid='vela-drawing-toolbar'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-workspace-sidebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-workspace-sidebar='true'] > div,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] footer,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-testid='replay-toolbar-docked'] {
+  background-color: color-mix(
+    in srgb,
+    var(--bg-surface) max(78%, calc(var(--fx-chrome-opacity, 0.58) * 100%)),
+    transparent
+  ) !important;
+  backdrop-filter: blur(48px) saturate(1.1) !important;
+  -webkit-backdrop-filter: blur(48px) saturate(1.1) !important;
+}
+
+/* Blur: clean neutral Gaussian blur without extra saturation boost */
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-app-titlebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] header,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-testid='vela-drawing-toolbar'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-workspace-sidebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-workspace-sidebar='true'] > div,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] footer,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-testid='replay-toolbar-docked'] {
+  backdrop-filter: blur(var(--fx-chrome-blur, 14px)) !important;
+  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 14px)) !important;
+}
+
+/* Clear: crisp see-through tint with no blur */
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-app-titlebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] header,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-testid='vela-drawing-toolbar'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-workspace-sidebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-workspace-sidebar='true'] > div,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] footer,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-testid='replay-toolbar-docked'] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 /* Suppress browser focus ring on chart canvases and chart viewport hosts so holding modifier

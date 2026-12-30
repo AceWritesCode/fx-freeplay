@@ -116,6 +116,7 @@ export const TitleBar: React.FC = () => {
 
   return (
     <div
+      data-app-titlebar="true"
       className="w-full h-8 bg-surface border-b border-border-def flex items-center justify-between select-none shrink-0 z-50 text-xs font-semibold text-txt-secondary transition-colors duration-150 relative"
       onDoubleClick={handleToggleMaximize}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}

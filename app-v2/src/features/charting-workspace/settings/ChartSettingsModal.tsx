@@ -2866,45 +2866,70 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                           </div>
 
                           {(draft.appThemeMatchMode ?? 'color') === 'full_media' && (() => {
+                            const glassEffect = draft.chromeGlassEffect ?? 'glass';
                             const glassOpacity = draft.chromeGlassOpacity ?? 58;
                             const glassOpPct = Math.round(((glassOpacity - 15) / (95 - 15)) * 100);
                             const glassBlur = draft.chromeGlassBlur ?? 14;
                             const glassBlurPct = Math.round((glassBlur / 32) * 100);
                             return (
-                              <div className="grid grid-cols-[96px_1fr_44px] items-center gap-x-3 gap-y-3 pt-1">
-                                <span className="text-xs font-medium text-txt-primary">Glass Opacity</span>
-                                <input
-                                  type="range"
-                                  min={15}
-                                  max={95}
-                                  step={1}
-                                  value={glassOpacity}
-                                  onChange={(e) => updateField('chromeGlassOpacity', Number(e.target.value))}
-                                  style={{
-                                    background: `linear-gradient(to right, var(--accent-primary) ${glassOpPct}%, var(--border-default) ${glassOpPct}%)`,
-                                  }}
-                                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
-                                />
-                                <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
-                                  {glassOpacity}%
-                                </span>
+                              <div className="flex flex-col gap-3 pt-1">
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-xs font-medium text-txt-primary">Surface Effect</span>
+                                  <Select
+                                    value={glassEffect}
+                                    onChange={(val) =>
+                                      updateField(
+                                        'chromeGlassEffect',
+                                        val as NonNullable<ChartSettingsState['chromeGlassEffect']>
+                                      )
+                                    }
+                                    options={[
+                                      { value: 'glass', label: 'Glass' },
+                                      { value: 'frosted', label: 'Frosted Glass' },
+                                      { value: 'acrylic', label: 'Acrylic' },
+                                      { value: 'mica', label: 'Mica' },
+                                      { value: 'blur', label: 'Blur' },
+                                      { value: 'clear', label: 'Clear' },
+                                    ]}
+                                    className="w-36"
+                                  />
+                                </div>
 
-                                <span className="text-xs font-medium text-txt-primary">Glass Blur</span>
-                                <input
-                                  type="range"
-                                  min={0}
-                                  max={32}
-                                  step={1}
-                                  value={glassBlur}
-                                  onChange={(e) => updateField('chromeGlassBlur', Number(e.target.value))}
-                                  style={{
-                                    background: `linear-gradient(to right, var(--accent-primary) ${glassBlurPct}%, var(--border-default) ${glassBlurPct}%)`,
-                                  }}
-                                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
-                                />
-                                <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
-                                  {glassBlur}px
-                                </span>
+                                <div className="grid grid-cols-[96px_1fr_44px] items-center gap-x-3 gap-y-3">
+                                  <span className="text-xs font-medium text-txt-primary">Opacity</span>
+                                  <input
+                                    type="range"
+                                    min={15}
+                                    max={95}
+                                    step={1}
+                                    value={glassOpacity}
+                                    onChange={(e) => updateField('chromeGlassOpacity', Number(e.target.value))}
+                                    style={{
+                                      background: `linear-gradient(to right, var(--accent-primary) ${glassOpPct}%, var(--border-default) ${glassOpPct}%)`,
+                                    }}
+                                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                                  />
+                                  <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                                    {glassOpacity}%
+                                  </span>
+
+                                  <span className="text-xs font-medium text-txt-primary">Blur</span>
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={32}
+                                    step={1}
+                                    value={glassBlur}
+                                    onChange={(e) => updateField('chromeGlassBlur', Number(e.target.value))}
+                                    style={{
+                                      background: `linear-gradient(to right, var(--accent-primary) ${glassBlurPct}%, var(--border-default) ${glassBlurPct}%)`,
+                                    }}
+                                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                                  />
+                                  <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                                    {glassBlur}px
+                                  </span>
+                                </div>
                               </div>
                             );
                           })()}
@@ -2970,19 +2995,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                 }}
                               />
                             )}
-                            <div className="relative z-10 px-3.5 py-2 rounded-xl bg-surface/90 backdrop-blur-md border border-border-def/80 shadow-sm flex items-center gap-2.5">
-                              <div className="w-7 h-7 rounded-lg bg-accent text-white flex items-center justify-center shrink-0">
-                                <Palette className="w-3.5 h-3.5" />
-                              </div>
-                              <div className="leading-tight">
-                                <div className="text-[11.5px] font-semibold text-txt-primary">
-                                  Workspace Surface
-                                </div>
-                                <div className="text-[10.5px] text-txt-muted">
-                                  Custom Image{draft.autoMatchThemeToBackground ? ' · Theme auto-matched' : ''}
-                                </div>
-                              </div>
-                            </div>
                           </div>
                         </div>
 
@@ -3020,7 +3032,54 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                             </div>
                           </div>
 
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-txt-primary">
+                                Tint Color
+                              </div>
+                              <div className="text-[11px] text-txt-muted mt-0.5">
+                                Color overlay blended over your background media.
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 px-2 py-1 rounded-lg border border-border-def bg-app-bg/40 shrink-0">
+                              <ColorPickerButton
+                                color={draft.backgroundImageTintColor ?? '#000000'}
+                                title="Background Tint Color"
+                                fieldKey="backgroundImageTintColor"
+                                activeKey={activeColorField?.fieldKey ?? null}
+                                onToggle={handleToggleColorField}
+                              />
+                              <span className="text-[11px] font-mono text-txt-primary uppercase">
+                                {(draft.backgroundImageTintColor || '#000000').slice(0, 7)}
+                              </span>
+                            </div>
+                          </div>
+
                           <div className="grid grid-cols-[96px_1fr_44px] items-center gap-x-3 gap-y-3.5">
+                            {/* Tint */}
+                            <span className="text-xs font-medium text-txt-primary">Tint</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={tintVal}
+                              onChange={(e) => {
+                                const tintOpacity = Number(e.target.value);
+                                applyCustomBgUpdate(
+                                  { backgroundImageTintOpacity: tintOpacity },
+                                  { backgroundImageTintOpacity: tintOpacity }
+                                );
+                              }}
+                              style={{
+                                background: `linear-gradient(to right, var(--accent-primary) ${tintVal}%, var(--border-default) ${tintVal}%)`,
+                              }}
+                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                            />
+                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                              {tintVal}%
+                            </span>
+
                             {/* Blur */}
                             <span className="text-xs font-medium text-txt-primary">Blur</span>
                             <input
@@ -3043,39 +3102,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                             />
                             <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
                               {blurVal}px
-                            </span>
-
-                            {/* Tint */}
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-medium text-txt-primary">Tint</span>
-                              <ColorPickerButton
-                                color={draft.backgroundImageTintColor ?? '#000000'}
-                                title="Background Tint Color"
-                                fieldKey="backgroundImageTintColor"
-                                activeKey={activeColorField?.fieldKey ?? null}
-                                onToggle={handleToggleColorField}
-                              />
-                            </div>
-                            <input
-                              type="range"
-                              min={0}
-                              max={100}
-                              step={1}
-                              value={tintVal}
-                              onChange={(e) => {
-                                const tintOpacity = Number(e.target.value);
-                                applyCustomBgUpdate(
-                                  { backgroundImageTintOpacity: tintOpacity },
-                                  { backgroundImageTintOpacity: tintOpacity }
-                                );
-                              }}
-                              style={{
-                                background: `linear-gradient(to right, var(--accent-primary) ${tintVal}%, var(--border-default) ${tintVal}%)`,
-                              }}
-                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
-                            />
-                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
-                              {tintVal}%
                             </span>
 
                             {/* Opacity */}
