@@ -49,7 +49,10 @@ export const VelaFooter: React.FC<VelaFooterProps> = ({
     if (!q) return TIMEZONE_OPTIONS;
     return TIMEZONE_OPTIONS.filter(
       (opt) =>
-        opt.label.toLowerCase().includes(q) || opt.value.toLowerCase().includes(q)
+        opt.city.toLowerCase().includes(q) ||
+        opt.offsetLabel.toLowerCase().includes(q) ||
+        opt.label.toLowerCase().includes(q) ||
+        opt.value.toLowerCase().includes(q)
     );
   }, [tzQuery]);
 
@@ -144,7 +147,7 @@ export const VelaFooter: React.FC<VelaFooterProps> = ({
                 type="text"
                 value={tzQuery}
                 onChange={(e) => setTzQuery(e.target.value)}
-                placeholder="Search IANA timezone (e.g. America/New_York)..."
+                placeholder="Search city or offset (e.g. Kolkata, UTC+5:30)..."
                 className="w-full h-7 bg-surface border border-border-def focus:border-accent rounded-lg pl-8 pr-7 text-[11px] text-txt-primary placeholder:text-txt-muted outline-none"
               />
               {tzQuery && (
@@ -177,14 +180,25 @@ export const VelaFooter: React.FC<VelaFooterProps> = ({
                       onChangeTimezone(opt.value);
                       setIsTzOpen(false);
                     }}
-                    className={`w-full text-left px-3 py-1.5 text-xs rounded-lg transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                    className={`w-full text-left px-3 py-1.5 text-xs rounded-lg transition-colors flex items-center justify-between gap-3 cursor-pointer ${
                       isSelected
                         ? 'bg-accent text-txt-inverse font-semibold shadow-xs'
-                        : 'text-txt-secondary hover:text-txt-primary hover:bg-surface-hover'
+                        : 'text-txt-primary hover:bg-surface-hover'
                     }`}
                   >
-                    <span className="truncate">{opt.label}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    <span className="flex items-center gap-1.5 min-w-0 truncate">
+                      {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                      <span className="truncate">{opt.city}</span>
+                    </span>
+                    {opt.offsetLabel && (
+                      <span
+                        className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                          isSelected ? 'text-txt-inverse/85' : 'text-txt-muted'
+                        }`}
+                      >
+                        {opt.offsetLabel}
+                      </span>
+                    )}
                   </button>
                 );
               })

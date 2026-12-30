@@ -1,8 +1,123 @@
 export interface TimezoneOption {
   label: string;
+  city: string;
+  offsetLabel: string;
   value: string; // 'exchange' | IANA identifier (e.g. 'UTC', 'America/New_York')
   offsetMinutes: number;
 }
+
+const LEGACY_TZ_ALIASES: Record<string, string> = {
+  'Asia/Calcutta': 'Asia/Kolkata',
+  'Asia/Saigon': 'Asia/Ho_Chi_Minh',
+  'Asia/Rangoon': 'Asia/Yangon',
+  'Asia/Katmandu': 'Asia/Kathmandu',
+  'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+};
+
+const CURATED_TIMEZONE_ENTRIES: ReadonlyArray<{
+  readonly city: string;
+  readonly value: string;
+}> = [
+  { city: 'UTC', value: 'UTC' },
+  { city: 'Exchange', value: 'exchange' },
+  { city: 'Honolulu', value: 'Pacific/Honolulu' },
+  { city: 'Anchorage', value: 'America/Anchorage' },
+  { city: 'Juneau', value: 'America/Juneau' },
+  { city: 'Los Angeles', value: 'America/Los_Angeles' },
+  { city: 'Denver', value: 'America/Denver' },
+  { city: 'Phoenix', value: 'America/Phoenix' },
+  { city: 'Vancouver', value: 'America/Vancouver' },
+  { city: 'Chicago', value: 'America/Chicago' },
+  { city: 'Mexico City', value: 'America/Mexico_City' },
+  { city: 'San Salvador', value: 'America/El_Salvador' },
+  { city: 'Bogota', value: 'America/Bogota' },
+  { city: 'Lima', value: 'America/Lima' },
+  { city: 'New York', value: 'America/New_York' },
+  { city: 'Toronto', value: 'America/Toronto' },
+  { city: 'Caracas', value: 'America/Caracas' },
+  { city: 'Halifax', value: 'America/Halifax' },
+  { city: 'Buenos Aires', value: 'America/Argentina/Buenos_Aires' },
+  { city: 'Santiago', value: 'America/Santiago' },
+  { city: 'Sao Paulo', value: 'America/Sao_Paulo' },
+  { city: 'Azores', value: 'Atlantic/Azores' },
+  { city: 'Casablanca', value: 'Africa/Casablanca' },
+  { city: 'Dublin', value: 'Europe/Dublin' },
+  { city: 'Lisbon', value: 'Europe/Lisbon' },
+  { city: 'London', value: 'Europe/London' },
+  { city: 'Reykjavik', value: 'Atlantic/Reykjavik' },
+  { city: 'Amsterdam', value: 'Europe/Amsterdam' },
+  { city: 'Belgrade', value: 'Europe/Belgrade' },
+  { city: 'Berlin', value: 'Europe/Berlin' },
+  { city: 'Bratislava', value: 'Europe/Bratislava' },
+  { city: 'Brussels', value: 'Europe/Brussels' },
+  { city: 'Budapest', value: 'Europe/Budapest' },
+  { city: 'Copenhagen', value: 'Europe/Copenhagen' },
+  { city: 'Lagos', value: 'Africa/Lagos' },
+  { city: 'Ljubljana', value: 'Europe/Ljubljana' },
+  { city: 'Luxembourg', value: 'Europe/Luxembourg' },
+  { city: 'Madrid', value: 'Europe/Madrid' },
+  { city: 'Malta', value: 'Europe/Malta' },
+  { city: 'Oslo', value: 'Europe/Oslo' },
+  { city: 'Paris', value: 'Europe/Paris' },
+  { city: 'Prague', value: 'Europe/Prague' },
+  { city: 'Rome', value: 'Europe/Rome' },
+  { city: 'Stockholm', value: 'Europe/Stockholm' },
+  { city: 'Tunis', value: 'Africa/Tunis' },
+  { city: 'Vienna', value: 'Europe/Vienna' },
+  { city: 'Warsaw', value: 'Europe/Warsaw' },
+  { city: 'Zagreb', value: 'Europe/Zagreb' },
+  { city: 'Zurich', value: 'Europe/Zurich' },
+  { city: 'Athens', value: 'Europe/Athens' },
+  { city: 'Bucharest', value: 'Europe/Bucharest' },
+  { city: 'Cairo', value: 'Africa/Cairo' },
+  { city: 'Helsinki', value: 'Europe/Helsinki' },
+  { city: 'Jerusalem', value: 'Asia/Jerusalem' },
+  { city: 'Johannesburg', value: 'Africa/Johannesburg' },
+  { city: 'Nicosia', value: 'Asia/Nicosia' },
+  { city: 'Riga', value: 'Europe/Riga' },
+  { city: 'Sofia', value: 'Europe/Sofia' },
+  { city: 'Tallinn', value: 'Europe/Tallinn' },
+  { city: 'Vilnius', value: 'Europe/Vilnius' },
+  { city: 'Bahrain', value: 'Asia/Bahrain' },
+  { city: 'Istanbul', value: 'Europe/Istanbul' },
+  { city: 'Kuwait', value: 'Asia/Kuwait' },
+  { city: 'Moscow', value: 'Europe/Moscow' },
+  { city: 'Nairobi', value: 'Africa/Nairobi' },
+  { city: 'Qatar', value: 'Asia/Qatar' },
+  { city: 'Riyadh', value: 'Asia/Riyadh' },
+  { city: 'Tehran', value: 'Asia/Tehran' },
+  { city: 'Dubai', value: 'Asia/Dubai' },
+  { city: 'Muscat', value: 'Asia/Muscat' },
+  { city: 'Kabul', value: 'Asia/Kabul' },
+  { city: 'Ashgabat', value: 'Asia/Ashgabat' },
+  { city: 'Astana', value: 'Asia/Almaty' },
+  { city: 'Karachi', value: 'Asia/Karachi' },
+  { city: 'Colombo', value: 'Asia/Colombo' },
+  { city: 'Kolkata', value: 'Asia/Kolkata' },
+  { city: 'Kathmandu', value: 'Asia/Kathmandu' },
+  { city: 'Dhaka', value: 'Asia/Dhaka' },
+  { city: 'Yangon', value: 'Asia/Yangon' },
+  { city: 'Bangkok', value: 'Asia/Bangkok' },
+  { city: 'Ho Chi Minh', value: 'Asia/Ho_Chi_Minh' },
+  { city: 'Jakarta', value: 'Asia/Jakarta' },
+  { city: 'Chongqing', value: 'Asia/Chongqing' },
+  { city: 'Hong Kong', value: 'Asia/Hong_Kong' },
+  { city: 'Kuala Lumpur', value: 'Asia/Kuala_Lumpur' },
+  { city: 'Manila', value: 'Asia/Manila' },
+  { city: 'Perth', value: 'Australia/Perth' },
+  { city: 'Shanghai', value: 'Asia/Shanghai' },
+  { city: 'Singapore', value: 'Asia/Singapore' },
+  { city: 'Taipei', value: 'Asia/Taipei' },
+  { city: 'Seoul', value: 'Asia/Seoul' },
+  { city: 'Tokyo', value: 'Asia/Tokyo' },
+  { city: 'Brisbane', value: 'Australia/Brisbane' },
+  { city: 'Adelaide', value: 'Australia/Adelaide' },
+  { city: 'Sydney', value: 'Australia/Sydney' },
+  { city: 'Norfolk Island', value: 'Pacific/Norfolk' },
+  { city: 'New Zealand', value: 'Pacific/Auckland' },
+  { city: 'Tokelau', value: 'Pacific/Fakaofo' },
+  { city: 'Chatham Islands', value: 'Pacific/Chatham' },
+];
 
 function getOffsetMinutesForZone(timeZone: string, date: Date): number {
   try {
@@ -36,50 +151,45 @@ function formatUtcPrefix(offsetMinutes: number): string {
 
 export function getSupportedTimezoneOptions(): TimezoneOption[] {
   const now = new Date();
-  let ianaList: string[] = [];
-
-  try {
-    const supportedValuesOf = (
-      Intl as unknown as { supportedValuesOf?: (key: string) => string[] }
-    ).supportedValuesOf;
-    if (typeof supportedValuesOf === 'function') {
-      ianaList = supportedValuesOf('timeZone');
+  return CURATED_TIMEZONE_ENTRIES.map(({ city, value }) => {
+    if (value === 'UTC') {
+      return {
+        city,
+        value,
+        offsetLabel: 'UTC',
+        offsetMinutes: 0,
+        label: 'UTC',
+      };
     }
-  } catch {
-    ianaList = [];
-  }
-
-  if (ianaList.length === 0) {
-    ianaList = ['UTC', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'];
-  }
-
-  const ianaOptions: TimezoneOption[] = ianaList.map((tz) => {
-    const offsetMinutes = getOffsetMinutesForZone(tz, now);
-    const prefix = formatUtcPrefix(offsetMinutes);
+    if (value === 'exchange') {
+      return {
+        city,
+        value,
+        offsetLabel: '',
+        offsetMinutes: 0,
+        label: 'Exchange',
+      };
+    }
+    const offsetMinutes = getOffsetMinutesForZone(value, now);
+    const offsetLabel = formatUtcPrefix(offsetMinutes);
     return {
-      value: tz,
+      city,
+      value,
+      offsetLabel,
       offsetMinutes,
-      label: tz === 'UTC' ? 'UTC' : `(${prefix}) ${tz.replace(/_/g, ' ')}`,
+      label: `(${offsetLabel}) ${city}`,
     };
   });
-
-  ianaOptions.sort((a, b) => {
-    if (a.offsetMinutes !== b.offsetMinutes) return a.offsetMinutes - b.offsetMinutes;
-    return a.value.localeCompare(b.value);
-  });
-
-  return [
-    { label: 'Exchange', value: 'exchange', offsetMinutes: 0 },
-    ...ianaOptions,
-  ];
 }
 
 export const TIMEZONE_OPTIONS: TimezoneOption[] = getSupportedTimezoneOptions();
 
 export function findTimezoneOption(value: string): TimezoneOption {
+  const canonical = LEGACY_TZ_ALIASES[value] ?? value;
   return (
-    TIMEZONE_OPTIONS.find((opt) => opt.value === value || opt.label === value) ??
-    TIMEZONE_OPTIONS[0]
+    TIMEZONE_OPTIONS.find(
+      (opt) => opt.value === canonical || opt.value === value || opt.city === value || opt.label === value
+    ) ?? TIMEZONE_OPTIONS[0]
   );
 }
 
