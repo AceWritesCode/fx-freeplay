@@ -238,3 +238,113 @@ export async function sampleEdgeLuminancesFromMediaUrl(
     bottom: avgLum(0, SIZE - strip, SIZE, strip),
   };
 }
+
+export interface ContrastingCandleColors {
+  bullColor: string;
+  bearColor: string;
+}
+
+function angularDistDeg(a: number, b: number): number {
+  const d = Math.abs((((a - b) % 360) + 540) % 360 - 180);
+  return d;
+}
+
+/**
+ * Picks two high-contrast, harmonious bullish/bearish candle colors derived from
+ * the background media while pushing both hues and lightness away from the image's
+ * dominant color so candles never camouflage into the wallpaper.
+ */
+export async function extractContrastingCandleColorsFromMediaUrl(
+  mediaUrl: string,
+  kind: 'image' | 'video' = 'image'
+): Promise<ContrastingCandleColors> {
+  const SIZE = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { bullColor: '#089981', bearColor: '#f23645' };
+
+  if (kind === 'video') {
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous';
+    video.muted = true;
+    video.playsInline = true;
+    video.src = mediaUrl;
+    await new Promise<void>((resolve, reject) => {
+      video.onloadeddata = () => resolve();
+      video.onerror = () => reject(new Error('Failed to load video frame'));
+    });
+    ctx.drawImage(video, 0, 0, SIZE, SIZE);
+  } else {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = mediaUrl;
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Failed to load image'));
+    });
+    ctx.drawImage(img, 0, 0, SIZE, SIZE);
+  }
+
+  const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
+  let totalLum = 0;
+  let count = 0;
+  let domSin = 0;
+  let domCos = 0;
+  let domWeight = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 128) continue;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    totalLum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    count += 1;
+
+    const [h, s, l] = rgbToHsl(r, g, b);
+    const w = s * (1 - Math.abs(l - 0.5) * 1.3);
+    if (w > 0.05) {
+      const rad = (h * Math.PI) / 180;
+      domSin += Math.sin(rad) * w;
+      domCos += Math.cos(rad) * w;
+      domWeight += w;
+    }
+  }
+
+  const avgLum = count > 0 ? totalLum / count : 0.3;
+  const bgHue = domWeight > 0 ? ((Math.atan2(domSin, domCos) * 180) / Math.PI + 360) % 360 : 210;
+  const isDarkBg = avgLum < 0.52;
+
+  // Choose a bull hue well-separated from the background hue (prefer cool-green/cyan family),
+  // and a bear hue strongly contrasting both the bull hue and the background hue (warm-red/coral/magenta family).
+  const candidatePairs: ReadonlyArray<[number, number]> = [
+    [164, 352], // Emerald & Crimson
+    [186, 12],  // Cyan & Coral
+    [142, 326], // Mint & Magenta
+    [198, 28],  // Sky-Teal & Burnt Orange
+  ];
+
+  let bestPair: [number, number] = candidatePairs[0];
+  let bestScore = -1;
+  for (const [bH, rH] of candidatePairs) {
+    const score =
+      Math.min(angularDistDeg(bH, bgHue), angularDistDeg(rH, bgHue)) +
+      0.25 * (angularDistDeg(bH, bgHue) + angularDistDeg(rH, bgHue));
+    if (score > bestScore) {
+      bestScore = score;
+      bestPair = [bH, rH];
+    }
+  }
+
+  const [bullHue, bearHue] = bestPair;
+  // Strong lightness separation so candles pop unmistakably on both dark and light wallpapers
+  const bullColor = isDarkBg
+    ? hslToHex(bullHue, 0.78, 0.58)
+    : hslToHex(bullHue, 0.80, 0.32);
+  const bearColor = isDarkBg
+    ? hslToHex(bearHue, 0.86, 0.62)
+    : hslToHex(bearHue, 0.82, 0.40);
+
+  return { bullColor, bearColor };
+}

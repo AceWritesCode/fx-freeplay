@@ -41,7 +41,10 @@ import { AppContext } from '@v2/shell/useAppContext';
 import { colorWithAlpha } from '@v2/theme/tokens';
 import { formatTimestampInTimezone, findTimezoneOption } from '../state/timezones';
 import { CaptureSettingsTab } from '../capture/CaptureSettingsViews';
-import { extractThemePaletteFromMediaUrl } from './mediaThemeExtractor';
+import {
+  extractContrastingCandleColorsFromMediaUrl,
+  extractThemePaletteFromMediaUrl,
+} from './mediaThemeExtractor';
 import { VelaCheckbox } from '../components/VelaCheckbox';
 import { VelaColorPicker } from '../components/VelaColorPicker';
 import {
@@ -2828,6 +2831,65 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                           </button>
                         </div>
 
+                        {/* Match Candle Colors button (contrast-safe pair derived from media) */}
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Match candle colors to media
+                            </div>
+                            <div className="text-[11px] text-txt-muted mt-0.5">
+                              Pick two high-contrast bullish &amp; bearish colors that stand out from your background.
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={!bgMediaPreviewUrl}
+                            onClick={async () => {
+                              if (!bgMediaPreviewUrl) return;
+                              setBgMediaError(null);
+                              try {
+                                const { bullColor, bearColor } =
+                                  await extractContrastingCandleColorsFromMediaUrl(
+                                    bgMediaPreviewUrl,
+                                    draft.backgroundImageKind === 'video' ? 'video' : 'image'
+                                  );
+                                setDraft((prev) => {
+                                  const next: ChartSettingsState = {
+                                    ...prev,
+                                    bullColor,
+                                    bearColor,
+                                    bullBorderColor: bullColor,
+                                    bearBorderColor: bearColor,
+                                    bullWickColor: bullColor,
+                                    bearWickColor: bearColor,
+                                  };
+                                  onApply(next, draftCapture);
+                                  return next;
+                                });
+                              } catch (err) {
+                                setBgMediaError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not extract candle colors from media.'
+                                );
+                              }
+                            }}
+                            className="h-8 px-3 rounded-lg border border-border-def bg-surface hover:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed text-txt-primary text-xs font-semibold flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors shrink-0"
+                          >
+                            <span className="inline-flex items-center gap-1">
+                              <span
+                                className="w-2.5 h-2.5 rounded-sm border border-black/15"
+                                style={{ backgroundColor: draft.bullColor }}
+                              />
+                              <span
+                                className="w-2.5 h-2.5 rounded-sm border border-black/15"
+                                style={{ backgroundColor: draft.bearColor }}
+                              />
+                            </span>
+                            <span>Match Candles</span>
+                          </button>
+                        </div>
+
                         <div className="border-t border-border-sub" />
 
                         {/* App Backdrop Mode: Color Theme vs Full App Glass */}
@@ -2952,38 +3014,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                   <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
                                     {glassBlur}px
                                   </span>
-                                </div>
-
-                                <div className="flex items-center justify-between gap-4 pt-1 border-t border-border-sub/70">
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-medium text-txt-primary">
-                                      Apply to modals, menus &amp; popovers
-                                    </div>
-                                    <div className="text-[11px] text-txt-muted mt-0.5">
-                                      Extend the material effect to Settings, tool flyouts, dropdowns, and dialogs.
-                                    </div>
-                                  </div>
-                                  <button
-                                    type="button"
-                                    role="switch"
-                                    aria-checked={Boolean(draft.chromeApplyToAllSurfaces)}
-                                    aria-label="Apply to modals, menus and popovers"
-                                    onClick={() =>
-                                      updateField(
-                                        'chromeApplyToAllSurfaces',
-                                        !Boolean(draft.chromeApplyToAllSurfaces)
-                                      )
-                                    }
-                                    className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
-                                      draft.chromeApplyToAllSurfaces ? 'bg-accent' : 'bg-border-def'
-                                    }`}
-                                  >
-                                    <span
-                                      className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                                        draft.chromeApplyToAllSurfaces ? 'translate-x-4' : 'translate-x-0'
-                                      }`}
-                                    />
-                                  </button>
                                 </div>
                               </div>
                             );
