@@ -1687,6 +1687,16 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         onCancelRefresh={() => void ws.cancelRefreshChart()}
         isRefreshing={ws.isRefreshing}
         hasActiveDataset={ws.hasActiveDataset}
+        isReplayMode={ws.isReplayMode}
+        onToggleReplayMode={() => {
+          if (ws.isReplayMode) {
+            handleReplayStop();
+          } else {
+            ws.setIsReplayMode(true);
+            ws.setIsSelectingCutPoint(true);
+            ws.setReplayAutoShift(true);
+          }
+        }}
         onSelectLayout={(nextLayout) => {
           if (!isLegacyArchitecture) {
             void unifiedRuntime.selectLayout(nextLayout);
@@ -2182,6 +2192,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
               });
             }
           }}
+          isPineEditorOpen={isPineEditorOpen}
+          onTogglePineEditor={() => setIsPineEditorOpen((v) => !v)}
         />
       </div>
 
@@ -2244,21 +2256,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       {/* Bottom Vela Footer: Always fits inside viewport below TitleBar */}
       <VelaFooter
         timezone={ws.timezone}
-        isReplayMode={ws.isReplayMode}
+        timeFormat={ws.chartSettings.timeFormat}
         onChangeTimezone={(tz) => {
           ws.setTimezone(tz);
         }}
-        onToggleReplayMode={() => {
-          if (ws.isReplayMode) {
-            handleReplayStop();
-          } else {
-            ws.setIsReplayMode(true);
-            ws.setIsSelectingCutPoint(true);
-            ws.setReplayAutoShift(true);
-          }
-        }}
-        isPineEditorOpen={isPineEditorOpen}
-        onTogglePineEditor={() => setIsPineEditorOpen((v) => !v)}
       />
 
       {/* Vela Modals (MT5-Only Data Architecture) */}

@@ -8,7 +8,7 @@ import type {
   WatchlistItem,
 } from '../types/workspace';
 import { VelaObjectTreePanel } from './VelaObjectTreePanel';
-import { PanelsLayersIcon, WatchlistTvIcon } from '../components/ToolIcons';
+import { PanelsLayersIcon, PineEditorTvIcon, WatchlistTvIcon } from '../components/ToolIcons';
 
 interface VelaRightSidebarProps {
   activeTab: RightSidebarTab | null;
@@ -32,6 +32,8 @@ interface VelaRightSidebarProps {
   chartKey?: string;
   onOpenIndicatorSettings?: (handle: IndicatorHandle) => void;
   onEditIndicatorCode?: (handle: IndicatorHandle) => void;
+  isPineEditorOpen?: boolean;
+  onTogglePineEditor?: () => void;
 }
 
 export const VelaRightSidebar: React.FC<VelaRightSidebarProps> = ({
@@ -56,6 +58,8 @@ export const VelaRightSidebar: React.FC<VelaRightSidebarProps> = ({
   chartKey,
   onOpenIndicatorSettings,
   onEditIndicatorCode,
+  isPineEditorOpen = false,
+  onTogglePineEditor,
 }) => {
   const [isResizingRightPanel, setIsResizingRightPanel] = useState(false);
 
@@ -272,6 +276,24 @@ export const VelaRightSidebar: React.FC<VelaRightSidebarProps> = ({
         >
           <PanelsLayersIcon className="w-[22px] h-[22px]" />
         </button>
+
+        {onTogglePineEditor && (
+          <button
+            type="button"
+            onClick={onTogglePineEditor}
+            data-testid="pine-editor-toggle"
+            aria-pressed={isPineEditorOpen}
+            className={`w-[33px] h-[33px] rounded-md transition-all flex items-center justify-center outline-none cursor-pointer ${
+              isPineEditorOpen
+                ? 'bg-accent-muted text-accent'
+                : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
+            title="Pine Editor"
+            aria-label="Toggle Pine Editor"
+          >
+            <PineEditorTvIcon className="w-[22px] h-[22px]" />
+          </button>
+        )}
       </div>
     </div>
   );

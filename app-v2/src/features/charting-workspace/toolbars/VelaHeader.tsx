@@ -9,6 +9,7 @@ import {
   DatabaseTvIcon,
   LayoutGridTvIcon,
   RefreshTvIcon,
+  ReplayStepBackIcon,
   SearchTvIcon,
   SettingsTvIcon,
 } from '../components/ToolIcons';
@@ -69,6 +70,8 @@ interface VelaHeaderProps {
   onOpenSettings: () => void;
   multiChartInterface?: 'custom' | 'vela_native';
   onOpenNativeLayoutPicker?: (triggerEl: HTMLElement) => void;
+  isReplayMode?: boolean;
+  onToggleReplayMode?: () => void;
 }
 
 type OpenMenu = 'tf' | 'style' | 'layout' | null;
@@ -103,6 +106,8 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   onOpenSettings,
   multiChartInterface = 'custom',
   onOpenNativeLayoutPicker,
+  isReplayMode = false,
+  onToggleReplayMode,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [favoriteTimeframes, setFavoriteTimeframes] = useState<string[]>(() =>
@@ -302,8 +307,26 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
         </button>
       </div>
 
-      {/* Right: Layout Grid + Capture (Original single Camera icon) + Data Management + Settings */}
+      {/* Right: Replay + Layout Grid + Capture + Data Management + Settings */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {onToggleReplayMode && (
+          <button
+            type="button"
+            onClick={onToggleReplayMode}
+            data-testid="header-replay-button"
+            aria-pressed={isReplayMode}
+            className={`h-8 px-2 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+              isReplayMode
+                ? 'bg-accent-muted border-accent text-accent'
+                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
+            title={isReplayMode ? 'Exit Bar Replay' : 'Bar Replay'}
+          >
+            <ReplayStepBackIcon className="w-[18px] h-[18px]" />
+            <span className="hidden xl:inline">Replay</span>
+          </button>
+        )}
+
         <div className="relative">
           <button
             type="button"

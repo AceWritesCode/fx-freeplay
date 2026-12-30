@@ -523,6 +523,14 @@ export const ChevronRightTvIcon: React.FC<{ className?: string }> = ({
   </svg>
 );
 
+export const PineEditorTvIcon: React.FC<{ className?: string }> = ({
+  className = 'w-full h-full text-current',
+}) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" className={className} fill="currentColor" aria-hidden="true">
+    <path d="M10.5 7.5a2 2 0 0 0-2 2v2.4c0 .9-.5 1.7-1.3 2.1.8.4 1.3 1.2 1.3 2.1v2.4a2 2 0 0 0 2 2h1v1h-1a3 3 0 0 1-3-3v-2.4c0-.8-.5-1.5-1.2-1.6l-.3-.06v-.88l.3-.06c.7-.1 1.2-.8 1.2-1.6V9.5a3 3 0 0 1 3-3h1v1h-1Zm7 0h-1v-1h1a3 3 0 0 1 3 3v2.4c0 .8.5 1.5 1.2 1.6l.3.06v.88l-.3.06c-.7.1-1.2.8-1.2 1.6v2.4a3 3 0 0 1-3 3h-1v-1h1a2 2 0 0 0 2-2v-2.4c0-.9.5-1.7 1.3-2.1-.8-.4-1.3-1.2-1.3-2.1V9.5a2 2 0 0 0-2-2Z" />
+  </svg>
+);
+
 export const LayoutMiniIcon: React.FC<{ layoutType: LayoutType }> = ({ layoutType }) => {
   switch (layoutType) {
     case '1':

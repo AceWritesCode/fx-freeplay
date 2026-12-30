@@ -312,7 +312,7 @@ export const ReplayToolbar: React.FC<ReplayToolbarProps> = ({
         const nextY = Math.max(8, Math.min(maxY, origin.origY + dy));
 
         // Snap zone: stable viewport threshold near bottom footer (no layout-shift flicker)
-        const footerTopApprox = window.innerHeight - 40;
+        const footerTopApprox = window.innerHeight - 36;
         const dockThresholdY = footerTopApprox - 38;
         const shouldDock = mv.clientY >= dockThresholdY;
         origin.docking = shouldDock;
@@ -655,10 +655,10 @@ export const ReplayToolbar: React.FC<ReplayToolbarProps> = ({
       <div
         ref={toolbarRef}
         data-testid="replay-toolbar-docked"
-        className="h-9 min-h-9 w-full bg-surface border-t border-border-def flex items-center justify-between px-2 gap-2 z-20 select-none flex-shrink-0"
+        className="h-9 min-h-9 w-full bg-surface border-t border-border-def grid grid-cols-[1fr_auto_1fr] items-center px-2 gap-2 z-20 select-none flex-shrink-0"
       >
         {/* Left: Undock grip + Replay timestamp / remaining bars */}
-        <div className="flex items-center gap-1 min-w-0">
+        <div className="flex items-center gap-1 min-w-0 justify-start">
           <div
             onMouseDown={handleDockedGripDown}
             className="w-[22px] h-[28px] flex items-center justify-center cursor-grab active:cursor-grabbing text-txt-muted/75 hover:text-txt-primary transition-colors shrink-0"
@@ -670,10 +670,13 @@ export const ReplayToolbar: React.FC<ReplayToolbarProps> = ({
           {renderDatePickerButton(false)}
         </div>
 
-        {/* Right: Replay Controls */}
-        <div className="flex items-center overflow-x-auto no-scrollbar">
+        {/* Center: Replay Controls */}
+        <div className="flex items-center justify-center overflow-x-auto no-scrollbar">
           {renderControls(false)}
         </div>
+
+        {/* Right spacer to keep controls truly centered */}
+        <div aria-hidden="true" className="min-w-0" />
       </div>
     );
   }

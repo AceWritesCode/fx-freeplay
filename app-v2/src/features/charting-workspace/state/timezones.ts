@@ -112,6 +112,33 @@ export function formatTimestampInTimezone(
   }
 }
 
+export function formatLiveClockInTimezone(
+  date: Date,
+  timezoneValue: string,
+  timeFormat: '12h' | '24h' = '12h'
+): string {
+  const isCustomZone = Boolean(timezoneValue && timezoneValue !== 'exchange');
+  const resolvedZone = isCustomZone
+    ? timezoneValue
+    : Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+  try {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: resolvedZone,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: timeFormat === '12h',
+    });
+    const timeStr = formatter.format(date);
+    const offsetMinutes = getOffsetMinutesForZone(resolvedZone, date);
+    const utcSuffix = formatUtcPrefix(offsetMinutes);
+    return `${timeStr} ${utcSuffix}`;
+  } catch {
+    return date.toISOString().slice(11, 19) + ' UTC';
+  }
+}
+
 /**
  * Maps a UTC offset (in minutes) to an authoritative canonical IANA timezone.
  * Prioritizes standard broker server zones (e.g. Europe/Athens for UTC+2/UTC+3 forex servers).
