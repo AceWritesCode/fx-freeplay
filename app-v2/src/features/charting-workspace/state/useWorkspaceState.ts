@@ -44,6 +44,12 @@ import {
   type ChartHistoryUiState,
 } from './chartHistoryController.ts';
 import {
+  SHORTCUT_DEFINITIONS,
+  loadShortcutBindings,
+  matchesShortcutEvent,
+  subscribeShortcutBindings,
+} from '../settings/shortcutsConfig.ts';
+import {
   DrawingHistorySession,
   removeAllDrawingsWithHistory,
   type DrawingHistoryChartLike,
@@ -2303,8 +2309,13 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     };
   }, [activeChartInstance]);
 
-  // Central chart keyboard shortcuts (Undo/Redo, Ctrl+K, Alt+T/H/J/V/F/B/N, Escape)
+  // Central chart keyboard shortcuts (configurable via Shortcuts tab)
   useEffect(() => {
+    let shortcutBindings = loadShortcutBindings();
+    const unsubShortcuts = subscribeShortcutBindings(() => {
+      shortcutBindings = loadShortcutBindings();
+    });
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isEditableEventTarget(e.target) || e.isComposing) {
         return;
@@ -2315,7 +2326,15 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         doc: typeof document !== 'undefined' ? document : null,
       });
 
-      const historyAction = matchHistoryShortcut(e);
+      const undoMatch = matchesShortcutEvent(e, shortcutBindings.undo);
+      const redoMatch = matchesShortcutEvent(e, shortcutBindings.redo);
+      const historyAction = undoMatch
+        ? 'undo'
+        : redoMatch
+        ? 'redo'
+        : shortcutBindings.undo === 'Ctrl+Z' && shortcutBindings.redo === 'Ctrl+Y'
+        ? matchHistoryShortcut(e)
+        : null;
       if (historyAction) {
         // Always consume global Undo/Redo shortcuts on non-editable targets so
         // Vela's internal DrawingKeys / keymap handlers never run behind our back
@@ -2339,7 +2358,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (matchesShortcutEvent(e, shortcutBindings.symbolSearch)) {
         e.preventDefault();
         openSymbolSearch('chart', '');
         return;
@@ -2353,6 +2372,20 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return;
       }
 
+      for (const def of SHORTCUT_DEFINITIONS) {
+        if (!def.toolId) continue;
+        const binding = shortcutBindings[def.id];
+        if (!binding) continue;
+        if (matchesShortcutEvent(e, binding)) {
+          const tool = VELA_DRAWING_TOOLS.find((item) => item.id === def.toolId);
+          if (tool) {
+            e.preventDefault();
+            handleSelectTool(tool.group, tool.id);
+            return;
+          }
+        }
+      }
+
       if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
         openSymbolSearch('chart', e.key.toUpperCase());
@@ -2364,31 +2397,13 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         openTimeframeSearch(e.key);
         return;
       }
-
-      if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        const keyUpper = e.key.toUpperCase();
-        const shortcutMap: Record<string, string> = {
-          T: 'trendline',
-          H: 'hline',
-          J: 'hray',
-          V: 'vline',
-          F: 'fibretracement',
-          B: 'box',
-          N: 'text',
-        };
-        const toolId = shortcutMap[keyUpper];
-        if (toolId) {
-          const tool = VELA_DRAWING_TOOLS.find((item) => item.id === toolId);
-          if (tool) {
-            e.preventDefault();
-            handleSelectTool(tool.group, tool.id);
-          }
-        }
-      }
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
+    return () => {
+      unsubShortcuts();
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
   }, [activeModal, handleSelectTool, openSymbolSearch, openTimeframeSearch, pendingDeleteSymbol]);
 
   const getSlotDataset = useCallback(
