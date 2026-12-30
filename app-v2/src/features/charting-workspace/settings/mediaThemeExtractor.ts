@@ -299,6 +299,13 @@ export async function extractContrastingCandleColorsFromMediaUrl(
   let domCos = 0;
   let domWeight = 0;
 
+  // Bucket saturated pixels into 18 hue bins (20° each) to discover the media's real accent palette
+  const BINS = 18;
+  const binWeight = new Array<number>(BINS).fill(0);
+  const binSin = new Array<number>(BINS).fill(0);
+  const binCos = new Array<number>(BINS).fill(0);
+  const binSat = new Array<number>(BINS).fill(0);
+
   for (let i = 0; i < data.length; i += 4) {
     if (data[i + 3] < 128) continue;
     const r = data[i];
@@ -309,11 +316,17 @@ export async function extractContrastingCandleColorsFromMediaUrl(
 
     const [h, s, l] = rgbToHsl(r, g, b);
     const w = s * (1 - Math.abs(l - 0.5) * 1.3);
-    if (w > 0.05) {
+    if (w > 0.04) {
       const rad = (h * Math.PI) / 180;
       domSin += Math.sin(rad) * w;
       domCos += Math.cos(rad) * w;
       domWeight += w;
+
+      const bin = Math.floor((h % 360) / (360 / BINS));
+      binWeight[bin] += w;
+      binSin[bin] += Math.sin(rad) * w;
+      binCos[bin] += Math.cos(rad) * w;
+      binSat[bin] += s * w;
     }
   }
 
@@ -321,34 +334,108 @@ export async function extractContrastingCandleColorsFromMediaUrl(
   const bgHue = domWeight > 0 ? ((Math.atan2(domSin, domCos) * 180) / Math.PI + 360) % 360 : 210;
   const isDarkBg = avgLum < 0.52;
 
-  // Choose a bull hue well-separated from the background hue (prefer cool-green/cyan family),
-  // and a bear hue strongly contrasting both the bull hue and the background hue (warm-red/coral/magenta family).
-  const candidatePairs: ReadonlyArray<[number, number]> = [
-    [164, 352], // Emerald & Crimson
-    [186, 12],  // Cyan & Coral
-    [142, 326], // Mint & Magenta
-    [198, 28],  // Sky-Teal & Burnt Orange
-  ];
+  // Collect distinct dominant/accent hues directly from the image
+  const mediaHues: Array<{ hue: number; sat: number; weight: number }> = [];
+  for (let i = 0; i < BINS; i += 1) {
+    if (binWeight[i] <= 0) continue;
+    const hue = ((Math.atan2(binSin[i], binCos[i]) * 180) / Math.PI + 360) % 360;
+    const sat = clamp(binSat[i] / binWeight[i], 0.55, 0.9);
+    mediaHues.push({ hue, sat, weight: binWeight[i] });
+  }
+  mediaHues.sort((a, b) => b.weight - a.weight);
 
-  const rankedPairs = candidatePairs
-    .map((pair) => {
-      const [bH, rH] = pair;
-      const score =
-        Math.min(angularDistDeg(bH, bgHue), angularDistDeg(rH, bgHue)) +
-        0.25 * (angularDistDeg(bH, bgHue) + angularDistDeg(rH, bgHue));
-      return { pair, score };
-    })
-    .sort((a, b) => b.score - a.score);
+  const distinctMediaHues: Array<{ hue: number; sat: number }> = [];
+  for (const mh of mediaHues) {
+    if (distinctMediaHues.every((d) => angularDistDeg(d.hue, mh.hue) >= 22)) {
+      distinctMediaHues.push({ hue: mh.hue, sat: mh.sat });
+    }
+    if (distinctMediaHues.length >= 6) break;
+  }
 
-  const safeIdx = Math.abs(Math.floor(variantIndex)) % rankedPairs.length;
-  const [bullHue, bearHue] = rankedPairs[safeIdx].pair;
+  // Always derive complementary & split-complementary accent hues from the image so even monochrome photos yield rich distinct pairs
+  const seedHues: Array<{ hue: number; sat: number }> = [...distinctMediaHues];
+  const baseHueList = distinctMediaHues.length > 0 ? distinctMediaHues : [{ hue: bgHue, sat: 0.72 }];
+  for (const base of baseHueList.slice(0, 3)) {
+    for (const shift of [180, 150, 210, 120, 240, 60, 300]) {
+      const shifted = (base.hue + shift) % 360;
+      if (seedHues.every((d) => angularDistDeg(d.hue, shifted) >= 20)) {
+        seedHues.push({ hue: shifted, sat: clamp(base.sat, 0.62, 0.88) });
+      }
+      if (seedHues.length >= 12) break;
+    }
+    if (seedHues.length >= 12) break;
+  }
+
+  // Build distinct high-contrast (bull, bear) pairs derived from the media's hue set
+  interface HuePairCandidate {
+    bullHue: number;
+    bearHue: number;
+    bullSat: number;
+    bearSat: number;
+    score: number;
+  }
+
+  const pairCandidates: HuePairCandidate[] = [];
+  for (let i = 0; i < seedHues.length; i += 1) {
+    for (let j = i + 1; j < seedHues.length; j += 1) {
+      const a = seedHues[i];
+      const b = seedHues[j];
+      const pairDist = angularDistDeg(a.hue, b.hue);
+      if (pairDist < 75) continue;
+
+      const minBgDist = Math.min(angularDistDeg(a.hue, bgHue), angularDistDeg(b.hue, bgHue));
+      if (minBgDist < 28) continue;
+
+      // Deduplicate visually similar pairs
+      const isDup = pairCandidates.some(
+        (p) =>
+          (angularDistDeg(p.bullHue, a.hue) < 22 && angularDistDeg(p.bearHue, b.hue) < 22) ||
+          (angularDistDeg(p.bullHue, b.hue) < 22 && angularDistDeg(p.bearHue, a.hue) < 22)
+      );
+      if (isDup) continue;
+
+      // Orient the pair so bull feels slightly cooler/greener-cyan when possible, while keeping image variety
+      const aCoolness = -angularDistDeg(a.hue, 155);
+      const bCoolness = -angularDistDeg(b.hue, 155);
+      const [bull, bear] = aCoolness >= bCoolness ? [a, b] : [b, a];
+
+      // Favor pairs where both colors are real/harmonious with the image AND stand out sharply from bgHue & each other
+      const mediaBonus =
+        (i < distinctMediaHues.length ? 24 : 0) + (j < distinctMediaHues.length ? 24 : 0);
+      const score = minBgDist * 1.15 + pairDist * 0.45 + mediaBonus;
+      pairCandidates.push({
+        bullHue: bull.hue,
+        bearHue: bear.hue,
+        bullSat: clamp(bull.sat, 0.68, 0.9),
+        bearSat: clamp(bear.sat, 0.72, 0.92),
+        score,
+      });
+    }
+  }
+
+  pairCandidates.sort((a, b) => b.score - a.score);
+
+  // Fallback only if image is completely flat grayscale
+  const finalPairs: HuePairCandidate[] =
+    pairCandidates.length > 0
+      ? pairCandidates.slice(0, 12)
+      : [
+          { bullHue: 164, bearHue: 352, bullSat: 0.78, bearSat: 0.84, score: 100 },
+          { bullHue: 186, bearHue: 12, bullSat: 0.78, bearSat: 0.84, score: 95 },
+          { bullHue: 142, bearHue: 326, bullSat: 0.78, bearSat: 0.84, score: 90 },
+          { bullHue: 204, bearHue: 32, bullSat: 0.78, bearSat: 0.84, score: 85 },
+        ];
+
+  const safeIdx = Math.abs(Math.floor(variantIndex)) % finalPairs.length;
+  const chosen = finalPairs[safeIdx];
+
   // Strong lightness separation so candles pop unmistakably on both dark and light wallpapers
   const bullColor = isDarkBg
-    ? hslToHex(bullHue, 0.78, 0.58)
-    : hslToHex(bullHue, 0.80, 0.32);
+    ? hslToHex(chosen.bullHue, chosen.bullSat, 0.58)
+    : hslToHex(chosen.bullHue, chosen.bullSat, 0.34);
   const bearColor = isDarkBg
-    ? hslToHex(bearHue, 0.86, 0.62)
-    : hslToHex(bearHue, 0.82, 0.40);
+    ? hslToHex(chosen.bearHue, chosen.bearSat, 0.62)
+    : hslToHex(chosen.bearHue, chosen.bearSat, 0.40);
 
   return { bullColor, bearColor };
 }
