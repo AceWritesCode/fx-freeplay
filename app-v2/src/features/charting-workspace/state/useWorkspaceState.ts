@@ -319,13 +319,31 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   const [drawingsLocked, setDrawingsLocked] = useState(false);
   const [drawingsHidden, setDrawingsHidden] = useState(false);
   const [showFavoritesBar, setShowFavoritesBar] = useState(false);
-  const [favoriteTools, setFavoriteTools] = useState<string[]>([
-    'trendline',
-    'hline',
-    'fibretracement',
-    'box',
-    'text',
-  ]);
+  const [favoriteTools, setFavoriteTools] = useState<string[]>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem('fx_v2_favorite_drawing_tools_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed.filter((id): id is string => typeof id === 'string');
+          }
+        }
+      }
+    } catch {
+      /* ignore localStorage access failure */
+    }
+    return ['trendline', 'hline', 'fibretracement', 'box', 'text'];
+  });
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('fx_v2_favorite_drawing_tools_v1', JSON.stringify(favoriteTools));
+      }
+    } catch {
+      /* ignore localStorage write failure */
+    }
+  }, [favoriteTools]);
   const externalShortcutHandlersRef = useRef<{
     onOpenIndicators?: () => void;
     onRefreshChart?: () => void;

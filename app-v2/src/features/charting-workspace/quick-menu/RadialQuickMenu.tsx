@@ -47,6 +47,7 @@ import {
   type RadialMenuConfig,
 } from './radialMenuConfig';
 import { isEditableEventTarget } from '../state/chartHistoryController';
+import { DrawingGroupIcon } from '../components/ToolIcons';
 
 export interface RadialQuickMenuProps {
   disabled?: boolean;
@@ -238,6 +239,28 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
           };
 
         case 'favTools': {
+          const validFavMetas = props.favoriteTools
+            .map((id) => toolById.get(id))
+            .filter((m): m is { readonly id: string; readonly name: string; readonly group: string } => Boolean(m));
+
+          const makeToolItem = (meta: { readonly id: string; readonly name: string; readonly group: string }): RadialActionItem => ({
+            id: `tool_${meta.id}`,
+            label: shortToolLabel(meta.name),
+            subLabel: meta.name,
+            Icon: ({ className }) => (
+              <DrawingGroupIcon
+                group={meta.group as any}
+                toolId={meta.id}
+                size={18}
+                className={className}
+              />
+            ),
+            onSelect: () => propsRef.current.onSelectTool(meta.group, meta.id),
+          });
+
+          const primaryFavs = validFavMetas.slice(0, 8);
+          const overflowFavs = validFavMetas.slice(8, 20);
+
           const favItems: RadialActionItem[] = [
             {
               id: 'tool_cursor',
@@ -246,18 +269,19 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
               Icon: Crosshair,
               onSelect: () => propsRef.current.onSelectCursor(),
             },
+            ...primaryFavs.map(makeToolItem),
           ];
-          for (const id of props.favoriteTools.slice(0, 10)) {
-            const meta = toolById.get(id);
-            if (!meta) continue;
+
+          if (overflowFavs.length > 0) {
             favItems.push({
-              id: `tool_${meta.id}`,
-              label: shortToolLabel(meta.name),
-              subLabel: meta.name,
-              Icon: Star,
-              onSelect: () => propsRef.current.onSelectTool(meta.group, meta.id),
+              id: 'tool_more',
+              label: 'More',
+              subLabel: `${overflowFavs.length} more favorites`,
+              Icon: ChevronRight,
+              children: overflowFavs.map(makeToolItem),
             });
           }
+
           return {
             id: cat.id,
             label: 'Fav Tools',
@@ -748,12 +772,13 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             />
           )}
 
-          {/* Ring 3 (Overflow symbols / 3rd layer) */}
+          {/* Ring 3 (Overflow symbols / favorite tools) */}
           {ring3Items.map((item, idx) => {
             const slice = ring3Slices[idx];
             if (!slice) return null;
             const isHov = hoveredRing3 === idx;
             const midPt = polarToCartesian(SVG_MID, SVG_MID, (R3_INNER + R3_OUTER) / 2, slice.midDeg);
+            const Icon = item.Icon;
             return (
               <g key={`r3-${item.id}`}>
                 <path
@@ -762,9 +787,24 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                   stroke={isHov ? 'transparent' : item.isActive ? 'var(--accent-primary)' : 'var(--border-subdued)'}
                   strokeWidth={1}
                 />
+                {Icon ? (
+                  <foreignObject x={midPt.x - 10} y={midPt.y - 16} width={20} height={18}>
+                    <div className="w-full h-full flex items-center justify-center">
+                      <Icon
+                        className={`w-3.5 h-3.5 ${
+                          isHov
+                            ? 'text-txt-inverse'
+                            : item.isActive
+                            ? 'text-accent'
+                            : 'text-txt-secondary'
+                        }`}
+                      />
+                    </div>
+                  </foreignObject>
+                ) : null}
                 <text
                   x={midPt.x}
-                  y={midPt.y}
+                  y={Icon ? midPt.y + 9 : midPt.y}
                   textAnchor="middle"
                   dominantBaseline="central"
                   fill={isHov ? 'var(--text-inverse)' : item.isActive ? 'var(--accent-primary)' : 'var(--text-primary)'}
