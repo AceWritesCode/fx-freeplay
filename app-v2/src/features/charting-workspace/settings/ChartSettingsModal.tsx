@@ -9,8 +9,10 @@ import {
   Clock,
   Compass,
   Crosshair,
+  Eye,
   GripHorizontal,
   HelpCircle,
+  ImagePlus,
   Info,
   Keyboard,
   Move,
@@ -2546,318 +2548,438 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Choose Solid, Gradient, or Transparent background for the chart canvas">
-                      <span>Background</span>
-                    </Tooltip>
-                    <div className="flex items-center gap-2.5">
-                      <Select
-                        value={draft.backgroundType}
-                        onChange={(val) => {
-                          const bgType = val as ChartSettingsState['backgroundType'];
-                          const current = latestDraftRef.current;
-                          const stop = current.backgroundGradientStop || '#1e222d';
-                          const layoutBg = bgType === 'None' ? '#131722' : current.background;
-                          applyCustomBgUpdate(
-                            { backgroundType: bgType },
-                            {
-                              backgroundType: bgType,
-                              backgroundGradientStop: stop,
-                              backgroundImageId: current.backgroundImageId ?? '',
-                              backgroundImageName: current.backgroundImageName ?? '',
-                              backgroundImageKind: current.backgroundImageKind ?? 'image',
-                              backgroundImageOpacity: current.backgroundImageOpacity ?? 100,
-                              backgroundImageBlur: current.backgroundImageBlur ?? 0,
-                              backgroundImageTintColor: current.backgroundImageTintColor ?? '#000000',
-                              backgroundImageTintOpacity: current.backgroundImageTintOpacity ?? 0,
-                            },
-                            layoutBg
-                          );
-                        }}
-                        options={['Solid', 'Gradient', 'Custom Image', 'None']}
-                        className="w-32"
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <ColorPickerButton
-                          color={draft.background}
-                          disabled={draft.backgroundType === 'None'}
-                          title={
-                            draft.backgroundType === 'Gradient'
-                              ? 'Top Gradient Color'
-                              : 'Canvas Background Color'
-                          }
-                          fieldKey="background"
-                          activeKey={activeColorField?.fieldKey ?? null}
-                          onToggle={handleToggleColorField}
+                  <div className="rounded-2xl border border-border-def bg-surface p-4 flex flex-col gap-3.5">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-txt-primary">Background</div>
+                        <div className="text-[11px] text-txt-muted mt-0.5">
+                          Select the backdrop style for your workspace.
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <Select
+                          value={draft.backgroundType}
+                          onChange={(val) => {
+                            const bgType = val as ChartSettingsState['backgroundType'];
+                            const current = latestDraftRef.current;
+                            const stop = current.backgroundGradientStop || '#1e222d';
+                            const layoutBg = bgType === 'None' ? '#131722' : current.background;
+                            applyCustomBgUpdate(
+                              { backgroundType: bgType },
+                              {
+                                backgroundType: bgType,
+                                backgroundGradientStop: stop,
+                                backgroundImageId: current.backgroundImageId ?? '',
+                                backgroundImageName: current.backgroundImageName ?? '',
+                                backgroundImageKind: current.backgroundImageKind ?? 'image',
+                                backgroundImageOpacity: current.backgroundImageOpacity ?? 100,
+                                backgroundImageBlur: current.backgroundImageBlur ?? 0,
+                                backgroundImageTintColor: current.backgroundImageTintColor ?? '#000000',
+                                backgroundImageTintOpacity: current.backgroundImageTintOpacity ?? 0,
+                              },
+                              layoutBg
+                            );
+                          }}
+                          options={['Solid', 'Gradient', 'Custom Image', 'None']}
+                          className="w-36"
                         />
-                        {draft.backgroundType === 'Gradient' && (
-                          <ColorPickerButton
-                            color={draft.backgroundGradientStop}
-                            title="Bottom Gradient Color"
-                            fieldKey="backgroundGradientStop"
-                            activeKey={activeColorField?.fieldKey ?? null}
-                            onToggle={handleToggleColorField}
-                          />
+                        {draft.backgroundType !== 'Custom Image' && (
+                          <div className="flex items-center gap-1.5">
+                            <ColorPickerButton
+                              color={draft.background}
+                              disabled={draft.backgroundType === 'None'}
+                              title={
+                                draft.backgroundType === 'Gradient'
+                                  ? 'Top Gradient Color'
+                                  : 'Canvas Background Color'
+                              }
+                              fieldKey="background"
+                              activeKey={activeColorField?.fieldKey ?? null}
+                              onToggle={handleToggleColorField}
+                            />
+                            {draft.backgroundType === 'Gradient' && (
+                              <ColorPickerButton
+                                color={draft.backgroundGradientStop}
+                                title="Bottom Gradient Color"
+                                fieldKey="backgroundGradientStop"
+                                activeKey={activeColorField?.fieldKey ?? null}
+                                onToggle={handleToggleColorField}
+                              />
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>
-                  </div>
 
-                  {draft.backgroundType === 'Custom Image' && (
-                    <div className="flex flex-col gap-3 pt-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-txt-primary">
-                            Custom Background Media
-                          </div>
-                          <div className="text-[11px] text-txt-muted truncate">
-                            {draft.backgroundImageId && draft.backgroundImageName
-                              ? draft.backgroundImageName
-                              : 'Image, GIF, or short video animation (max 30 seconds).'}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <input
-                            ref={bgMediaInputRef}
-                            type="file"
-                            accept="image/*,video/mp4,video/webm"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (!file) return;
-                              setBgMediaError(null);
-                              const validation = await validateBackgroundMediaFile(file);
-                              if (!validation.ok) {
-                                setBgMediaError(validation.error);
-                                return;
-                              }
-                              try {
-                                const saved = await saveCustomBackground(
-                                  file,
-                                  validation.kind,
-                                  file.name
-                                );
-                                sessionUploadedBgIdsRef.current.push(saved.id);
-                                setBgMediaPreviewUrl(saved.url);
-                                applyCustomBgUpdate(
-                                  {
-                                    backgroundType: 'Custom Image',
-                                    backgroundImageId: saved.id,
-                                    backgroundImageName: file.name,
-                                    backgroundImageKind: saved.kind,
-                                    backgroundImageUrl: '',
-                                  },
-                                  {
-                                    backgroundType: 'Custom Image',
-                                    backgroundImageId: saved.id,
-                                    backgroundImageName: file.name,
-                                    backgroundImageKind: saved.kind,
-                                    backgroundImageUrl: '',
-                                  },
-                                  latestDraftRef.current.background
-                                );
-                                if (latestDraftRef.current.autoMatchThemeToBackground) {
-                                  try {
-                                    const extracted = await extractThemePaletteFromMediaUrl(
-                                      saved.url,
-                                      saved.kind === 'video' ? 'video' : 'image'
-                                    );
-                                    setDraft((prev) => {
-                                      const next: ChartSettingsState = {
-                                        ...prev,
-                                        uiThemeMode: 'custom',
-                                        customPalette: extracted,
-                                        background: extracted.bgApp,
-                                      };
-                                      onApply(next, draftCapture);
-                                      return next;
-                                    });
-                                    appCtx?.previewTheme('custom', extracted);
-                                  } catch {
-                                    /* ignore extraction failure on upload */
-                                  }
-                                }
-                              } catch (err) {
-                                setBgMediaError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Failed to store background media.'
-                                );
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => bgMediaInputRef.current?.click()}
-                            className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    {draft.backgroundType === 'Custom Image' && (
+                      <>
+                        {/* Media Picker Card Row */}
+                        <div className="rounded-xl border border-border-sub bg-app-bg/45 p-3 flex items-center gap-3">
+                          <div
+                            className="w-16 h-11 rounded-lg overflow-hidden border border-border-def shrink-0 flex items-center justify-center bg-surface-elevated"
+                            style={{ backgroundColor: draft.background || '#131722' }}
                           >
-                            {draft.backgroundImageId ? 'Change Media' : 'Choose Media'}
-                          </button>
-                          {draft.backgroundImageId && (
+                            {bgMediaPreviewUrl && draft.backgroundImageId ? (
+                              draft.backgroundImageKind === 'video' ? (
+                                <video
+                                  src={bgMediaPreviewUrl}
+                                  muted
+                                  playsInline
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <img
+                                  src={bgMediaPreviewUrl}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                />
+                              )
+                            ) : (
+                              <ImagePlus className="w-4 h-4 text-txt-muted" />
+                            )}
+                          </div>
+
+                          <div className="flex-1 min-w-0">
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Custom Background Media
+                            </div>
+                            <div className="text-[11px] text-txt-muted truncate">
+                              Image, GIF, or short video animation (max 30 seconds).
+                            </div>
+                            {draft.backgroundImageId && draft.backgroundImageName && (
+                              <div className="text-[10.5px] font-mono text-txt-secondary truncate mt-0.5">
+                                {draft.backgroundImageName}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <input
+                              ref={bgMediaInputRef}
+                              type="file"
+                              accept="image/*,video/mp4,video/webm"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                setBgMediaError(null);
+                                const validation = await validateBackgroundMediaFile(file);
+                                if (!validation.ok) {
+                                  setBgMediaError(validation.error);
+                                  return;
+                                }
+                                try {
+                                  const saved = await saveCustomBackground(
+                                    file,
+                                    validation.kind,
+                                    file.name
+                                  );
+                                  sessionUploadedBgIdsRef.current.push(saved.id);
+                                  setBgMediaPreviewUrl(saved.url);
+                                  applyCustomBgUpdate(
+                                    {
+                                      backgroundType: 'Custom Image',
+                                      backgroundImageId: saved.id,
+                                      backgroundImageName: file.name,
+                                      backgroundImageKind: saved.kind,
+                                      backgroundImageUrl: '',
+                                    },
+                                    {
+                                      backgroundType: 'Custom Image',
+                                      backgroundImageId: saved.id,
+                                      backgroundImageName: file.name,
+                                      backgroundImageKind: saved.kind,
+                                      backgroundImageUrl: '',
+                                    },
+                                    latestDraftRef.current.background
+                                  );
+                                  if (latestDraftRef.current.autoMatchThemeToBackground) {
+                                    try {
+                                      const extracted = await extractThemePaletteFromMediaUrl(
+                                        saved.url,
+                                        saved.kind === 'video' ? 'video' : 'image'
+                                      );
+                                      setDraft((prev) => {
+                                        const next: ChartSettingsState = {
+                                          ...prev,
+                                          uiThemeMode: 'custom',
+                                          customPalette: extracted,
+                                          background: extracted.bgApp,
+                                        };
+                                        onApply(next, draftCapture);
+                                        return next;
+                                      });
+                                      appCtx?.previewTheme('custom', extracted);
+                                    } catch {
+                                      /* ignore extraction failure on upload */
+                                    }
+                                  }
+                                } catch (err) {
+                                  setBgMediaError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Failed to store background media.'
+                                  );
+                                }
+                              }}
+                            />
                             <button
                               type="button"
-                              onClick={() => {
-                                setBgMediaError(null);
-                                setBgMediaPreviewUrl('');
-                                applyCustomBgUpdate(
-                                  {
-                                    backgroundImageId: '',
-                                    backgroundImageName: '',
-                                    backgroundImageUrl: '',
-                                  },
-                                  {
-                                    backgroundImageId: '',
-                                    backgroundImageName: '',
-                                    backgroundImageUrl: '',
-                                  },
-                                  latestDraftRef.current.background
-                                );
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg border border-border-def bg-surface hover:bg-surface-hover text-txt-secondary text-xs cursor-pointer whitespace-nowrap"
+                              onClick={() => bgMediaInputRef.current?.click()}
+                              className="h-8 px-3 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                             >
-                              Clear
+                              <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                              <span>{draft.backgroundImageId ? 'Change Media' : 'Choose Media'}</span>
                             </button>
-                          )}
+                            {draft.backgroundImageId && (
+                              <button
+                                type="button"
+                                title="Remove background media"
+                                aria-label="Remove background media"
+                                onClick={() => {
+                                  setBgMediaError(null);
+                                  setBgMediaPreviewUrl('');
+                                  applyCustomBgUpdate(
+                                    {
+                                      backgroundImageId: '',
+                                      backgroundImageName: '',
+                                      backgroundImageUrl: '',
+                                    },
+                                    {
+                                      backgroundImageId: '',
+                                      backgroundImageName: '',
+                                      backgroundImageUrl: '',
+                                    },
+                                    latestDraftRef.current.background
+                                  );
+                                }}
+                                className="h-8 w-8 rounded-lg border border-border-def bg-surface hover:bg-status-error/10 hover:border-status-error/40 hover:text-status-error text-txt-muted flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center justify-between">
-                        <VelaCheckbox
-                          checked={Boolean(draft.autoMatchThemeToBackground)}
-                          onChange={async (e) => {
-                            const enabled = e.target.checked;
-                            updateField('autoMatchThemeToBackground', enabled);
-                            if (enabled && bgMediaPreviewUrl) {
-                              setBgMediaError(null);
-                              try {
-                                const extracted = await extractThemePaletteFromMediaUrl(
-                                  bgMediaPreviewUrl,
-                                  draft.backgroundImageKind === 'video' ? 'video' : 'image'
-                                );
-                                setDraft((prev) => {
-                                  const next: ChartSettingsState = {
-                                    ...prev,
-                                    autoMatchThemeToBackground: true,
-                                    uiThemeMode: 'custom',
-                                    customPalette: extracted,
-                                    background: extracted.bgApp,
-                                  };
-                                  onApply(next, draftCapture);
-                                  return next;
-                                });
-                                appCtx?.previewTheme('custom', extracted);
-                              } catch (err) {
-                                setBgMediaError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Could not extract theme colors from media.'
-                                );
+                        {bgMediaError && (
+                          <div className="px-3 py-2 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-[11px]">
+                            {bgMediaError}
+                          </div>
+                        )}
+
+                        <div className="border-t border-border-sub" />
+
+                        {/* Auto-match toggle switch */}
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Auto-match app theme to media
+                            </div>
+                            <div className="text-[11px] text-txt-muted mt-0.5">
+                              Automatically derive accent colors and surface contrast from your selected media.
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(draft.autoMatchThemeToBackground)}
+                            aria-label="Auto-match app theme to media"
+                            onClick={async () => {
+                              const enabled = !Boolean(draft.autoMatchThemeToBackground);
+                              updateField('autoMatchThemeToBackground', enabled);
+                              if (enabled && bgMediaPreviewUrl) {
+                                setBgMediaError(null);
+                                try {
+                                  const extracted = await extractThemePaletteFromMediaUrl(
+                                    bgMediaPreviewUrl,
+                                    draft.backgroundImageKind === 'video' ? 'video' : 'image'
+                                  );
+                                  setDraft((prev) => {
+                                    const next: ChartSettingsState = {
+                                      ...prev,
+                                      autoMatchThemeToBackground: true,
+                                      uiThemeMode: 'custom',
+                                      customPalette: extracted,
+                                      background: extracted.bgApp,
+                                    };
+                                    onApply(next, draftCapture);
+                                    return next;
+                                  });
+                                  appCtx?.previewTheme('custom', extracted);
+                                } catch (err) {
+                                  setBgMediaError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not extract theme colors from media.'
+                                  );
+                                }
                               }
-                            }
-                          }}
-                          label="Auto-match app theme to media"
-                        />
-                      </div>
-
-                      {bgMediaPreviewUrl && draft.backgroundImageId && (
-                        <div
-                          className="relative h-20 w-full rounded-lg overflow-hidden border border-border-def"
-                          style={{ backgroundColor: draft.background || '#131722' }}
-                        >
-                          {draft.backgroundImageKind === 'video' ? (
-                            <video
-                              src={bgMediaPreviewUrl}
-                              autoPlay
-                              loop
-                              muted
-                              playsInline
-                              className="w-full h-full object-cover"
-                              style={{
-                                opacity: (draft.backgroundImageOpacity ?? 100) / 100,
-                                filter:
-                                  (draft.backgroundImageBlur ?? 0) > 0
-                                    ? `blur(${draft.backgroundImageBlur}px)`
-                                    : 'none',
-                              }}
-                            />
-                          ) : (
-                            <img
-                              src={bgMediaPreviewUrl}
-                              alt="Custom background preview"
-                              className="w-full h-full object-cover"
-                              style={{
-                                opacity: (draft.backgroundImageOpacity ?? 100) / 100,
-                                filter:
-                                  (draft.backgroundImageBlur ?? 0) > 0
-                                    ? `blur(${draft.backgroundImageBlur}px)`
-                                    : 'none',
-                              }}
-                            />
-                          )}
-                          {(draft.backgroundImageTintOpacity ?? 0) > 0 && (
-                            <div
-                              className="absolute inset-0 pointer-events-none"
-                              style={{
-                                backgroundColor: draft.backgroundImageTintColor || '#000000',
-                                opacity: (draft.backgroundImageTintOpacity ?? 0) / 100,
-                              }}
-                            />
-                          )}
-                        </div>
-                      )}
-
-                      {bgMediaError && (
-                        <div className="px-2.5 py-1.5 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-[11px]">
-                          {bgMediaError}
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-txt-secondary">Background Color</span>
-                        <ColorPickerButton
-                          color={draft.background}
-                          title="Base Background Color"
-                          fieldKey="background"
-                          activeKey={activeColorField?.fieldKey ?? null}
-                          onToggle={handleToggleColorField}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-xs text-txt-secondary">Blur</span>
-                        <div className="flex items-center gap-2.5 w-48">
-                          <input
-                            type="range"
-                            min={0}
-                            max={24}
-                            step={1}
-                            value={draft.backgroundImageBlur ?? 0}
-                            onChange={(e) => {
-                              const blur = Number(e.target.value);
-                              applyCustomBgUpdate(
-                                { backgroundImageBlur: blur },
-                                { backgroundImageBlur: blur }
-                              );
                             }}
-                            className="flex-1 h-1.5 bg-surface rounded-lg appearance-none cursor-pointer accent-accent"
-                          />
-                          <span className="text-[11px] font-mono text-txt-muted w-9 text-right">
-                            {draft.backgroundImageBlur ?? 0}px
-                          </span>
+                            className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                              draft.autoMatchThemeToBackground ? 'bg-accent' : 'bg-border-def'
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                                draft.autoMatchThemeToBackground ? 'translate-x-4' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
                         </div>
-                      </div>
+                      </>
+                    )}
+                  </div>
 
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-xs text-txt-secondary">Tint</span>
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex items-center gap-2 w-40">
+                  {draft.backgroundType === 'Custom Image' && (() => {
+                    const blurVal = draft.backgroundImageBlur ?? 0;
+                    const blurPct = Math.round((blurVal / 24) * 100);
+                    const tintVal = draft.backgroundImageTintOpacity ?? 0;
+                    const opacityVal = draft.backgroundImageOpacity ?? 100;
+                    return (
+                      <>
+                        {/* Live Preview Card */}
+                        <div className="rounded-2xl border border-border-def bg-surface p-3.5 flex flex-col gap-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-txt-primary">
+                              <Eye className="w-3.5 h-3.5 text-accent" />
+                              <span>Live Preview</span>
+                            </div>
+                            <div className="text-[11px] font-mono text-txt-muted tabular-nums">
+                              Blur {blurVal}px · Tint {tintVal}% · Opacity {opacityVal}%
+                            </div>
+                          </div>
+                          <div
+                            className="relative h-28 w-full rounded-xl overflow-hidden border border-border-sub flex items-center justify-center"
+                            style={{ backgroundColor: draft.background || '#131722' }}
+                          >
+                            {bgMediaPreviewUrl && draft.backgroundImageId && (
+                              draft.backgroundImageKind === 'video' ? (
+                                <video
+                                  src={bgMediaPreviewUrl}
+                                  autoPlay
+                                  loop
+                                  muted
+                                  playsInline
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                  style={{
+                                    opacity: opacityVal / 100,
+                                    filter: blurVal > 0 ? `blur(${blurVal}px)` : 'none',
+                                  }}
+                                />
+                              ) : (
+                                <img
+                                  src={bgMediaPreviewUrl}
+                                  alt="Custom background preview"
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                  style={{
+                                    opacity: opacityVal / 100,
+                                    filter: blurVal > 0 ? `blur(${blurVal}px)` : 'none',
+                                  }}
+                                />
+                              )
+                            )}
+                            {tintVal > 0 && (
+                              <div
+                                className="absolute inset-0 pointer-events-none"
+                                style={{
+                                  backgroundColor: draft.backgroundImageTintColor || '#000000',
+                                  opacity: tintVal / 100,
+                                }}
+                              />
+                            )}
+                            <div className="relative z-10 px-3.5 py-2 rounded-xl bg-surface/90 backdrop-blur-md border border-border-def/80 shadow-sm flex items-center gap-2.5">
+                              <div className="w-7 h-7 rounded-lg bg-accent text-white flex items-center justify-center shrink-0">
+                                <Palette className="w-3.5 h-3.5" />
+                              </div>
+                              <div className="leading-tight">
+                                <div className="text-[11.5px] font-semibold text-txt-primary">
+                                  Workspace Surface
+                                </div>
+                                <div className="text-[10.5px] text-txt-muted">
+                                  Custom Image{draft.autoMatchThemeToBackground ? ' · Theme auto-matched' : ''}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Color & Surface Adjustments Card */}
+                        <div className="rounded-2xl border border-border-def bg-surface p-4 flex flex-col gap-4">
+                          <div>
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Color &amp; Surface Adjustments
+                            </div>
+                            <div className="text-[11px] text-txt-muted mt-0.5">
+                              Control the fallback background fill and fine-tune blur, tint, and opacity.
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-txt-primary">
+                                Background Color
+                              </div>
+                              <div className="text-[11px] text-txt-muted mt-0.5">
+                                Visible when media opacity is below 100% or in Solid Color mode.
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 px-2 py-1 rounded-lg border border-border-def bg-app-bg/40 shrink-0">
+                              <ColorPickerButton
+                                color={draft.background}
+                                title="Base Background Color"
+                                fieldKey="background"
+                                activeKey={activeColorField?.fieldKey ?? null}
+                                onToggle={handleToggleColorField}
+                              />
+                              <span className="text-[11px] font-mono text-txt-primary uppercase">
+                                {(draft.background || '#131722').slice(0, 7)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-[96px_1fr_44px] items-center gap-x-3 gap-y-3.5">
+                            {/* Blur */}
+                            <span className="text-xs font-medium text-txt-primary">Blur</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={24}
+                              step={1}
+                              value={blurVal}
+                              onChange={(e) => {
+                                const blur = Number(e.target.value);
+                                applyCustomBgUpdate(
+                                  { backgroundImageBlur: blur },
+                                  { backgroundImageBlur: blur }
+                                );
+                              }}
+                              style={{
+                                background: `linear-gradient(to right, var(--accent-primary) ${blurPct}%, var(--border-default) ${blurPct}%)`,
+                              }}
+                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                            />
+                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                              {blurVal}px
+                            </span>
+
+                            {/* Tint */}
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-medium text-txt-primary">Tint</span>
+                              <ColorPickerButton
+                                color={draft.backgroundImageTintColor ?? '#000000'}
+                                title="Background Tint Color"
+                                fieldKey="backgroundImageTintColor"
+                                activeKey={activeColorField?.fieldKey ?? null}
+                                onToggle={handleToggleColorField}
+                              />
+                            </div>
                             <input
                               type="range"
                               min={0}
                               max={100}
                               step={1}
-                              value={draft.backgroundImageTintOpacity ?? 0}
+                              value={tintVal}
                               onChange={(e) => {
                                 const tintOpacity = Number(e.target.value);
                                 applyCustomBgUpdate(
@@ -2865,47 +2987,43 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                   { backgroundImageTintOpacity: tintOpacity }
                                 );
                               }}
-                              className="flex-1 h-1.5 bg-surface rounded-lg appearance-none cursor-pointer accent-accent"
+                              style={{
+                                background: `linear-gradient(to right, var(--accent-primary) ${tintVal}%, var(--border-default) ${tintVal}%)`,
+                              }}
+                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
                             />
-                            <span className="text-[11px] font-mono text-txt-muted w-8 text-right">
-                              {draft.backgroundImageTintOpacity ?? 0}%
+                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                              {tintVal}%
+                            </span>
+
+                            {/* Opacity */}
+                            <span className="text-xs font-medium text-txt-primary">Opacity</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={opacityVal}
+                              onChange={(e) => {
+                                const opacity = Number(e.target.value);
+                                applyCustomBgUpdate(
+                                  { backgroundImageOpacity: opacity },
+                                  { backgroundImageOpacity: opacity }
+                                );
+                              }}
+                              style={{
+                                background: `linear-gradient(to right, var(--accent-primary) ${opacityVal}%, var(--border-default) ${opacityVal}%)`,
+                              }}
+                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                            />
+                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                              {opacityVal}%
                             </span>
                           </div>
-                          <ColorPickerButton
-                            color={draft.backgroundImageTintColor ?? '#000000'}
-                            title="Background Tint Color"
-                            fieldKey="backgroundImageTintColor"
-                            activeKey={activeColorField?.fieldKey ?? null}
-                            onToggle={handleToggleColorField}
-                          />
                         </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-xs text-txt-secondary">Opacity</span>
-                        <div className="flex items-center gap-2.5 w-48">
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            step={1}
-                            value={draft.backgroundImageOpacity ?? 100}
-                            onChange={(e) => {
-                              const opacity = Number(e.target.value);
-                              applyCustomBgUpdate(
-                                { backgroundImageOpacity: opacity },
-                                { backgroundImageOpacity: opacity }
-                              );
-                            }}
-                            className="flex-1 h-1.5 bg-surface rounded-lg appearance-none cursor-pointer accent-accent"
-                          />
-                          <span className="text-[11px] font-mono text-txt-muted w-9 text-right">
-                            {draft.backgroundImageOpacity ?? 100}%
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                      </>
+                    );
+                  })()}
 
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
