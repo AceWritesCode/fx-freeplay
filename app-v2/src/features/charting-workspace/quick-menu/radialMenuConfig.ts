@@ -1,4 +1,5 @@
-export type RadialMenuTrigger = 'left_hold' | 'middle_hold' | 'right_hold';
+export type RadialMenuTrigger = 'left_hold' | 'middle_hold' | 'right_hold' | 'none';
+export type RadialKeyTrigger = 'Space' | 'Backquote' | 'Tab' | 'none';
 
 export type RadialCategoryId =
   | 'timeframes'
@@ -18,6 +19,7 @@ export interface RadialCategoryConfig {
 export interface RadialMenuConfig {
   readonly enabled: boolean;
   readonly trigger: RadialMenuTrigger;
+  readonly keyTrigger: RadialKeyTrigger;
   readonly holdDelayMs: number;
   readonly radiusScale: number; // 0.85 .. 1.25
   readonly opacity: number; // 0.72 .. 0.98
@@ -42,6 +44,7 @@ export function getDefaultRadialMenuConfig(): RadialMenuConfig {
   return {
     enabled: true,
     trigger: 'left_hold',
+    keyTrigger: 'Space',
     holdDelayMs: 450,
     radiusScale: 1.0,
     opacity: 0.94,
@@ -83,9 +86,20 @@ export function loadRadialMenuConfig(): RadialMenuConfig {
     if (!parsed || typeof parsed !== 'object') return defaults;
 
     const trigger: RadialMenuTrigger =
-      parsed.trigger === 'middle_hold' || parsed.trigger === 'right_hold' || parsed.trigger === 'left_hold'
+      parsed.trigger === 'middle_hold' ||
+      parsed.trigger === 'right_hold' ||
+      parsed.trigger === 'left_hold' ||
+      parsed.trigger === 'none'
         ? parsed.trigger
         : defaults.trigger;
+
+    const keyTrigger: RadialKeyTrigger =
+      parsed.keyTrigger === 'Space' ||
+      parsed.keyTrigger === 'Backquote' ||
+      parsed.keyTrigger === 'Tab' ||
+      parsed.keyTrigger === 'none'
+        ? parsed.keyTrigger
+        : defaults.keyTrigger;
 
     const holdDelayMs =
       typeof parsed.holdDelayMs === 'number' && Number.isFinite(parsed.holdDelayMs)
@@ -128,6 +142,7 @@ export function loadRadialMenuConfig(): RadialMenuConfig {
     return {
       enabled: parsed.enabled !== false,
       trigger,
+      keyTrigger,
       holdDelayMs,
       radiusScale,
       opacity,

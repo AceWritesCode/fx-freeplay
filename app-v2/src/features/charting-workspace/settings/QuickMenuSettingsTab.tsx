@@ -10,6 +10,7 @@ import {
   loadRadialMenuConfig,
   polarToCartesian,
   saveRadialMenuConfig,
+  type RadialKeyTrigger,
   type RadialMenuConfig,
   type RadialMenuTrigger,
 } from '../quick-menu/radialMenuConfig';
@@ -87,7 +88,23 @@ export const QuickMenuSettingsTab: React.FC = () => {
         />
 
         <div className="flex items-center justify-between pt-1">
-          <span className="text-xs text-txt-secondary">Trigger Gesture</span>
+          <span className="text-xs text-txt-secondary">Hold Key Shortcut</span>
+          <Select
+            value={cfg.keyTrigger}
+            disabled={!cfg.enabled}
+            onChange={(val) => update({ ...cfg, keyTrigger: val as RadialKeyTrigger })}
+            options={[
+              { value: 'Space', label: 'Hold Space' },
+              { value: 'Backquote', label: 'Hold ` (~)' },
+              { value: 'Tab', label: 'Hold Tab' },
+              { value: 'none', label: 'Disabled' },
+            ]}
+            className="w-44"
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-txt-secondary">Mouse Hold Trigger</span>
           <Select
             value={cfg.trigger}
             disabled={!cfg.enabled}
@@ -96,6 +113,7 @@ export const QuickMenuSettingsTab: React.FC = () => {
               { value: 'left_hold', label: 'Left-click Hold' },
               { value: 'middle_hold', label: 'Middle-click Hold' },
               { value: 'right_hold', label: 'Right-click Hold' },
+              { value: 'none', label: 'Disabled' },
             ]}
             className="w-44"
           />

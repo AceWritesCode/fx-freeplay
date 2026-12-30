@@ -46,6 +46,7 @@ import {
   type RadialCategoryId,
   type RadialMenuConfig,
 } from './radialMenuConfig';
+import { isEditableEventTarget } from '../state/chartHistoryController';
 
 export interface RadialQuickMenuProps {
   disabled?: boolean;
@@ -157,6 +158,13 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
   configRef.current = config;
 
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keyHeldRef = useRef<string | null>(null);
+  const openedByKeyRef = useRef(false);
+  const lastPointerRef = useRef<{ x: number; y: number }>({
+    x: typeof window !== 'undefined' ? window.innerWidth / 2 : 640,
+    y: typeof window !== 'undefined' ? window.innerHeight / 2 : 360,
+  });
   const pressOriginRef = useRef<{ x: number; y: number; button: number } | null>(null);
   const suppressContextMenuRef = useRef(false);
   const openStateRef = useRef<{ cx: number; cy: number } | null>(null);
@@ -190,11 +198,17 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
       clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
     }
+    if (keyHoldTimerRef.current !== null) {
+      clearTimeout(keyHoldTimerRef.current);
+      keyHoldTimerRef.current = null;
+    }
   }, []);
 
   const closeMenu = useCallback(() => {
     clearHoldTimer();
     pressOriginRef.current = null;
+    keyHeldRef.current = null;
+    openedByKeyRef.current = false;
     setOpenState(null);
     setHoveredRing1(null);
     setHoveredRing2(null);
@@ -431,45 +445,75 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
   const radiiRef = useRef({ R_CENTER, R1_INNER, R1_OUTER, R2_INNER, R2_OUTER, R3_INNER, R3_OUTER });
   radiiRef.current = { R_CENTER, R1_INNER, R1_OUTER, R2_INNER, R2_OUTER, R3_INNER, R3_OUTER };
 
-  // Global stationary-hold gesture detection + active menu drag-selection.
+  // Global stationary-hold (mouse) + hold-key (Space/etc.) gesture detection and hit-testing.
   useEffect(() => {
     const getTargetButton = (trigger: RadialMenuConfig['trigger']) =>
-      trigger === 'middle_hold' ? 1 : trigger === 'right_hold' ? 2 : 0;
+      trigger === 'middle_hold' ? 1 : trigger === 'right_hold' ? 2 : trigger === 'left_hold' ? 0 : -1;
+
+    const openAt = (x: number, y: number, viaKey: boolean) => {
+      const clamped = clampRadialCenter(
+        x,
+        y,
+        radiiRef.current.R2_OUTER + 24,
+        window.innerWidth,
+        window.innerHeight
+      );
+      openedByKeyRef.current = viaKey;
+      setOpenState({ cx: clamped.x, cy: clamped.y });
+      setHoveredRing1(null);
+      setHoveredRing2(null);
+      setHoveredRing3(null);
+      activeHoverRef.current = { ring1: null, ring2: null, ring3: null };
+    };
+
+    const executeHoveredAndClose = () => {
+      const open = openStateRef.current;
+      clearHoldTimer();
+      pressOriginRef.current = null;
+      if (!open) return;
+
+      const cur = activeHoverRef.current;
+      const { ring2Items: r2Items, ring3Items: r3Items } = hitStateRef.current;
+      let actionToRun: (() => void) | undefined;
+
+      if (cur.ring3 !== null && r3Items[cur.ring3]?.onSelect) {
+        actionToRun = r3Items[cur.ring3].onSelect;
+      } else if (cur.ring2 !== null && r2Items[cur.ring2]?.onSelect) {
+        actionToRun = r2Items[cur.ring2].onSelect;
+      } else if (cur.ring1 !== null && menuItemsRef.current[cur.ring1]?.onSelect) {
+        actionToRun = menuItemsRef.current[cur.ring1].onSelect;
+      }
+
+      closeMenu();
+      actionToRun?.();
+    };
 
     const handlePointerDown = (e: PointerEvent) => {
       const cfg = configRef.current;
       if (!cfg.enabled || propsRef.current.disabled) return;
       if (openStateRef.current) return;
-      if (e.button !== getTargetButton(cfg.trigger)) return;
+      const targetBtn = getTargetButton(cfg.trigger);
+      if (targetBtn < 0 || e.button !== targetBtn) return;
       if (!isChartCanvasTarget(e.target)) return;
 
       clearHoldTimer();
       const startX = e.clientX;
       const startY = e.clientY;
+      lastPointerRef.current = { x: startX, y: startY };
       pressOriginRef.current = { x: startX, y: startY, button: e.button };
 
       holdTimerRef.current = setTimeout(() => {
         holdTimerRef.current = null;
         if (!pressOriginRef.current) return;
-        const clamped = clampRadialCenter(
-          startX,
-          startY,
-          radiiRef.current.R2_OUTER + 24,
-          window.innerWidth,
-          window.innerHeight
-        );
         if (e.button === 2) {
           suppressContextMenuRef.current = true;
         }
-        setOpenState({ cx: clamped.x, cy: clamped.y });
-        setHoveredRing1(null);
-        setHoveredRing2(null);
-        setHoveredRing3(null);
-        activeHoverRef.current = { ring1: null, ring2: null, ring3: null };
+        openAt(startX, startY, false);
       }, cfg.holdDelayMs);
     };
 
     const handlePointerMove = (e: PointerEvent) => {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY };
       const origin = pressOriginRef.current;
       const open = openStateRef.current;
 
@@ -537,25 +581,12 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
     };
 
     const handlePointerUp = () => {
-      const open = openStateRef.current;
-      clearHoldTimer();
-      pressOriginRef.current = null;
-      if (!open) return;
-
-      const cur = activeHoverRef.current;
-      const { ring2Items: r2Items, ring3Items: r3Items } = hitStateRef.current;
-      let actionToRun: (() => void) | undefined;
-
-      if (cur.ring3 !== null && r3Items[cur.ring3]?.onSelect) {
-        actionToRun = r3Items[cur.ring3].onSelect;
-      } else if (cur.ring2 !== null && r2Items[cur.ring2]?.onSelect) {
-        actionToRun = r2Items[cur.ring2].onSelect;
-      } else if (cur.ring1 !== null && menuItemsRef.current[cur.ring1]?.onSelect) {
-        actionToRun = menuItemsRef.current[cur.ring1].onSelect;
+      if (openStateRef.current && openedByKeyRef.current) {
+        // Clicking while holding the shortcut key also confirms cleanly
+        executeHoveredAndClose();
+        return;
       }
-
-      closeMenu();
-      actionToRun?.();
+      executeHoveredAndClose();
     };
 
     const handleContextMenu = (e: MouseEvent) => {
@@ -570,7 +601,46 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
       if (e.key === 'Escape' && openStateRef.current) {
         e.preventDefault();
         closeMenu();
+        return;
       }
+
+      const cfg = configRef.current;
+      if (!cfg.enabled || cfg.keyTrigger === 'none' || propsRef.current.disabled) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (isEditableEventTarget(e.target) || e.isComposing) return;
+      if (e.code !== cfg.keyTrigger) return;
+      if (e.repeat || keyHeldRef.current === e.code) {
+        e.preventDefault();
+        return;
+      }
+
+      e.preventDefault();
+      keyHeldRef.current = e.code;
+      const delay = Math.min(cfg.holdDelayMs, 160);
+      keyHoldTimerRef.current = setTimeout(() => {
+        keyHoldTimerRef.current = null;
+        if (keyHeldRef.current !== cfg.keyTrigger) return;
+        const pt = lastPointerRef.current;
+        openAt(pt.x, pt.y, true);
+      }, delay);
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (keyHeldRef.current && e.code === keyHeldRef.current) {
+        e.preventDefault();
+        if (keyHoldTimerRef.current !== null) {
+          clearTimeout(keyHoldTimerRef.current);
+          keyHoldTimerRef.current = null;
+        }
+        keyHeldRef.current = null;
+        if (openStateRef.current && openedByKeyRef.current) {
+          executeHoveredAndClose();
+        }
+      }
+    };
+
+    const handleBlur = () => {
+      closeMenu();
     };
 
     window.addEventListener('pointerdown', handlePointerDown, true);
@@ -579,6 +649,8 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
     window.addEventListener('pointercancel', handlePointerUp, true);
     window.addEventListener('contextmenu', handleContextMenu, true);
     window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handleKeyUp, true);
+    window.addEventListener('blur', handleBlur);
 
     return () => {
       clearHoldTimer();
@@ -588,6 +660,8 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
       window.removeEventListener('pointercancel', handlePointerUp, true);
       window.removeEventListener('contextmenu', handleContextMenu, true);
       window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keyup', handleKeyUp, true);
+      window.removeEventListener('blur', handleBlur);
     };
   }, [clearHoldTimer, closeMenu]);
 
