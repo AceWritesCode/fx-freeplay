@@ -20,6 +20,10 @@ import { useGifCoordinator } from './capture/coordinator/useGifCoordinator';
 import { FavoriteDrawingToolbar } from './components/FavoriteDrawingToolbar';
 import { getCustomBackground } from './vela/customBackgroundStore';
 import {
+  sampleEdgeLuminancesFromMediaUrl,
+  type MediaEdgeLuminances,
+} from './settings/mediaThemeExtractor';
+import {
   ReplayToolbar,
   loadReplayToolbarState,
   saveReplayToolbarState,
@@ -627,7 +631,11 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   }, [ws.chartSettings.autoHideCornerControls]);
 
   // Full App Glass wallpaper mode: load background media and sync frosted chrome CSS variables
-  const [fullAppBgMedia, setFullAppBgMedia] = useState<{ url: string; kind: 'image' | 'video' } | null>(null);
+  const [fullAppBgMedia, setFullAppBgMedia] = useState<{
+    url: string;
+    kind: 'image' | 'video';
+    edges?: MediaEdgeLuminances;
+  } | null>(null);
   const isFullMediaBgActive =
     ws.chartSettings.backgroundType === 'Custom Image' &&
     ws.chartSettings.appThemeMatchMode === 'full_media' &&
@@ -643,7 +651,19 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     void getCustomBackground(mediaId).then((loaded) => {
       if (cancelled) return;
       if (loaded?.url) {
-        setFullAppBgMedia({ url: loaded.url, kind: loaded.kind === 'video' ? 'video' : 'image' });
+        const kind: 'image' | 'video' = loaded.kind === 'video' ? 'video' : 'image';
+        setFullAppBgMedia({ url: loaded.url, kind });
+        void sampleEdgeLuminancesFromMediaUrl(loaded.url, kind)
+          .then((edges) => {
+            if (!cancelled) {
+              setFullAppBgMedia((prev) =>
+                prev && prev.url === loaded.url ? { ...prev, edges } : prev
+              );
+            }
+          })
+          .catch(() => {
+            /* keep default contrast fallback */
+          });
       } else {
         setFullAppBgMedia(null);
       }
@@ -658,34 +678,68 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     if (isFullMediaBgActive && fullAppBgMedia?.url) {
       root.dataset.fxFullMediaBg = 'true';
       root.dataset.fxChromeEffect = ws.chartSettings.chromeGlassEffect ?? 'glass';
-      if (ws.chartSettings.chromeApplyToAllSurfaces) {
-        root.dataset.fxMaterialAllUi = 'true';
-      } else {
-        delete root.dataset.fxMaterialAllUi;
-      }
       const op = Math.max(0, Math.min(1, (ws.chartSettings.chromeGlassOpacity ?? 13) / 100));
       const bl = Math.max(0, Math.min(40, ws.chartSettings.chromeGlassBlur ?? 18));
       root.style.setProperty('--fx-chrome-opacity', String(op));
       root.style.setProperty('--fx-chrome-blur', `${bl}px`);
+
+      // Compute auto-contrast text/icon colors for each edge based on wallpaper luminance + overlay opacity
+      const surfaceRaw = getComputedStyle(root).getPropertyValue('--bg-surface').trim();
+      const hexMatch = surfaceRaw.match(/^#([0-9a-f]{6})$/i);
+      let surfaceLum = 0.96;
+      if (hexMatch) {
+        const n = parseInt(hexMatch[1], 16);
+        const r = (n >> 16) & 255;
+        const g = (n >> 8) & 255;
+        const b = n & 255;
+        surfaceLum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      } else if ((ws.chartSettings.uiThemeMode || 'dark') === 'dark' || ws.chartSettings.uiThemeMode === 'amoled') {
+        surfaceLum = 0.12;
+      }
+
+      const edges = fullAppBgMedia.edges ?? { top: 0.28, left: 0.28, right: 0.28, bottom: 0.28 };
+      const applyEdge = (name: 'top' | 'left' | 'right' | 'bottom', rawLum: number) => {
+        const effectiveLum = rawLum * (1 - op) + surfaceLum * op;
+        const useLightText = effectiveLum < 0.56;
+        root.style.setProperty(`--fx-edge-fg-${name}`, useLightText ? '#f8fafc' : '#0f172a');
+        root.style.setProperty(
+          `--fx-edge-muted-${name}`,
+          useLightText ? 'rgba(248, 250, 252, 0.86)' : 'rgba(15, 23, 42, 0.82)'
+        );
+        root.style.setProperty(
+          `--fx-edge-shadow-${name}`,
+          useLightText
+            ? 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4))'
+            : 'drop-shadow(0 1px 1px rgba(255, 255, 255, 0.35))'
+        );
+      };
+      applyEdge('top', edges.top);
+      applyEdge('left', edges.left);
+      applyEdge('right', edges.right);
+      applyEdge('bottom', edges.bottom);
     } else {
       delete root.dataset.fxFullMediaBg;
       delete root.dataset.fxChromeEffect;
-      delete root.dataset.fxMaterialAllUi;
       root.style.removeProperty('--fx-chrome-opacity');
       root.style.removeProperty('--fx-chrome-blur');
+      for (const name of ['top', 'left', 'right', 'bottom'] as const) {
+        root.style.removeProperty(`--fx-edge-fg-${name}`);
+        root.style.removeProperty(`--fx-edge-muted-${name}`);
+        root.style.removeProperty(`--fx-edge-shadow-${name}`);
+      }
     }
     return () => {
       delete root.dataset.fxFullMediaBg;
       delete root.dataset.fxChromeEffect;
-      delete root.dataset.fxMaterialAllUi;
     };
   }, [
     isFullMediaBgActive,
-    fullAppBgMedia?.url,
+    fullAppBgMedia,
     ws.chartSettings.chromeGlassEffect,
     ws.chartSettings.chromeGlassOpacity,
     ws.chartSettings.chromeGlassBlur,
-    ws.chartSettings.chromeApplyToAllSurfaces,
+    ws.chartSettings.uiThemeMode,
+    ws.chartSettings.customPalette,
   ]);
 
   // Prevent Vela's broken collapsed+maximized blank chart state and inject the

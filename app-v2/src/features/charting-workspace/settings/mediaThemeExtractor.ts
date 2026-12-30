@@ -172,3 +172,69 @@ export async function extractThemePaletteFromMediaUrl(
   ctx.drawImage(img, 0, 0, SIZE, SIZE);
   return buildPaletteFromCanvas(canvas);
 }
+
+export interface MediaEdgeLuminances {
+  top: number;
+  left: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Samples average perceptual luminance (0..1) of the top, left, right, and bottom
+ * strips of a background image/video so translucent chrome bars can auto-pick crisp
+ * light or dark text/icons per edge.
+ */
+export async function sampleEdgeLuminancesFromMediaUrl(
+  mediaUrl: string,
+  kind: 'image' | 'video' = 'image'
+): Promise<MediaEdgeLuminances> {
+  const SIZE = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { top: 0.25, left: 0.25, right: 0.25, bottom: 0.25 };
+
+  if (kind === 'video') {
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous';
+    video.muted = true;
+    video.playsInline = true;
+    video.src = mediaUrl;
+    await new Promise<void>((resolve, reject) => {
+      video.onloadeddata = () => resolve();
+      video.onerror = () => reject(new Error('Failed to load video frame'));
+    });
+    ctx.drawImage(video, 0, 0, SIZE, SIZE);
+  } else {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = mediaUrl;
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('Failed to load image'));
+    });
+    ctx.drawImage(img, 0, 0, SIZE, SIZE);
+  }
+
+  const avgLum = (x: number, y: number, w: number, h: number): number => {
+    const data = ctx.getImageData(x, y, w, h).data;
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+      count += 1;
+    }
+    return count > 0 ? sum / count : 0.25;
+  };
+
+  const strip = 6;
+  return {
+    top: avgLum(0, 0, SIZE, strip),
+    left: avgLum(0, 0, strip, SIZE),
+    right: avgLum(SIZE - strip, 0, strip, SIZE),
+    bottom: avgLum(0, SIZE - strip, SIZE, strip),
+  };
+}

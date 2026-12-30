@@ -326,24 +326,49 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   box-shadow: none !important;
 }
 
-/* Opt-in: apply frosted material effect to modals, flyout menus, dropdowns, and popovers */
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='dialog'],
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='menu'],
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='listbox'],
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] .bg-modal-bg,
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] .shadow-2xl.bg-surface,
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [data-testid='replay-toolbar-floating'] {
-  background-color: color-mix(
-    in srgb,
-    var(--bg-modal) calc(max(0.45, var(--fx-chrome-opacity, 0.5)) * 100%),
-    transparent
-  ) !important;
-  backdrop-filter: blur(max(10px, var(--fx-chrome-blur, 18px))) saturate(145%) !important;
-  -webkit-backdrop-filter: blur(max(10px, var(--fx-chrome-blur, 18px))) saturate(145%) !important;
+/* Auto-contrast text & icon colors per edge in Full App Wallpaper mode */
+:root[data-fx-full-media-bg='true'] [data-app-titlebar='true'],
+:root[data-fx-full-media-bg='true'] header {
+  --text-primary: var(--fx-edge-fg-top, #f8fafc);
+  --text-secondary: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.86));
+  --text-muted: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.86));
+  color: var(--fx-edge-fg-top, #f8fafc) !important;
 }
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='dialog'] .bg-surface,
-:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='dialog'] .bg-modal-bg {
-  background-color: transparent !important;
+:root[data-fx-full-media-bg='true'] [data-app-titlebar='true'] svg,
+:root[data-fx-full-media-bg='true'] header svg {
+  filter: var(--fx-edge-shadow-top, none);
+}
+
+:root[data-fx-full-media-bg='true'] [data-testid='vela-drawing-toolbar'] {
+  --text-primary: var(--fx-edge-fg-left, #f8fafc);
+  --text-secondary: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.86));
+  --text-muted: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.86));
+  color: var(--fx-edge-fg-left, #f8fafc) !important;
+}
+:root[data-fx-full-media-bg='true'] [data-testid='vela-drawing-toolbar'] svg {
+  filter: var(--fx-edge-shadow-left, none);
+}
+
+:root[data-fx-full-media-bg='true'] [data-workspace-sidebar='true'] {
+  --text-primary: var(--fx-edge-fg-right, #f8fafc);
+  --text-secondary: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.86));
+  --text-muted: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.86));
+  color: var(--fx-edge-fg-right, #f8fafc) !important;
+}
+:root[data-fx-full-media-bg='true'] [data-workspace-sidebar='true'] svg {
+  filter: var(--fx-edge-shadow-right, none);
+}
+
+:root[data-fx-full-media-bg='true'] footer,
+:root[data-fx-full-media-bg='true'] [data-testid='replay-toolbar-docked'] {
+  --text-primary: var(--fx-edge-fg-bottom, #f8fafc);
+  --text-secondary: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.86));
+  --text-muted: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.86));
+  color: var(--fx-edge-fg-bottom, #f8fafc) !important;
+}
+:root[data-fx-full-media-bg='true'] footer svg,
+:root[data-fx-full-media-bg='true'] [data-testid='replay-toolbar-docked'] svg {
+  filter: var(--fx-edge-shadow-bottom, none);
 }
 
 /* Suppress browser focus ring on chart canvases and chart viewport hosts so holding modifier
