@@ -42,6 +42,7 @@ import type { ThemeMode } from '@v2/theme/tokens';
 import {
   alignLiveBarWithPreviousClose,
   chartSettingsToVelaConfig,
+  TV_CHART_FONT_FAMILY,
   cleanCandleSeries,
   clearInlineMarketData,
   fetchVelaRangeBars,
@@ -2333,8 +2334,7 @@ export const VelaNativeMultiChart = forwardRef<
           borderColor: isDark ? '#262b3d' : '#e0e3eb',
           upColor: currentSettings?.bullColor || '#089981',
           downColor: currentSettings?.bearColor || '#F23645',
-          fontFamily:
-            "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+          fontFamily: TV_CHART_FONT_FAMILY,
         };
         const initialNativeLayout = loadPersistedNativeLayout();
         const ws = new VelaWorkspace(container, {
@@ -3180,8 +3180,7 @@ export const VelaNativeMultiChart = forwardRef<
         borderColor: isDark ? '#262b3d' : '#e0e3eb',
         upColor: chartSettings?.bullColor || '#089981',
         downColor: chartSettings?.bearColor || '#F23645',
-        fontFamily:
-          "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+        fontFamily: TV_CHART_FONT_FAMILY,
       };
       (workspaceRef.current as unknown as { setTheme?: (t: unknown) => void }).setTheme?.(velaTheme);
       if (chartSettings) {

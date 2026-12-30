@@ -27,9 +27,16 @@
   --status-error: #F23645;
   --status-warning: #FF6D00;
   --status-info: #2962FF;
+
+  /* Typography (TradingView-inspired stacks with OS fallbacks) */
+  --font-chart: 'Trebuchet MS', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', 'Segoe UI', Roboto, Ubuntu, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: Menlo, Monaco, 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'Courier New', monospace;
 }
 
 @theme {
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-mono);
   --color-app-bg: var(--bg-app);
   --color-slot-bg: var(--bg-slot);
   --color-surface: var(--bg-surface);
@@ -90,7 +97,7 @@ body,
   overflow: hidden;
   background-color: var(--bg-app);
   color: var(--text-secondary);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-ui);
 }
 
 ::-webkit-scrollbar {
