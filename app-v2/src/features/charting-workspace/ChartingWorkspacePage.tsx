@@ -1779,31 +1779,75 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
   return (
     <div className="h-full w-full min-h-0 min-w-0 relative bg-app-bg text-txt-secondary flex flex-col overflow-hidden select-none">
-      {/* Full App Glass Wallpaper Layer (fixed across whole window including behind TitleBar) */}
-      {isFullMediaBgActive && fullAppBgMedia?.url && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
-          style={{ backgroundColor: ws.chartSettings.background || '#131722' }}
-        >
-          {fullAppBgMedia.kind === 'video' ? (
-            <video
-              src={fullAppBgMedia.url}
-              autoPlay
-              loop
-              muted
-              playsInline
-              className="w-full h-full object-cover"
+      {/* Full App Glass Wallpaper Layer (fixed across whole window including behind TitleBar).
+          Applies the material's blur, saturation, tint opacity, and grain directly on the
+          backdrop stack so it always works regardless of nested overflow/stacking contexts. */}
+      {isFullMediaBgActive && fullAppBgMedia?.url && (() => {
+        const eff = ws.chartSettings.chromeGlassEffect ?? 'glass';
+        const op = Math.max(0, Math.min(1, (ws.chartSettings.chromeGlassOpacity ?? 13) / 100));
+        const bl = Math.max(0, Math.min(40, ws.chartSettings.chromeGlassBlur ?? 18));
+        const satMap: Record<string, number> = {
+          transparent: 100,
+          blur: 100,
+          opaque: 100,
+          glass: 175,
+          acrylic: 145,
+          mica: 118,
+          matte: 72,
+          liquid: 190,
+        };
+        const sat = satMap[eff] ?? 120;
+        const showGrain = eff === 'acrylic' || eff === 'mica' || eff === 'matte';
+        const isLiquid = eff === 'liquid';
+        const mediaStyle: React.CSSProperties = {
+          filter: `blur(${bl}px) saturate(${sat}%)`,
+          transform: bl > 0 ? 'scale(1.08)' : undefined,
+        };
+        return (
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+            style={{ backgroundColor: ws.chartSettings.background || '#131722' }}
+          >
+            {fullAppBgMedia.kind === 'video' ? (
+              <video
+                src={fullAppBgMedia.url}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="w-full h-full object-cover"
+                style={mediaStyle}
+              />
+            ) : (
+              <img
+                src={fullAppBgMedia.url}
+                alt=""
+                className="w-full h-full object-cover"
+                style={mediaStyle}
+              />
+            )}
+            <div
+              className="absolute inset-0"
+              style={{
+                backgroundColor: `color-mix(in srgb, var(--bg-surface) ${Math.round(op * 100)}%, transparent)`,
+                boxShadow: isLiquid ? 'inset 0 0 80px rgba(255, 255, 255, 0.25)' : undefined,
+                border: isLiquid ? '1px solid rgba(255, 255, 255, 0.18)' : undefined,
+              }}
             />
-          ) : (
-            <img
-              src={fullAppBgMedia.url}
-              alt=""
-              className="w-full h-full object-cover"
-            />
-          )}
-        </div>
-      )}
+            {showGrain && (
+              <div
+                className="absolute inset-0"
+                style={{
+                  opacity: 0.055,
+                  backgroundImage:
+                    'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 180 180\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'.9\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23n)\' opacity=\'.7\'/%3E%3C/svg%3E")',
+                }}
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {/* Top Vela Header */}
       <VelaHeader
