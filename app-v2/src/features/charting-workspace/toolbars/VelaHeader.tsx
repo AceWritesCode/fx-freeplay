@@ -259,12 +259,12 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
 
         {onOpenIndicators && (
           <>
-            <div className="flex items-center gap-0.5 shrink-0">
+            <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => onOpenIndicators()}
                 data-testid="indicators-button"
-                className="h-8 px-2.5 rounded-lg border border-transparent hover:border-border-def flex items-center gap-1.5 text-xs font-semibold text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+                className="h-7 px-2 rounded-md flex items-center gap-1.5 text-xs font-semibold text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
                 title="Indicators & Pine Scripts"
               >
                 <span className="font-serif italic text-[14px] leading-none text-accent">fx</span>
