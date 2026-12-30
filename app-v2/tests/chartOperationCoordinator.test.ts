@@ -677,3 +677,74 @@ test('12. Startup restoration returning empty with account_symbols preserves sym
   assert.equal(snap.workspace.symbolCatalog.symbols[0].name, 'EURUSD.pc');
 });
 
+test('13. Refreshing a custom timeframe translates to native divisor and reloads aggregated handoff', async () => {
+  const store = new AppLifecycleStore();
+  const initial2D = makeHandoff('XAUUSD.pc', '2D', 'imp_2d_1', 250);
+  initial2D.source_timeframe = 'D';
+  const refreshedDaily = makeHandoff('XAUUSD.pc', 'D', 'imp_d_2', 502);
+  const reloaded2D = makeHandoff('XAUUSD.pc', '2D', 'imp_2d_2', 251);
+  reloaded2D.source_timeframe = 'D';
+
+  const refreshCalls: string[] = [];
+  const reloadCalls: string[] = [];
+  const toasts: Array<{ severity: string; title: string; message: string }> = [];
+
+  const mockApi = {
+    restoreActiveChart: async (): Promise<ActiveChartRestorationResult> => ({
+      ok: true,
+      status: 'restored',
+      handoff: initial2D,
+    }),
+    refreshChartData: async (req: { symbol: string; timeframe: string }) => {
+      refreshCalls.push(`${req.symbol}::${req.timeframe}`);
+      return {
+        ok: true,
+        type: 'success',
+        result: {
+          status: 'incremental',
+          updated: true,
+          added_bars: 2,
+          replaced_bars: 0,
+          total_bars: 502,
+          symbol: req.symbol,
+          timeframe: req.timeframe,
+          handoff: refreshedDaily,
+        },
+      };
+    },
+    loadTimeframeDataset: async (req: { symbol: string; timeframe: string }) => {
+      reloadCalls.push(`${req.symbol}::${req.timeframe}`);
+      return {
+        ok: true,
+        status: 'ready',
+        handoff: reloaded2D,
+      };
+    },
+  } as unknown as Mt5DataAPI;
+
+  const coordinator = new ChartOperationCoordinator({
+    store,
+    getMt5DataAPI: () => mockApi,
+    onToast: (t) => toasts.push({ severity: t.severity, title: t.title, message: t.message }),
+  });
+
+  await coordinator.restoreWorkspace();
+  await coordinator.refreshChart('manual');
+
+  assert.deepEqual(refreshCalls, ['XAUUSD.pc::D']);
+  assert.deepEqual(reloadCalls, ['XAUUSD.pc::2D']);
+  assert.equal(store.getSnapshot().workspace.importedDatasets['XAUUSD.pc::2D']?.bar_count, 251);
+  assert.equal(store.getSnapshot().workspace.importedDatasets['XAUUSD.pc::2D']?.timeframe, '2D');
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0].severity, 'success');
+  assert.match(toasts[0].message, /XAUUSD\.pc · 2D/);
+  assert.match(toasts[0].message, /Added 1 closed candle/);
+
+  // Also verify background refreshPair path
+  const bgOk = await coordinator.refreshPair('XAUUSD.pc', '2D');
+  assert.equal(bgOk, true);
+  assert.deepEqual(refreshCalls, ['XAUUSD.pc::D', 'XAUUSD.pc::D']);
+  assert.deepEqual(reloadCalls, ['XAUUSD.pc::2D', 'XAUUSD.pc::2D']);
+});
+
+

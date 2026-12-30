@@ -28,6 +28,7 @@ import {
   runTimeframeSwitchFlow,
   validateStandardTimeframe,
 } from '../features/charting-workspace/state/timeframeWorkflow.ts';
+import { resolveCustomTimeframeInfo } from '../features/charting-workspace/state/customTimeframes.ts';
 import type {
   ChartSlotState,
   ChartStyle,
@@ -71,6 +72,47 @@ function resolveRestoredLayoutAndSlots(
       : slot
   );
   return { layoutType, slots: nextSlots };
+}
+
+function resolveRefreshTimeframe(
+  handoff: Mt5ChartDatasetHandoff,
+  requestedTimeframe?: string
+): { targetTimeframe: string; refreshTimeframe: string; isCustom: boolean } {
+  const targetTimeframe = (requestedTimeframe ?? handoff.timeframe).trim();
+  const handoffSource =
+    typeof handoff.source_timeframe === 'string' ? handoff.source_timeframe.trim() : '';
+  const customInfo = resolveCustomTimeframeInfo(targetTimeframe);
+  if (customInfo.isCustom) {
+    return {
+      targetTimeframe,
+      refreshTimeframe: handoffSource || customInfo.sourceTimeframe || targetTimeframe,
+      isCustom: true,
+    };
+  }
+  if (handoffSource && handoffSource !== targetTimeframe) {
+    return { targetTimeframe, refreshTimeframe: handoffSource, isCustom: true };
+  }
+  return { targetTimeframe, refreshTimeframe: targetTimeframe, isCustom: false };
+}
+
+async function resolveRefreshedHandoff(
+  api: Mt5DataAPI,
+  symbol: string,
+  targetTimeframe: string,
+  isCustom: boolean,
+  rawHandoff: Mt5ChartDatasetHandoff | null | undefined
+): Promise<Mt5ChartDatasetHandoff | null> {
+  if (!isCustom) {
+    return rawHandoff ?? null;
+  }
+  if (typeof api.loadTimeframeDataset !== 'function') {
+    return null;
+  }
+  const reloaded = await api.loadTimeframeDataset({ symbol, timeframe: targetTimeframe });
+  if (reloaded?.ok && reloaded.status === 'ready' && reloaded.handoff) {
+    return reloaded.handoff;
+  }
+  return null;
 }
 
 function defaultMergeWatchlist(
@@ -844,10 +886,11 @@ export class ChartOperationCoordinator {
             );
             return null;
           }
+          const { targetTimeframe, refreshTimeframe, isCustom } = resolveRefreshTimeframe(handoff);
           const refOpId = createOperationId('ref_tf');
           this.deps.log?.info?.(
             'TimeframeSwitch',
-            `[TimeframeSwitch] MT5 verification started: [${refOpId}] for ${handoff.symbol} (${handoff.timeframe})`
+            `[TimeframeSwitch] MT5 verification started: [${refOpId}] for ${handoff.symbol} (${targetTimeframe}${isCustom ? ` via ${refreshTimeframe}` : ''})`
           );
 
           try {
@@ -858,7 +901,7 @@ export class ChartOperationCoordinator {
               login: handoff.login,
               server: handoff.server,
               symbol: handoff.symbol,
-              timeframe: handoff.timeframe,
+              timeframe: refreshTimeframe,
             });
 
             if (isStale()) {
@@ -883,11 +926,29 @@ export class ChartOperationCoordinator {
               `[TimeframeSwitch] MT5 verification finished: updated=${outcome.updated}, added_bars=${outcome.added_bars ?? 0}`
             );
 
-            if (!outcome.updated || !outcome.handoff || !validateChartDatasetHandoff(outcome.handoff)) {
+            if (!outcome.updated) {
               return null;
             }
 
-            return outcome.handoff;
+            const resolvedHandoff = await resolveRefreshedHandoff(
+              api,
+              handoff.symbol,
+              targetTimeframe,
+              isCustom,
+              outcome.handoff
+            );
+            if (isStale()) return null;
+
+            if (
+              !resolvedHandoff ||
+              !validateChartDatasetHandoff(resolvedHandoff) ||
+              resolvedHandoff.symbol !== handoff.symbol ||
+              resolvedHandoff.timeframe !== targetTimeframe
+            ) {
+              return null;
+            }
+
+            return resolvedHandoff;
           } catch (err) {
             this.deps.log?.warn?.('TimeframeSwitch', `[TimeframeSwitch] MT5 verification error: ${String(err)}`);
             return null;
@@ -1211,6 +1272,8 @@ export class ChartOperationCoordinator {
       }
     }
 
+    const { refreshTimeframe, isCustom } = resolveRefreshTimeframe(datasetHandoff, targetTimeframe);
+
     try {
       const response = await api.refreshChartData({
         refreshId,
@@ -1219,7 +1282,7 @@ export class ChartOperationCoordinator {
         login: datasetHandoff.login,
         server: datasetHandoff.server,
         symbol: targetSymbol,
-        timeframe: targetTimeframe,
+        timeframe: refreshTimeframe,
       });
 
       if (isStale()) {
@@ -1293,17 +1356,47 @@ export class ChartOperationCoordinator {
             }));
           }
         } else if (source === 'manual') {
-          this.deps.onToast?.(formatRefreshSuccessToast(outcome));
+          this.deps.onToast?.(
+            formatRefreshSuccessToast(
+              isCustom
+                ? {
+                    ...outcome,
+                    symbol: targetSymbol,
+                    timeframe: targetTimeframe,
+                    total_bars:
+                      datasetHandoff.bar_count ??
+                      datasetHandoff.candles?.length ??
+                      outcome.total_bars,
+                  }
+                : outcome
+            )
+          );
         }
         this.finishOperation(refreshId, 'succeeded');
         return;
       }
 
+      const resolvedHandoff = await resolveRefreshedHandoff(
+        api,
+        targetSymbol,
+        targetTimeframe,
+        isCustom,
+        outcome.handoff
+      );
+      if (isStale()) {
+        this.deps.log?.info?.(
+          'ChartRefresh',
+          `Ignored stale ${source} refresh reload ${refreshId} for ${targetSymbol} ${targetTimeframe}.`
+        );
+        this.finishOperation(refreshId, 'superseded');
+        return;
+      }
+
       if (
-        !outcome.handoff ||
-        !validateChartDatasetHandoff(outcome.handoff) ||
-        outcome.handoff.symbol !== targetSymbol ||
-        outcome.handoff.timeframe !== targetTimeframe
+        !resolvedHandoff ||
+        !validateChartDatasetHandoff(resolvedHandoff) ||
+        resolvedHandoff.symbol !== targetSymbol ||
+        resolvedHandoff.timeframe !== targetTimeframe
       ) {
         if (source === 'auto') {
           this.store.setSnapshot((prev) => ({
@@ -1326,7 +1419,7 @@ export class ChartOperationCoordinator {
         return;
       }
 
-      const updatedHandoff = outcome.handoff;
+      const updatedHandoff = resolvedHandoff;
       const updatedKey = makeDatasetKey(updatedHandoff.symbol, updatedHandoff.timeframe);
       if (source === 'auto') {
         transitionedToAwaitingChart = true;
@@ -1377,7 +1470,21 @@ export class ChartOperationCoordinator {
       }
       this.deps.onDatasetApplied?.(updatedHandoff, 'refresh');
       if (source === 'manual' || source === 'switch') {
-        this.deps.onToast?.(formatRefreshSuccessToast(outcome));
+        const previousBars = datasetHandoff.bar_count ?? datasetHandoff.candles?.length ?? 0;
+        const nextBars = updatedHandoff.bar_count ?? updatedHandoff.candles?.length ?? 0;
+        this.deps.onToast?.(
+          formatRefreshSuccessToast(
+            isCustom
+              ? {
+                  ...outcome,
+                  symbol: targetSymbol,
+                  timeframe: targetTimeframe,
+                  added_bars: Math.max(0, nextBars - previousBars),
+                  total_bars: nextBars || outcome.total_bars,
+                }
+              : outcome
+          )
+        );
       }
       this.finishOperation(refreshId, 'succeeded');
     } catch (err) {
@@ -1461,6 +1568,7 @@ export class ChartOperationCoordinator {
         return false;
       }
 
+      const { refreshTimeframe, isCustom } = resolveRefreshTimeframe(datasetHandoff, targetTimeframe);
       const refreshId = createOperationId('ref_bg');
       try {
         const response = await api.refreshChartData({
@@ -1470,7 +1578,7 @@ export class ChartOperationCoordinator {
           login: datasetHandoff.login,
           server: datasetHandoff.server,
           symbol: targetSymbol,
-          timeframe: targetTimeframe,
+          timeframe: refreshTimeframe,
         });
 
         if (!response.ok || response.type !== 'success' || !response.result) {
@@ -1482,16 +1590,24 @@ export class ChartOperationCoordinator {
           return true;
         }
 
+        const resolvedHandoff = await resolveRefreshedHandoff(
+          api,
+          targetSymbol,
+          targetTimeframe,
+          isCustom,
+          outcome.handoff
+        );
+
         if (
-          !outcome.handoff ||
-          !validateChartDatasetHandoff(outcome.handoff) ||
-          outcome.handoff.symbol !== targetSymbol ||
-          outcome.handoff.timeframe !== targetTimeframe
+          !resolvedHandoff ||
+          !validateChartDatasetHandoff(resolvedHandoff) ||
+          resolvedHandoff.symbol !== targetSymbol ||
+          resolvedHandoff.timeframe !== targetTimeframe
         ) {
           return false;
         }
 
-        const updatedHandoff = outcome.handoff;
+        const updatedHandoff = resolvedHandoff;
         const updatedKey = makeDatasetKey(updatedHandoff.symbol, updatedHandoff.timeframe);
         this.store.setSnapshot((prev) => {
           const mergeFn = this.deps.mergeWatchlist ?? defaultMergeWatchlist;
