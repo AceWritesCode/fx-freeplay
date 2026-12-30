@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   AlignLeft,
@@ -644,6 +645,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
   } | null>(null);
   const [pickerPos, setPickerPos] = useState<{ x: number; y: number }>({ x: 80, y: 80 });
   const colorPickerPanelRef = useRef<HTMLDivElement>(null);
+  const settingsDialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!activeColorField) return;
@@ -1103,13 +1105,11 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
     const screenH = window.innerHeight;
     const pickerW = 580;
     const pickerH = 440;
-    const modalW = Math.min(720, screenW * 0.92);
-    const modalRight = (screenW + modalW) / 2;
-    const initialX =
-      screenW - modalRight >= pickerW + 16
-        ? Math.min(screenW - pickerW - 12, modalRight + 14)
-        : Math.max(12, Math.floor((screenW - pickerW) / 2));
-    const initialY = Math.max(12, Math.min(screenH - pickerH - 12, Math.floor((screenH - pickerH) / 2)));
+    const rect = settingsDialogRef.current?.getBoundingClientRect();
+    const rawX = rect ? rect.left + 16 : 24;
+    const rawY = rect ? rect.top + 16 : 48;
+    const initialX = Math.max(12, Math.min(screenW - pickerW - 12, Math.round(rawX)));
+    const initialY = Math.max(12, Math.min(screenH - pickerH - 12, Math.round(rawY)));
 
     setPickerPos({ x: initialX, y: initialY });
     setActiveColorField({
@@ -1347,6 +1347,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
         }}
       >
         <div
+          ref={settingsDialogRef}
           role="dialog"
           aria-modal="true"
           aria-label="Settings"
@@ -5180,49 +5181,51 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
           )}
         </div>
 
-        {/* Floating Draggable Vela Color Picker Panel */}
-        {activeColorField && (
-          <div
-            ref={colorPickerPanelRef}
-            style={{ left: `${pickerPos.x}px`, top: `${pickerPos.y}px` }}
-            className="fixed w-fit max-w-[95vw] bg-modal-bg border border-border-def rounded-xl shadow-2xl p-4 flex flex-col gap-3 select-none z-[60]"
-          >
+        {/* Floating Draggable Vela Color Picker Panel (portaled to body so dialog transform never offsets fixed position) */}
+        {activeColorField &&
+          createPortal(
             <div
-              onMouseDown={handlePickerDragStart}
-              className="flex items-center justify-between pb-2 border-b border-border-sub cursor-move group/drag"
-              title="Drag to move color picker"
+              ref={colorPickerPanelRef}
+              style={{ left: `${pickerPos.x}px`, top: `${pickerPos.y}px` }}
+              className="fixed w-fit max-w-[95vw] bg-modal-bg border border-border-def rounded-xl shadow-2xl p-4 flex flex-col gap-3 select-none z-[120]"
             >
-              <div className="flex items-center gap-2 min-w-0 pointer-events-none">
-                <GripHorizontal className="w-4 h-4 text-txt-muted group-hover/drag:text-accent transition-colors flex-shrink-0" />
-                <div
-                  className="w-3.5 h-3.5 rounded border border-border-def shadow-xs flex-shrink-0"
-                  style={{ backgroundColor: resolveColorByKey(activeColorField.fieldKey) }}
-                />
-                <span className="text-xs font-semibold text-txt-primary truncate">
-                  {activeColorField.title}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCloseColorPicker();
-                }}
-                className="text-txt-muted hover:text-txt-primary p-1 rounded-lg hover:bg-surface-hover cursor-pointer transition-colors flex-shrink-0"
-                title="Close Color Picker"
+              <div
+                onMouseDown={handlePickerDragStart}
+                className="flex items-center justify-between pb-2 border-b border-border-sub cursor-move group/drag"
+                title="Drag to move color picker"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+                <div className="flex items-center gap-2 min-w-0 pointer-events-none">
+                  <GripHorizontal className="w-4 h-4 text-txt-muted group-hover/drag:text-accent transition-colors flex-shrink-0" />
+                  <div
+                    className="w-3.5 h-3.5 rounded border border-border-def shadow-xs flex-shrink-0"
+                    style={{ backgroundColor: resolveColorByKey(activeColorField.fieldKey) }}
+                  />
+                  <span className="text-xs font-semibold text-txt-primary truncate">
+                    {activeColorField.title}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseColorPicker();
+                  }}
+                  className="text-txt-muted hover:text-txt-primary p-1 rounded-lg hover:bg-surface-hover cursor-pointer transition-colors flex-shrink-0"
+                  title="Close Color Picker"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-            <VelaColorPicker
-              color={resolveColorByKey(activeColorField.fieldKey)}
-              recentColors={recentColors}
-              onSaveRecentColor={onSaveRecentColor}
-              onChange={(nextColor) => applyColorByKey(activeColorField.fieldKey, nextColor)}
-            />
-          </div>
-        )}
+              <VelaColorPicker
+                color={resolveColorByKey(activeColorField.fieldKey)}
+                recentColors={recentColors}
+                onSaveRecentColor={onSaveRecentColor}
+                onChange={(nextColor) => applyColorByKey(activeColorField.fieldKey, nextColor)}
+              />
+            </div>,
+            document.body
+          )}
       </div>
     </div>
   );
