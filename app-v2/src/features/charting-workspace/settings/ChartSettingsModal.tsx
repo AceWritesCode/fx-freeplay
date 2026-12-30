@@ -3354,66 +3354,108 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Show or hide vertical session break lines at daily boundaries">
-                      <VelaCheckbox
-                        checked={Boolean(
-                          canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
-                        )}
-                        onChange={(e) => {
-                          const visible = e.target.checked;
-                          updateField('showSessionBreaks', visible);
-                          updateCanvasConfig((prev) => prev, {}, {
-                            showSessionBreaks: visible,
-                          });
-                        }}
-                        label="Session Breaks"
-                      />
-                    </Tooltip>
-                    <div className="flex items-center gap-2">
-                      <Select
-                        value={
-                          canvasExtras.sessionBreakStyle ??
-                          draft.sessionBreakStyle ??
-                          'dashed'
-                        }
-                        disabled={
-                          !Boolean(
-                            canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
-                          )
-                        }
-                        onChange={(val) => {
-                          const style = val as 'solid' | 'dashed' | 'dotted';
-                          updateField('sessionBreakStyle', style);
-                          updateCanvasConfig((prev) => prev, {}, {
-                            sessionBreakStyle: style,
-                          });
-                        }}
-                        options={[
-                          { label: 'Solid', value: 'solid' },
-                          { label: 'Dashed', value: 'dashed' },
-                          { label: 'Dotted', value: 'dotted' },
-                        ]}
-                        className="w-24"
-                      />
-                      <ColorPickerButton
-                        color={
-                          canvasExtras.sessionBreakColor ||
-                          draft.sessionBreakColor ||
-                          '#363c4e'
-                        }
-                        disabled={
-                          !Boolean(
-                            canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
-                          )
-                        }
-                        title="Session Break Line Color & Opacity"
-                        fieldKey="sessionBreakColor"
-                        activeKey={activeColorField?.fieldKey ?? null}
-                        onToggle={handleToggleColorField}
-                      />
-                    </div>
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Session Breaks
                   </div>
+
+                  {(() => {
+                    const sessionBreaksOn = Boolean(
+                      canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
+                    );
+                    return (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Show or hide vertical session break lines at daily boundaries">
+                            <VelaCheckbox
+                              checked={sessionBreaksOn}
+                              onChange={(e) => {
+                                const visible = e.target.checked;
+                                updateField('showSessionBreaks', visible);
+                                updateCanvasConfig((prev) => prev, {}, {
+                                  showSessionBreaks: visible,
+                                });
+                              }}
+                              label="Show Session Breaks"
+                            />
+                          </Tooltip>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Color and opacity of vertical session break lines">
+                            <span>Color</span>
+                          </Tooltip>
+                          <ColorPickerButton
+                            color={
+                              canvasExtras.sessionBreakColor ||
+                              draft.sessionBreakColor ||
+                              '#363c4e'
+                            }
+                            disabled={!sessionBreaksOn}
+                            title="Session Break Line Color & Opacity"
+                            fieldKey="sessionBreakColor"
+                            activeKey={activeColorField?.fieldKey ?? null}
+                            onToggle={handleToggleColorField}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Line pattern for vertical session break lines">
+                            <span>Type</span>
+                          </Tooltip>
+                          <Select
+                            value={
+                              canvasExtras.sessionBreakStyle ??
+                              draft.sessionBreakStyle ??
+                              'dashed'
+                            }
+                            disabled={!sessionBreaksOn}
+                            onChange={(val) => {
+                              const style = val as 'solid' | 'dashed' | 'dotted';
+                              updateField('sessionBreakStyle', style);
+                              updateCanvasConfig((prev) => prev, {}, {
+                                sessionBreakStyle: style,
+                              });
+                            }}
+                            options={[
+                              { label: 'Solid', value: 'solid' },
+                              { label: 'Dashed', value: 'dashed' },
+                              { label: 'Dotted', value: 'dotted' },
+                            ]}
+                            className="w-28"
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Line thickness for vertical session break lines">
+                            <span>Thickness</span>
+                          </Tooltip>
+                          <Select
+                            value={String(
+                              canvasExtras.sessionBreakWidth ??
+                                draft.sessionBreakWidth ??
+                                1
+                            )}
+                            disabled={!sessionBreaksOn}
+                            onChange={(val) => {
+                              const width = Number(val);
+                              updateField('sessionBreakWidth', width);
+                              updateCanvasConfig((prev) => prev, {}, {
+                                sessionBreakWidth: width,
+                              });
+                            }}
+                            options={[
+                              { label: '1 px', value: '1' },
+                              { label: '2 px', value: '2' },
+                              { label: '3 px', value: '3' },
+                              { label: '4 px', value: '4' },
+                            ]}
+                            className="w-28"
+                          />
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 

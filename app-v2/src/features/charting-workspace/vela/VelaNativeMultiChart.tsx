@@ -3262,6 +3262,8 @@ export const VelaNativeMultiChart = forwardRef<
                     chartSettings.sessionBreakColor ?? savedCanvas?.extras?.sessionBreakColor,
                   sessionBreakStyle:
                     chartSettings.sessionBreakStyle ?? savedCanvas?.extras?.sessionBreakStyle,
+                  sessionBreakWidth:
+                    chartSettings.sessionBreakWidth ?? savedCanvas?.extras?.sessionBreakWidth,
                 });
                 applyTimezoneSettings(c.chart.renderer, velaConfig, {
                   timezoneAdjustmentEnabled: chartSettings.timezoneAdjustmentEnabled,

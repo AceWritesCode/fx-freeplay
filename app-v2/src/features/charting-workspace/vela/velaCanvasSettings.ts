@@ -46,6 +46,7 @@ export interface VelaCanvasExtras {
   showSessionBreaks?: boolean;
   sessionBreakColor?: string;
   sessionBreakStyle?: 'solid' | 'dashed' | 'dotted';
+  sessionBreakWidth?: number;
   zoomMode?: 'last_candle' | 'cursor';
   showTimeScaleCrosshairLabel?: boolean;
   timezoneAdjustmentEnabled?: boolean;
@@ -787,6 +788,11 @@ export function applyScaleSettings(
   } else if (!native._sessionBreaksStyle) {
     native._sessionBreaksStyle = 'dashed';
   }
+  if (extras?.sessionBreakWidth !== undefined) {
+    native._sessionBreaksWidth = extras.sessionBreakWidth;
+  } else if (!native._sessionBreaksWidth) {
+    native._sessionBreaksWidth = 1;
+  }
   if (extras?.zoomMode) {
     native._zoomMode = extras.zoomMode;
   } else if (!native._zoomMode) {
@@ -828,7 +834,7 @@ export function applyScaleSettings(
       ctx.save();
       ctx.globalAlpha = gridAlpha ?? 1;
       ctx.strokeStyle = native._sessionBreaksColor || '#363c4e';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = Math.max(1, Math.min(4, Number(native._sessionBreaksWidth) || 1));
       ctx.setLineDash(dash);
       ctx.beginPath();
 

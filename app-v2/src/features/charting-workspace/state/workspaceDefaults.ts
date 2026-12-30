@@ -393,6 +393,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   showSessionBreaks: false,
   sessionBreakColor: '#363c4e',
   sessionBreakStyle: 'dashed',
+  sessionBreakWidth: 1,
   activeChartBorderWidth: 1.5,
   activeChartBorderOpacity: 25,
   activeChartBorderColor: '#818cf8',

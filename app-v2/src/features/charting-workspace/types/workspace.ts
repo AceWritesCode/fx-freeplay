@@ -296,6 +296,7 @@ export interface ChartSettingsState {
   showSessionBreaks?: boolean;
   sessionBreakColor?: string;
   sessionBreakStyle?: 'solid' | 'dashed' | 'dotted';
+  sessionBreakWidth?: number;
   crosshairStyle: 'solid' | 'dashed' | 'dotted';
   crosshairSize: 1 | 2 | 3;
   crosshairColor: string;

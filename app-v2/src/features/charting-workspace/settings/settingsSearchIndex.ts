@@ -48,7 +48,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { tab: 'CrosshairGrid', tabLabel: 'Crosshair & Grid', section: 'Crosshair', label: 'Label Text Color', keywords: 'crosshair font text color' },
   { tab: 'CrosshairGrid', tabLabel: 'Crosshair & Grid', section: 'Grid Lines', label: 'Vertical Grid Lines', keywords: 'time grid lines color' },
   { tab: 'CrosshairGrid', tabLabel: 'Crosshair & Grid', section: 'Grid Lines', label: 'Horizontal Grid Lines', keywords: 'price grid lines color' },
-  { tab: 'CrosshairGrid', tabLabel: 'Crosshair & Grid', section: 'Grid Lines', label: 'Session Breaks', keywords: 'daily divider dashed color' },
+  { tab: 'CrosshairGrid', tabLabel: 'Crosshair & Grid', section: 'Session Breaks', label: 'Session Breaks', keywords: 'daily divider dashed color type thickness width' },
 
   // Scales
   { tab: 'Scales', tabLabel: 'Scales', section: 'Scales', label: 'Price Scale Placement', keywords: 'left right axis position' },
