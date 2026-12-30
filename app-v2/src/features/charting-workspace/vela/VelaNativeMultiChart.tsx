@@ -1441,6 +1441,23 @@ export const VelaNativeMultiChart = forwardRef<
             retained?.viewport ??
             null;
 
+          const prevCoords = getNativeRenderer(targetCell.chart)?.coords;
+          const prevBarCount = prevCoords?.barCount ?? 0;
+          const prevReplayTs = latestPropsRef.current.isReplayMode
+            ? (ws?.replay?.state?.cursorTime ?? latestPropsRef.current.replayTimestamp)
+            : null;
+          const prevRefLogical =
+            prevCoords && prevBarCount > 0
+              ? prevReplayTs != null && typeof prevCoords.timeToLogical === 'function'
+                ? Math.max(0, Math.min(prevBarCount - 1, prevCoords.timeToLogical(prevReplayTs)))
+                : prevBarCount - 1
+              : -1;
+          const wasNearLatestBeforeUpdate =
+            !prevCoords ||
+            prevBarCount <= 0 ||
+            prevCoords.width <= 0 ||
+            prevCoords.logicalToX(prevRefLogical) <= prevCoords.width + prevCoords.pxPerBar() * 4;
+
           applyingVerifiedDatasetRef.current.add(cellId);
           return cellCast.inner.setMarket({ data: prep.bars as OHLCV[] }).then(
             () => {
@@ -1490,11 +1507,8 @@ export const VelaNativeMultiChart = forwardRef<
                       : coords.barCount - 1;
                   const refX = coords.logicalToX(refLogical);
                   const expectedX = coords.width * ratio;
-                  const wasScrolledFarBack =
-                    anchorToPreserve != null && refX > coords.width + coords.pxPerBar() * 4;
-                  if (!wasScrolledFarBack && Math.abs(refX - expectedX) > 3) {
-                    const hostW = containerRef.current?.clientWidth || coords.width;
-                    performResetView(rChart, hostW, ratio, replayTs, cellId, false);
+                  if (wasNearLatestBeforeUpdate && Math.abs(refX - expectedX) > 3) {
+                    performResetView(rChart, coords.width, ratio, replayTs, cellId, false);
                   }
                 });
               }
