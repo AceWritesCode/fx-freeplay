@@ -218,9 +218,6 @@ div:has(> .vela-pc-btn) {
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .vela-pc-btn:disabled {
-  opacity: 0.35 !important;
-}
-.vela-pc-btn[data-role='moveDown'] {
   display: none !important;
 }
 .vela-pc-btn:not(:disabled):hover {
