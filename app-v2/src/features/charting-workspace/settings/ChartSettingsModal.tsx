@@ -2688,6 +2688,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                       ...prev,
                                       uiThemeMode: 'custom',
                                       customPalette: extracted,
+                                      background: extracted.bgApp,
                                     };
                                     onApply(next, draftCapture);
                                     return next;
