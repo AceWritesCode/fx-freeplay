@@ -2604,7 +2604,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                   </div>
 
                   {draft.backgroundType === 'Custom Image' && (
-                    <div className="p-3.5 rounded-xl bg-surface-elevated border border-border-sub flex flex-col gap-3">
+                    <div className="flex flex-col gap-3 pt-1">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-txt-primary">
@@ -2690,47 +2690,10 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                           <button
                             type="button"
                             onClick={() => bgMediaInputRef.current?.click()}
-                            className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold cursor-pointer"
+                            className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
                           >
                             {draft.backgroundImageId ? 'Change Media' : 'Choose Media'}
                           </button>
-                          <div className="w-full pt-1">
-                            <VelaCheckbox
-                              checked={Boolean(draft.autoMatchThemeToBackground)}
-                              onChange={async (e) => {
-                                const enabled = e.target.checked;
-                                updateField('autoMatchThemeToBackground', enabled);
-                                if (enabled && bgMediaPreviewUrl) {
-                                  setBgMediaError(null);
-                                  try {
-                                    const extracted = await extractThemePaletteFromMediaUrl(
-                                      bgMediaPreviewUrl,
-                                      draft.backgroundImageKind === 'video' ? 'video' : 'image'
-                                    );
-                                    setDraft((prev) => {
-                                      const next: ChartSettingsState = {
-                                        ...prev,
-                                        autoMatchThemeToBackground: true,
-                                        uiThemeMode: 'custom',
-                                        customPalette: extracted,
-                                        background: extracted.bgApp,
-                                      };
-                                      onApply(next, draftCapture);
-                                      return next;
-                                    });
-                                    appCtx?.previewTheme('custom', extracted);
-                                  } catch (err) {
-                                    setBgMediaError(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Could not extract theme colors from media.'
-                                    );
-                                  }
-                                }
-                              }}
-                              label="Auto-match app theme to media"
-                            />
-                          </div>
                           {draft.backgroundImageId && (
                             <button
                               type="button"
@@ -2751,12 +2714,50 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                   latestDraftRef.current.background
                                 );
                               }}
-                              className="px-2.5 py-1.5 rounded-lg border border-border-def bg-surface hover:bg-surface-hover text-txt-secondary text-xs cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg border border-border-def bg-surface hover:bg-surface-hover text-txt-secondary text-xs cursor-pointer whitespace-nowrap"
                             >
                               Clear
                             </button>
                           )}
                         </div>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <VelaCheckbox
+                          checked={Boolean(draft.autoMatchThemeToBackground)}
+                          onChange={async (e) => {
+                            const enabled = e.target.checked;
+                            updateField('autoMatchThemeToBackground', enabled);
+                            if (enabled && bgMediaPreviewUrl) {
+                              setBgMediaError(null);
+                              try {
+                                const extracted = await extractThemePaletteFromMediaUrl(
+                                  bgMediaPreviewUrl,
+                                  draft.backgroundImageKind === 'video' ? 'video' : 'image'
+                                );
+                                setDraft((prev) => {
+                                  const next: ChartSettingsState = {
+                                    ...prev,
+                                    autoMatchThemeToBackground: true,
+                                    uiThemeMode: 'custom',
+                                    customPalette: extracted,
+                                    background: extracted.bgApp,
+                                  };
+                                  onApply(next, draftCapture);
+                                  return next;
+                                });
+                                appCtx?.previewTheme('custom', extracted);
+                              } catch (err) {
+                                setBgMediaError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not extract theme colors from media.'
+                                );
+                              }
+                            }
+                          }}
+                          label="Auto-match app theme to media"
+                        />
                       </div>
 
                       {bgMediaPreviewUrl && draft.backgroundImageId && (
