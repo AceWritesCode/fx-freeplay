@@ -2862,7 +2862,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                 onClick={async () => {
                                   if (!bgMediaPreviewUrl) return;
                                   setBgMediaError(null);
-                                  const nextVariant = (draft.candleMatchVariant ?? 0) + 1;
+                                  const nextVariant = (latestDraftRef.current.candleMatchVariant ?? 0) + 1;
                                   try {
                                     const { bullColor, bearColor } =
                                       await extractContrastingCandleColorsFromMediaUrl(
@@ -2870,20 +2870,39 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                         draft.backgroundImageKind === 'video' ? 'video' : 'image',
                                         nextVariant
                                       );
-                                    setDraft((prev) => {
-                                      const next: ChartSettingsState = {
-                                        ...prev,
-                                        candleMatchVariant: nextVariant,
-                                        bullColor,
-                                        bearColor,
-                                        bullBorderColor: bullColor,
-                                        bearBorderColor: bearColor,
-                                        bullWickColor: bullColor,
-                                        bearWickColor: bearColor,
-                                      };
-                                      onApply(next, draftCapture);
-                                      return next;
-                                    });
+                                    const candlePatch = {
+                                      candles: {
+                                        upColor: bullColor,
+                                        downColor: bearColor,
+                                        borderUpColor: bullColor,
+                                        borderDownColor: bearColor,
+                                        wickUpColor: bullColor,
+                                        wickDownColor: bearColor,
+                                      },
+                                    };
+                                    const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                      ...symbolConfig,
+                                      candles: {
+                                        ...symbolConfig.candles,
+                                        ...candlePatch.candles,
+                                      },
+                                    };
+                                    setSymbolConfig(nextSymbolConfig);
+                                    saveVelaSymbolConfig(nextSymbolConfig);
+                                    onLiveVelaConfig?.(candlePatch, 'all');
+                                    const next: ChartSettingsState = {
+                                      ...latestDraftRef.current,
+                                      candleMatchVariant: nextVariant,
+                                      bullColor,
+                                      bearColor,
+                                      bullBorderColor: bullColor,
+                                      bearBorderColor: bearColor,
+                                      bullWickColor: bullColor,
+                                      bearWickColor: bearColor,
+                                    };
+                                    latestDraftRef.current = next;
+                                    setDraft(next);
+                                    onApply(next, draftCapture);
                                   } catch (err) {
                                     setBgMediaError(
                                       err instanceof Error
@@ -2904,54 +2923,99 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                               aria-label="Match candle colors to media"
                               disabled={!draft.autoMatchCandlesToBackground && !bgMediaPreviewUrl}
                               onClick={async () => {
-                                const enabling = !Boolean(draft.autoMatchCandlesToBackground);
+                                const cur = latestDraftRef.current;
+                                const enabling = !Boolean(cur.autoMatchCandlesToBackground);
                                 if (!enabling) {
                                   // Restore original candle colors saved before toggling ON
-                                  setDraft((prev) => {
-                                    const saved = prev.savedCandleColorsBeforeMatch;
-                                    const next: ChartSettingsState = {
-                                      ...prev,
-                                      autoMatchCandlesToBackground: false,
-                                      ...(saved ?? {}),
-                                    };
-                                    onApply(next, draftCapture);
-                                    return next;
-                                  });
+                                  const saved = cur.savedCandleColorsBeforeMatch;
+                                  const restoredBull = saved?.bullColor ?? cur.bullColor;
+                                  const restoredBear = saved?.bearColor ?? cur.bearColor;
+                                  const restoredBorderUp = saved?.bullBorderColor ?? restoredBull;
+                                  const restoredBorderDown = saved?.bearBorderColor ?? restoredBear;
+                                  const restoredWickUp = saved?.bullWickColor ?? restoredBull;
+                                  const restoredWickDown = saved?.bearWickColor ?? restoredBear;
+                                  const candlePatch = {
+                                    candles: {
+                                      upColor: restoredBull,
+                                      downColor: restoredBear,
+                                      borderUpColor: restoredBorderUp,
+                                      borderDownColor: restoredBorderDown,
+                                      wickUpColor: restoredWickUp,
+                                      wickDownColor: restoredWickDown,
+                                    },
+                                  };
+                                  const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                    ...symbolConfig,
+                                    candles: {
+                                      ...symbolConfig.candles,
+                                      ...candlePatch.candles,
+                                    },
+                                  };
+                                  setSymbolConfig(nextSymbolConfig);
+                                  saveVelaSymbolConfig(nextSymbolConfig);
+                                  onLiveVelaConfig?.(candlePatch, 'all');
+                                  const next: ChartSettingsState = {
+                                    ...cur,
+                                    autoMatchCandlesToBackground: false,
+                                    ...(saved ?? {}),
+                                  };
+                                  latestDraftRef.current = next;
+                                  setDraft(next);
+                                  onApply(next, draftCapture);
                                   return;
                                 }
                                 if (!bgMediaPreviewUrl) return;
                                 setBgMediaError(null);
                                 const snapshot = {
-                                  bullColor: draft.bullColor,
-                                  bearColor: draft.bearColor,
-                                  bullBorderColor: draft.bullBorderColor,
-                                  bearBorderColor: draft.bearBorderColor,
-                                  bullWickColor: draft.bullWickColor,
-                                  bearWickColor: draft.bearWickColor,
+                                  bullColor: symbolConfig.candles?.upColor ?? cur.bullColor,
+                                  bearColor: symbolConfig.candles?.downColor ?? cur.bearColor,
+                                  bullBorderColor: symbolConfig.candles?.borderUpColor ?? cur.bullBorderColor,
+                                  bearBorderColor: symbolConfig.candles?.borderDownColor ?? cur.bearBorderColor,
+                                  bullWickColor: symbolConfig.candles?.wickUpColor ?? cur.bullWickColor,
+                                  bearWickColor: symbolConfig.candles?.wickDownColor ?? cur.bearWickColor,
                                 };
                                 try {
-                                  const variant = draft.candleMatchVariant ?? 0;
+                                  const variant = cur.candleMatchVariant ?? 0;
                                   const { bullColor, bearColor } =
                                     await extractContrastingCandleColorsFromMediaUrl(
                                       bgMediaPreviewUrl,
-                                      draft.backgroundImageKind === 'video' ? 'video' : 'image',
+                                      cur.backgroundImageKind === 'video' ? 'video' : 'image',
                                       variant
                                     );
-                                  setDraft((prev) => {
-                                    const next: ChartSettingsState = {
-                                      ...prev,
-                                      autoMatchCandlesToBackground: true,
-                                      savedCandleColorsBeforeMatch: snapshot,
-                                      bullColor,
-                                      bearColor,
-                                      bullBorderColor: bullColor,
-                                      bearBorderColor: bearColor,
-                                      bullWickColor: bullColor,
-                                      bearWickColor: bearColor,
-                                    };
-                                    onApply(next, draftCapture);
-                                    return next;
-                                  });
+                                  const candlePatch = {
+                                    candles: {
+                                      upColor: bullColor,
+                                      downColor: bearColor,
+                                      borderUpColor: bullColor,
+                                      borderDownColor: bearColor,
+                                      wickUpColor: bullColor,
+                                      wickDownColor: bearColor,
+                                    },
+                                  };
+                                  const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                    ...symbolConfig,
+                                    candles: {
+                                      ...symbolConfig.candles,
+                                      ...candlePatch.candles,
+                                    },
+                                  };
+                                  setSymbolConfig(nextSymbolConfig);
+                                  saveVelaSymbolConfig(nextSymbolConfig);
+                                  onLiveVelaConfig?.(candlePatch, 'all');
+                                  const next: ChartSettingsState = {
+                                    ...latestDraftRef.current,
+                                    autoMatchCandlesToBackground: true,
+                                    savedCandleColorsBeforeMatch: snapshot,
+                                    bullColor,
+                                    bearColor,
+                                    bullBorderColor: bullColor,
+                                    bearBorderColor: bearColor,
+                                    bullWickColor: bullColor,
+                                    bearWickColor: bearColor,
+                                  };
+                                  latestDraftRef.current = next;
+                                  setDraft(next);
+                                  onApply(next, draftCapture);
                                 } catch (err) {
                                   setBgMediaError(
                                     err instanceof Error
