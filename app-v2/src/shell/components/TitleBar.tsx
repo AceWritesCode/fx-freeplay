@@ -4,13 +4,14 @@ import {
   Copy,
   Maximize2,
   Minus,
-  MoreVertical,
+  MoreHorizontal,
   RotateCw,
   Square,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { useAppContext } from '@v2/shell/useAppContext';
 
 const SCALE_PRESETS: ReadonlyArray<{ label: string; value: number }> = [
   { label: '70%', value: 0.7 },
@@ -24,6 +25,7 @@ const SCALE_PRESETS: ReadonlyArray<{ label: string; value: number }> = [
 ];
 
 export const TitleBar: React.FC = () => {
+  const { updateState, navigate } = useAppContext();
   const isElectron =
     typeof window !== 'undefined' && Boolean(window.electronAPI?.minimizeWindow);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -139,6 +141,53 @@ export const TitleBar: React.FC = () => {
         className="flex items-center h-full"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
+        {updateState.status === 'available' && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate('updates');
+            }}
+            className="mr-1.5 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-accent hover:bg-accent-hover text-txt-inverse text-[10px] font-semibold leading-4 shadow-xs transition-colors cursor-pointer"
+            title="View and install available update"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-txt-inverse" />
+            <span>
+              Update Available{updateState.latestVersion ? ` (v${updateState.latestVersion})` : ''}
+            </span>
+          </button>
+        )}
+
+        {updateState.status === 'downloading' && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate('updates');
+            }}
+            className="mr-1.5 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-surface-elevated border border-border-def text-txt-secondary text-[10px] font-semibold leading-4 cursor-pointer"
+            title="View update download progress"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+            <span>Downloading {updateState.downloadProgress}%</span>
+          </button>
+        )}
+
+        {updateState.status === 'downloaded' && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate('updates');
+            }}
+            className="mr-1.5 flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-status-success text-txt-inverse text-[10px] font-semibold leading-4 shadow-xs transition-opacity hover:opacity-90 cursor-pointer"
+            title="Update ready — open Updates to install"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-txt-inverse" />
+            <span>Update Ready</span>
+          </button>
+        )}
+
         <div ref={menuWrapRef} className="relative h-full">
           <button
             type="button"
@@ -156,7 +205,7 @@ export const TitleBar: React.FC = () => {
             aria-haspopup="menu"
             aria-expanded={menuOpen}
           >
-            <MoreVertical className="w-3.5 h-3.5" />
+            <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
 
           {menuOpen && (
