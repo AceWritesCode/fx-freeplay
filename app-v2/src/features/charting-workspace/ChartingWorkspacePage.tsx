@@ -18,6 +18,12 @@ import {
 } from './capture/coordinator/useVideoCoordinator';
 import { useGifCoordinator } from './capture/coordinator/useGifCoordinator';
 import { FavoriteDrawingToolbar } from './components/FavoriteDrawingToolbar';
+import {
+  ReplayToolbar,
+  loadReplayToolbarState,
+  saveReplayToolbarState,
+  type ReplayToolbarState,
+} from './components/ReplayToolbar';
 import { validateChartDatasetHandoff } from './import/importWizardLogic';
 import { VelaBridgeWizardModal } from './import/VelaBridgeWizardModal';
 import { VelaChartCanvas } from './layout/VelaChartCanvas';
@@ -125,6 +131,33 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   const [settingsIndicatorHandle, setSettingsIndicatorHandle] = useState<IndicatorHandle | null>(null);
   const restoredIndicatorChartRef = useRef<WeakSet<object>>(new WeakSet());
   const [isPineEditorOpen, setIsPineEditorOpen] = useState(false);
+  const [replayToolbarState, setReplayToolbarState] = useState<ReplayToolbarState>(() =>
+    loadReplayToolbarState()
+  );
+  const [isReplayDockPreviewing, setIsReplayDockPreviewing] = useState(false);
+
+  const handleChangeReplayToolbarPos = useCallback((pos: { x: number; y: number }) => {
+    setReplayToolbarState((prev) => {
+      const next: ReplayToolbarState = { ...prev, position: pos };
+      saveReplayToolbarState(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeReplayToolbarDocked = useCallback(
+    (docked: boolean, nextPos?: { x: number; y: number }) => {
+      setIsReplayDockPreviewing(false);
+      setReplayToolbarState((prev) => {
+        const next: ReplayToolbarState = {
+          docked,
+          position: nextPos ?? prev.position,
+        };
+        saveReplayToolbarState(next);
+        return next;
+      });
+    },
+    []
+  );
   const [pineEditorDock, setPineEditorDock] = useState<PineEditorDock>(() => {
     try {
       const saved = window.localStorage.getItem('fx_v2_pine_editor_dock');
@@ -660,6 +693,40 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   const hasReplayData = Boolean(
     preparedDataset && preparedDataset.bars.length > 0
   );
+
+  const remainingReplayBars = useMemo<number | null>(() => {
+    if (!ws.isReplayMode) return null;
+    const activeChart = isVelaNativeMode
+      ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
+      : ws.activeChartInstance;
+    const nativeRem = (
+      activeChart as { replay?: { state?: { remaining?: number } } } | null
+    )?.replay?.state?.remaining;
+    if (typeof nativeRem === 'number' && Number.isFinite(nativeRem)) {
+      return Math.max(0, nativeRem);
+    }
+    const bars = preparedDataset?.bars;
+    const ts = ws.replayTimestamp;
+    if (!bars || bars.length === 0 || typeof ts !== 'number' || !Number.isFinite(ts)) {
+      return null;
+    }
+    let lo = 0;
+    let hi = bars.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const barTime = bars[mid]?.time ?? 0;
+      if (barTime <= ts) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, bars.length - lo);
+  }, [
+    ws.isReplayMode,
+    ws.replayTimestamp,
+    ws.activeChartInstance,
+    isVelaNativeMode,
+    nativeActiveChart,
+    preparedDataset?.bars,
+  ]);
 
   const notifyDisconnected = (featureName: string) => {
     ws.showNotice(`${featureName}: Backend & chart engine integration is not connected yet.`);
@@ -1959,6 +2026,72 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
             />
           )}
 
+          {/* Floating Draggable Replay Toolbar (when active & not docked) */}
+          {ws.isReplayMode && !replayToolbarState.docked && (
+            <ReplayToolbar
+              variant="floating"
+              position={replayToolbarState.position}
+              onChangePosition={handleChangeReplayToolbarPos}
+              onDockChange={handleChangeReplayToolbarDocked}
+              onDockPreviewChange={setIsReplayDockPreviewing}
+              containerEl={chartAreaEl}
+              timezone={ws.timezone}
+              timeFormat={ws.chartSettings.timeFormat}
+              activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}
+              activeTimeframe={isVelaNativeMode && nativeActiveCell?.timeframe ? nativeActiveCell.timeframe : ws.activeSlot.timeframe}
+              isReplayPlaying={ws.isReplayPlaying}
+              isSelectingCutPoint={ws.isSelectingCutPoint}
+              replaySpeed={ws.replaySpeed}
+              replayMaxDuration={ws.chartSettings.replayMaxDuration}
+              replayMinDuration={ws.chartSettings.replayMinDuration}
+              replayAutoShift={ws.replayAutoShift}
+              replayTimestamp={ws.replayTimestamp}
+              remainingBars={remainingReplayBars}
+              dataMinTimestamp={replayMinTimestamp}
+              dataMaxTimestamp={replayMaxTimestamp}
+              hasReplayData={hasReplayData}
+              datasetCandles={preparedDataset?.bars ?? null}
+              stepIntervalOptions={stepIntervalOptions}
+              selectedStepInterval={selectedStepInterval}
+              isSingleChartLayout={isSingleChartLayout}
+              onToggleReplayMode={() => handleReplayStop()}
+              onTogglePlayPause={() => {
+                if (ws.isReplayPlaying) {
+                  handleReplayPause();
+                } else {
+                  handleReplayPlay(ws.replaySpeed);
+                }
+              }}
+              onStepForward={handleReplayStep}
+              onStepBackward={handleReplayStepBackward}
+              onToggleCutPoint={() => ws.setIsSelectingCutPoint((prev) => !prev)}
+              onChangeReplaySpeed={(speed) => {
+                ws.setReplaySpeed(speed);
+                if (ws.isReplayPlaying) {
+                  handleReplayPlay(speed);
+                }
+              }}
+              onToggleAutoShift={() => ws.setReplayAutoShift((prev) => !prev)}
+              onSelectReplayTimestamp={(ts) => {
+                ws.setIsSelectingCutPoint(false);
+                void handleReplayStart(ts);
+              }}
+              onSelectStepInterval={(tf) => {
+                void handleSelectStepInterval(tf);
+              }}
+            />
+          )}
+
+          {/* Subtle dock preview highlight when dragging floating Replay Toolbar near bottom footer */}
+          {ws.isReplayMode && !replayToolbarState.docked && isReplayDockPreviewing && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-9 bg-accent/15 border-t-2 border-accent flex items-center justify-center text-[11px] font-semibold text-accent select-none z-30"
+            >
+              Release to dock Replay Toolbar above footer
+            </div>
+          )}
+
           {/* Unified Workspace Toast Queue (Errors, Progress Outcomes, Notices) */}
           <WorkspaceToastContainer
             toasts={ws.toasts}
@@ -2052,20 +2185,66 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         />
       </div>
 
+      {/* Secondary Docked Replay Toolbar directly above footer */}
+      {ws.isReplayMode && replayToolbarState.docked && (
+        <ReplayToolbar
+          variant="docked"
+          position={replayToolbarState.position}
+          onChangePosition={handleChangeReplayToolbarPos}
+          onDockChange={handleChangeReplayToolbarDocked}
+          onDockPreviewChange={setIsReplayDockPreviewing}
+          containerEl={chartAreaEl}
+          timezone={ws.timezone}
+          timeFormat={ws.chartSettings.timeFormat}
+          activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}
+          activeTimeframe={isVelaNativeMode && nativeActiveCell?.timeframe ? nativeActiveCell.timeframe : ws.activeSlot.timeframe}
+          isReplayPlaying={ws.isReplayPlaying}
+          isSelectingCutPoint={ws.isSelectingCutPoint}
+          replaySpeed={ws.replaySpeed}
+          replayMaxDuration={ws.chartSettings.replayMaxDuration}
+          replayMinDuration={ws.chartSettings.replayMinDuration}
+          replayAutoShift={ws.replayAutoShift}
+          replayTimestamp={ws.replayTimestamp}
+          remainingBars={remainingReplayBars}
+          dataMinTimestamp={replayMinTimestamp}
+          dataMaxTimestamp={replayMaxTimestamp}
+          hasReplayData={hasReplayData}
+          datasetCandles={preparedDataset?.bars ?? null}
+          stepIntervalOptions={stepIntervalOptions}
+          selectedStepInterval={selectedStepInterval}
+          isSingleChartLayout={isSingleChartLayout}
+          onToggleReplayMode={() => handleReplayStop()}
+          onTogglePlayPause={() => {
+            if (ws.isReplayPlaying) {
+              handleReplayPause();
+            } else {
+              handleReplayPlay(ws.replaySpeed);
+            }
+          }}
+          onStepForward={handleReplayStep}
+          onStepBackward={handleReplayStepBackward}
+          onToggleCutPoint={() => ws.setIsSelectingCutPoint((prev) => !prev)}
+          onChangeReplaySpeed={(speed) => {
+            ws.setReplaySpeed(speed);
+            if (ws.isReplayPlaying) {
+              handleReplayPlay(speed);
+            }
+          }}
+          onToggleAutoShift={() => ws.setReplayAutoShift((prev) => !prev)}
+          onSelectReplayTimestamp={(ts) => {
+            ws.setIsSelectingCutPoint(false);
+            void handleReplayStart(ts);
+          }}
+          onSelectStepInterval={(tf) => {
+            void handleSelectStepInterval(tf);
+          }}
+        />
+      )}
+
       {/* Bottom Vela Footer: Always fits inside viewport below TitleBar */}
       <VelaFooter
         timezone={ws.timezone}
-        timeFormat={ws.chartSettings.timeFormat}
-        activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}
-        activeTimeframe={isVelaNativeMode && nativeActiveCell?.timeframe ? nativeActiveCell.timeframe : ws.activeSlot.timeframe}
         isReplayMode={ws.isReplayMode}
-        isReplayPlaying={ws.isReplayPlaying}
-        isSelectingCutPoint={ws.isSelectingCutPoint}
-        replaySpeed={ws.replaySpeed}
-        replayMaxDuration={ws.chartSettings.replayMaxDuration}
-        replayMinDuration={ws.chartSettings.replayMinDuration}
-        replayAutoShift={ws.replayAutoShift}
-        replayTimestamp={ws.replayTimestamp}
         onChangeTimezone={(tz) => {
           ws.setTimezone(tz);
         }}
@@ -2078,38 +2257,6 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
             ws.setReplayAutoShift(true);
           }
         }}
-        onTogglePlayPause={() => {
-          if (ws.isReplayPlaying) {
-            handleReplayPause();
-          } else {
-            handleReplayPlay(ws.replaySpeed);
-          }
-        }}
-        onStepForward={handleReplayStep}
-        onStepBackward={handleReplayStepBackward}
-        onToggleCutPoint={() => ws.setIsSelectingCutPoint((prev) => !prev)}
-        onChangeReplaySpeed={(speed) => {
-          ws.setReplaySpeed(speed);
-          if (ws.isReplayPlaying) {
-            handleReplayPlay(speed);
-          }
-        }}
-        onToggleAutoShift={() => ws.setReplayAutoShift((prev) => !prev)}
-        onSelectReplayTimestamp={(ts) => {
-          ws.setIsSelectingCutPoint(false);
-          void handleReplayStart(ts);
-        }}
-        onReplayActionNotice={(action) => notifyDisconnected(action)}
-        dataMinTimestamp={replayMinTimestamp}
-        dataMaxTimestamp={replayMaxTimestamp}
-        hasReplayData={hasReplayData}
-        datasetCandles={preparedDataset?.bars ?? null}
-        stepIntervalOptions={stepIntervalOptions}
-        selectedStepInterval={selectedStepInterval}
-        onSelectStepInterval={(tf) => {
-          void handleSelectStepInterval(tf);
-        }}
-        isSingleChartLayout={isSingleChartLayout}
         isPineEditorOpen={isPineEditorOpen}
         onTogglePineEditor={() => setIsPineEditorOpen((v) => !v)}
       />

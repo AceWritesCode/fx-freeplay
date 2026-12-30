@@ -177,7 +177,7 @@ export const ReplayDateTimePickerModal: React.FC<ReplayDateTimePickerModalProps>
   anchorRef,
 }) => {
   const popoverRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState<{ bottom: number; left: number }>({
+  const [coords, setCoords] = useState<{ top?: number; bottom?: number; left: number }>({
     bottom: 60,
     left: 24,
   });
@@ -241,8 +241,12 @@ export const ReplayDateTimePickerModal: React.FC<ReplayDateTimePickerModalProps>
           12,
           Math.min(window.innerWidth - width - 12, rect.left + rect.width / 2 - width / 2)
         );
-        const bottom = Math.max(60, window.innerHeight - rect.top + 12);
-        setCoords({ bottom, left });
+        if (rect.top < 420) {
+          setCoords({ top: Math.min(window.innerHeight - 120, rect.bottom + 8), left });
+        } else {
+          const bottom = Math.max(44, window.innerHeight - rect.top + 8);
+          setCoords({ bottom, left });
+        }
       }
     };
     updatePosition();
@@ -460,8 +464,16 @@ export const ReplayDateTimePickerModal: React.FC<ReplayDateTimePickerModalProps>
   return (
     <div
       ref={popoverRef}
-      style={{ position: 'fixed', bottom: `${coords.bottom}px`, left: `${coords.left}px` }}
-      className="bg-surface border border-border-def rounded-xl shadow-2xl z-50 w-[330px] overflow-hidden flex flex-col text-txt-secondary select-none origin-bottom"
+      style={{
+        position: 'fixed',
+        ...(typeof coords.top === 'number'
+          ? { top: `${coords.top}px` }
+          : { bottom: `${coords.bottom ?? 60}px` }),
+        left: `${coords.left}px`,
+      }}
+      className={`bg-surface border border-border-def rounded-xl shadow-2xl z-50 w-[330px] overflow-hidden flex flex-col text-txt-secondary select-none ${
+        typeof coords.top === 'number' ? 'origin-top' : 'origin-bottom'
+      }`}
       onClick={(e) => e.stopPropagation()}
     >
       {/* Popover Header */}
