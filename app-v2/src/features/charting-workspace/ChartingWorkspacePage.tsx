@@ -753,9 +753,15 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   );
 
   const singleChartTfInfo = resolveStepTimeframeInfo(effectiveTimeframe);
-  const handleLiveIncrementalSync = useCallback(() => {
-    void ws.handleRefreshChart();
-  }, [ws.handleRefreshChart]);
+  const handleLiveIncrementalSync = useCallback(
+    (symbol?: string, timeframe?: string): Promise<boolean> | void => {
+      if (symbol && timeframe) {
+        return ws.handleRefreshPair(symbol, timeframe);
+      }
+      void ws.handleRefreshChart();
+    },
+    [ws.handleRefreshPair, ws.handleRefreshChart]
+  );
 
   const multiChartDescriptors: MultiChartStreamDescriptor[] = useMemo(() => {
     if (isVelaNativeMode) {

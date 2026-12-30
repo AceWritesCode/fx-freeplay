@@ -30,7 +30,7 @@ export interface UseMultiChartLiveStreamParams {
   charts: MultiChartStreamDescriptor[];
   onApplyFormingBar: (chartId: string, bar: OHLCV) => void;
   onClosedBarPersisted?: (symbol: string, timeframe: string, bar: ServerBarSnapshot) => void;
-  onRequestIncrementalSync?: (symbol: string, timeframe: string) => void;
+  onRequestIncrementalSync?: (symbol: string, timeframe: string) => Promise<boolean> | void;
 }
 
 const MAX_PERSIST_RETRY_QUEUE = 64;
@@ -83,12 +83,18 @@ export function useMultiChartLiveStream({
     [uniquePairs]
   );
 
-  // Keep latest chartIds map accessible to event listeners without re-subscribing
+  // Keep latest chartIds map and closed boundaries accessible without re-subscribing
   const chartIdsByPairRef = useRef<Map<string, string[]>>(new Map());
+  const latestUniquePairsRef = useRef(uniquePairs);
+  latestUniquePairsRef.current = uniquePairs;
   useEffect(() => {
     const map = new Map<string, string[]>();
     for (const p of uniquePairs) {
       map.set(p.key, p.chartIds);
+      const state = pairStatesRef.current.get(p.key);
+      if (state) {
+        state.syncLastHistoricalClosedMs(p.lastHistoricalClosedMs);
+      }
     }
     chartIdsByPairRef.current = map;
   }, [uniquePairs, pairsSignature]);
@@ -99,6 +105,7 @@ export function useMultiChartLiveStream({
       return;
     }
     const api = typeof window !== 'undefined' ? window.mt5DataAPI : undefined;
+    let disposed = false;
 
     const flushPending = () => {
       rafRef.current = null;
@@ -236,7 +243,31 @@ export function useMultiChartLiveStream({
       }
       syncedHeadGuardRef.current.set(pairKey, guardVal);
       setStatus('stale');
-      callbacksRef.current.onRequestIncrementalSync?.(symbol, timeframe);
+      const maybePromise = callbacksRef.current.onRequestIncrementalSync?.(symbol, timeframe);
+      if (maybePromise && typeof (maybePromise as Promise<boolean>).then === 'function') {
+        void (maybePromise as Promise<boolean>)
+          .then((ok) => {
+            if (disposed) return;
+            if (ok) {
+              // Re-request authoritative head now that historical gap has been synced.
+              void api.setLiveChartStreams({
+                streams: latestUniquePairsRef.current.map((p) => ({
+                  symbol: p.symbol,
+                  timeframe: p.timeframe,
+                })),
+                exePath,
+                forceHead: true,
+              });
+            } else if (syncedHeadGuardRef.current.get(pairKey) === guardVal) {
+              syncedHeadGuardRef.current.delete(pairKey);
+            }
+          })
+          .catch(() => {
+            if (!disposed && syncedHeadGuardRef.current.get(pairKey) === guardVal) {
+              syncedHeadGuardRef.current.delete(pairKey);
+            }
+          });
+      }
       return false;
     };
 
@@ -375,6 +406,7 @@ export function useMultiChartLiveStream({
     }
 
     return () => {
+      disposed = true;
       unsubHead();
       unsubBar();
       unsubTicks();

@@ -141,6 +141,7 @@ export class ChartOperationCoordinator {
   private inFlightRestore: { epoch: number; promise: Promise<ActiveChartRestorationResult | null> } | null = null;
   private activeSwitchBridgeId: string | null = null;
   private activeRefreshBridgeId: string | null = null;
+  private readonly inFlightPairRefreshes = new Map<string, Promise<boolean>>();
 
   constructor(deps: ChartOperationCoordinatorDeps = {}) {
     this.store = deps.store ?? appLifecycleStore;
@@ -1430,6 +1431,107 @@ export class ChartOperationCoordinator {
           },
         };
       });
+    }
+  }
+
+  /**
+   * Refreshes a specific `(symbol, timeframe)` pair in the background (e.g. when a
+   * non-active chart in a multi-chart layout reports a live candle gap) without
+   * canceling or disturbing the active chart's refresh state.
+   * Returns `true` when the pair is up to date or successfully updated.
+   */
+  async refreshPair(symbol: string, timeframe: string): Promise<boolean> {
+    const targetSymbol = symbol.trim();
+    const targetTimeframe = timeframe.trim();
+    if (!targetSymbol || !targetTimeframe) return false;
+
+    const dsKey = makeDatasetKey(targetSymbol, targetTimeframe);
+    const existing = this.inFlightPairRefreshes.get(dsKey);
+    if (existing) return existing;
+
+    const run = (async (): Promise<boolean> => {
+      const snap = this.store.getSnapshot();
+      const datasetHandoff = snap.workspace.importedDatasets[dsKey] ?? null;
+      if (!datasetHandoff || !validateChartDatasetHandoff(datasetHandoff)) {
+        return false;
+      }
+
+      const api = this.getApi();
+      if (!api || typeof api.refreshChartData !== 'function') {
+        return false;
+      }
+
+      const refreshId = createOperationId('ref_bg');
+      try {
+        const response = await api.refreshChartData({
+          refreshId,
+          accountId: datasetHandoff.account_id,
+          terminalId: datasetHandoff.terminal_id,
+          login: datasetHandoff.login,
+          server: datasetHandoff.server,
+          symbol: targetSymbol,
+          timeframe: targetTimeframe,
+        });
+
+        if (!response.ok || response.type !== 'success' || !response.result) {
+          return false;
+        }
+
+        const outcome = response.result;
+        if (!outcome.updated) {
+          return true;
+        }
+
+        if (
+          !outcome.handoff ||
+          !validateChartDatasetHandoff(outcome.handoff) ||
+          outcome.handoff.symbol !== targetSymbol ||
+          outcome.handoff.timeframe !== targetTimeframe
+        ) {
+          return false;
+        }
+
+        const updatedHandoff = outcome.handoff;
+        const updatedKey = makeDatasetKey(updatedHandoff.symbol, updatedHandoff.timeframe);
+        this.store.setSnapshot((prev) => {
+          const mergeFn = this.deps.mergeWatchlist ?? defaultMergeWatchlist;
+          const nextWatchlist = this.deps.onWatchlistCommitted
+            ? prev.workspace.watchlist
+            : mergeFn(prev.workspace.watchlist, updatedHandoff);
+          return {
+            ...prev,
+            workspace: {
+              ...prev.workspace,
+              importedDatasets: {
+                ...prev.workspace.importedDatasets,
+                [updatedKey]: updatedHandoff,
+              },
+              watchlist: nextWatchlist,
+            },
+          };
+        });
+        if (this.deps.onWatchlistCommitted) {
+          const mergeFn = this.deps.mergeWatchlist ?? defaultMergeWatchlist;
+          this.deps.onWatchlistCommitted((prev) => mergeFn(prev, updatedHandoff));
+        }
+        this.deps.onDatasetApplied?.(updatedHandoff, 'refresh');
+        return true;
+      } catch (err) {
+        this.deps.log?.warn?.(
+          'ChartRefresh',
+          `Background pair refresh failed for ${targetSymbol} (${targetTimeframe}): ${err instanceof Error ? err.message : String(err)}`
+        );
+        return false;
+      }
+    })();
+
+    this.inFlightPairRefreshes.set(dsKey, run);
+    try {
+      return await run;
+    } finally {
+      if (this.inFlightPairRefreshes.get(dsKey) === run) {
+        this.inFlightPairRefreshes.delete(dsKey);
+      }
     }
   }
 

@@ -2506,6 +2506,10 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     }, 150);
   }, [executeRefresh, resetAllChartsView]);
 
+  const handleRefreshPair = useCallback(async (symbol: string, timeframe: string): Promise<boolean> => {
+    return await chartOperationCoordinator.refreshPair(symbol, timeframe);
+  }, []);
+
   const executeDatasetSwitch = useCallback(
     async ({
       symbol,
@@ -3194,6 +3198,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     isRefreshing,
     autoRefreshState,
     handleRefreshChart,
+    handleRefreshPair,
     cancelRefreshChart,
     restorationStatus,
     restorationError,
