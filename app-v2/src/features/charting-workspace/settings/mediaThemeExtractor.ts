@@ -1,0 +1,174 @@
+import type { CustomPalette } from '../types/workspace';
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, n));
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = clamp(s, 0, 1);
+  const lig = clamp(l, 0, 1);
+  const c = (1 - Math.abs(2 * lig - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = lig - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) {
+    r = c; g = x;
+  } else if (hue < 120) {
+    r = x; g = c;
+  } else if (hue < 180) {
+    g = c; b = x;
+  } else if (hue < 240) {
+    g = x; b = c;
+  } else if (hue < 300) {
+    r = x; b = c;
+  } else {
+    r = c; b = x;
+  }
+  const toHex = (v: number) =>
+    Math.round(clamp((v + m) * 255, 0, 255))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) * 60;
+  else if (max === gn) h = ((bn - rn) / d + 2) * 60;
+  else h = ((rn - gn) / d + 4) * 60;
+  return [h, s, l];
+}
+
+function buildPaletteFromCanvas(canvas: HTMLCanvasElement): CustomPalette {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas context unavailable');
+  const { width, height } = canvas;
+  const data = ctx.getImageData(0, 0, width, height).data;
+
+  let totalLum = 0;
+  let count = 0;
+  let domSin = 0;
+  let domCos = 0;
+  let domSatSum = 0;
+
+  let bestAccentScore = -1;
+  let accentHue = 220;
+  let accentSat = 0.72;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a < 128) continue;
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    totalLum += lum;
+    count += 1;
+
+    const [h, s, l] = rgbToHsl(r, g, b);
+    const rad = (h * Math.PI) / 180;
+    const weight = s * (1 - Math.abs(l - 0.5) * 1.4);
+    if (weight > 0.05) {
+      domSin += Math.sin(rad) * weight;
+      domCos += Math.cos(rad) * weight;
+      domSatSum += weight;
+    }
+
+    // Score vibrant, mid-tone pixels for accent color
+    const accentScore = s * (1 - Math.abs(l - 0.5) * 1.6);
+    if (accentScore > bestAccentScore && l > 0.18 && l < 0.85) {
+      bestAccentScore = accentScore;
+      accentHue = h;
+      accentSat = clamp(s, 0.45, 0.85);
+    }
+  }
+
+  const avgLum = count > 0 ? totalLum / count : 0.25;
+  const baseHue =
+    domSatSum > 0 ? ((Math.atan2(domSin, domCos) * 180) / Math.PI + 360) % 360 : 220;
+  const isDark = avgLum < 0.52;
+
+  if (isDark) {
+    return {
+      bgApp: hslToHex(baseHue, 0.22, 0.09),
+      bgSurface: hslToHex(baseHue, 0.20, 0.13),
+      bgSurfaceElevated: hslToHex(baseHue, 0.18, 0.18),
+      bgModal: hslToHex(baseHue, 0.20, 0.13),
+      textPrimary: '#f8fafc',
+      textSecondary: hslToHex(baseHue, 0.12, 0.76),
+      textMuted: hslToHex(baseHue, 0.10, 0.54),
+      borderDefault: hslToHex(baseHue, 0.16, 0.24),
+      accentPrimary: hslToHex(accentHue, accentSat, 0.58),
+      statusSuccess: '#089981',
+      statusWarning: '#f59e0b',
+      statusError: '#f23645',
+    };
+  }
+
+  return {
+    bgApp: hslToHex(baseHue, 0.22, 0.96),
+    bgSurface: hslToHex(baseHue, 0.24, 0.985),
+    bgSurfaceElevated: hslToHex(baseHue, 0.20, 0.93),
+    bgModal: hslToHex(baseHue, 0.22, 0.99),
+    textPrimary: hslToHex(baseHue, 0.28, 0.14),
+    textSecondary: hslToHex(baseHue, 0.18, 0.34),
+    textMuted: hslToHex(baseHue, 0.12, 0.52),
+    borderDefault: hslToHex(baseHue, 0.18, 0.85),
+    accentPrimary: hslToHex(accentHue, clamp(accentSat, 0.5, 0.82), 0.45),
+    statusSuccess: '#089981',
+    statusWarning: '#d97706',
+    statusError: '#e11d48',
+  };
+}
+
+/**
+ * Extracts a cohesive app UI CustomPalette (dark or light based on media luminance)
+ * from an image or video preview URL using a downsampled offscreen canvas.
+ */
+export async function extractThemePaletteFromMediaUrl(
+  mediaUrl: string,
+  kind: 'image' | 'video' = 'image'
+): Promise<CustomPalette> {
+  const SIZE = 48;
+  const canvas = document.createElement('canvas');
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not initialize canvas context');
+
+  if (kind === 'video') {
+    const video = document.createElement('video');
+    video.crossOrigin = 'anonymous';
+    video.muted = true;
+    video.playsInline = true;
+    video.src = mediaUrl;
+    await new Promise<void>((resolve, reject) => {
+      video.onloadeddata = () => resolve();
+      video.onerror = () => reject(new Error('Failed to load video frame'));
+    });
+    ctx.drawImage(video, 0, 0, SIZE, SIZE);
+    return buildPaletteFromCanvas(canvas);
+  }
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = mediaUrl;
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('Failed to load background image'));
+  });
+  ctx.drawImage(img, 0, 0, SIZE, SIZE);
+  return buildPaletteFromCanvas(canvas);
+}

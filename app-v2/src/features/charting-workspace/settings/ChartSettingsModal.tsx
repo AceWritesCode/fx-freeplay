@@ -39,6 +39,7 @@ import { AppContext } from '@v2/shell/useAppContext';
 import { colorWithAlpha } from '@v2/theme/tokens';
 import { formatTimestampInTimezone, findTimezoneOption } from '../state/timezones';
 import { CaptureSettingsTab } from '../capture/CaptureSettingsViews';
+import { extractThemePaletteFromMediaUrl } from './mediaThemeExtractor';
 import { VelaCheckbox } from '../components/VelaCheckbox';
 import { VelaColorPicker } from '../components/VelaColorPicker';
 import {
@@ -2672,6 +2673,40 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                           >
                             {draft.backgroundImageId ? 'Change Media' : 'Choose Media'}
                           </button>
+                          {draft.backgroundImageId && bgMediaPreviewUrl && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setBgMediaError(null);
+                                try {
+                                  const extracted = await extractThemePaletteFromMediaUrl(
+                                    bgMediaPreviewUrl,
+                                    draft.backgroundImageKind === 'video' ? 'video' : 'image'
+                                  );
+                                  setDraft((prev) => {
+                                    const next: ChartSettingsState = {
+                                      ...prev,
+                                      uiThemeMode: 'custom',
+                                      customPalette: extracted,
+                                    };
+                                    onApply(next, draftCapture);
+                                    return next;
+                                  });
+                                  appCtx?.previewTheme('custom', extracted);
+                                } catch (err) {
+                                  setBgMediaError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not extract theme colors from media.'
+                                  );
+                                }
+                              }}
+                              title="Adapt the app theme colors to match the chosen background media"
+                              className="px-3 py-1.5 rounded-lg border border-border-def bg-surface hover:bg-surface-hover text-txt-primary text-xs font-semibold cursor-pointer transition-colors"
+                            >
+                              Match App Theme
+                            </button>
+                          )}
                           {draft.backgroundImageId && (
                             <button
                               type="button"
