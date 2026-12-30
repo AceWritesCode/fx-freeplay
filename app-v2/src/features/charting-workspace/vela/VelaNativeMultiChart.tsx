@@ -1496,21 +1496,28 @@ export const VelaNativeMultiChart = forwardRef<
                 }
                 // After any non-live-feed data update (first load, reload, refresh, import),
                 // verify the last candle sits at its expected reset-view position unless user was scrolled far back in history.
-                requestAnimationFrame(() => {
+                const verifyResetPosition = (framesRemaining: number) => {
+                  if (verifiedApplySeqRef.current.get(cellId) !== seq) return;
+                  if (viewportAnchorRef.current.isSwitching(cellId)) return;
                   const rChart = workspaceRef.current?.cell?.(cellId)?.chart ?? updatedChart;
                   const nr = getNativeRenderer(rChart);
                   const coords = nr?.coords;
-                  if (!coords || coords.barCount <= 0 || coords.width <= 0) return;
-                  const refLogical =
-                    replayTs != null && typeof coords.timeToLogical === 'function'
-                      ? Math.max(0, Math.min(coords.barCount - 1, coords.timeToLogical(replayTs)))
-                      : coords.barCount - 1;
-                  const refX = coords.logicalToX(refLogical);
-                  const expectedX = coords.width * ratio;
-                  if (wasNearLatestBeforeUpdate && Math.abs(refX - expectedX) > 3) {
-                    performResetView(rChart, coords.width, ratio, replayTs, cellId, false);
+                  if (coords && coords.barCount > 0 && coords.width > 0) {
+                    const refLogical =
+                      replayTs != null && typeof coords.timeToLogical === 'function'
+                        ? Math.max(0, Math.min(coords.barCount - 1, coords.timeToLogical(replayTs)))
+                        : coords.barCount - 1;
+                    const refX = coords.logicalToX(refLogical);
+                    const expectedX = coords.width * ratio;
+                    if (wasNearLatestBeforeUpdate && Math.abs(refX - expectedX) > 3) {
+                      performResetView(rChart, coords.width, ratio, replayTs, cellId, true);
+                    }
                   }
-                });
+                  if (framesRemaining > 0) {
+                    requestAnimationFrame(() => verifyResetPosition(framesRemaining - 1));
+                  }
+                };
+                requestAnimationFrame(() => verifyResetPosition(1));
               }
             },
             () => {
@@ -1591,7 +1598,7 @@ export const VelaNativeMultiChart = forwardRef<
           latestPropsRef.current.resetViewOffsetRatio,
           getReplayTime(),
           cellId,
-          false
+          true
         );
       };
 
@@ -2003,7 +2010,7 @@ export const VelaNativeMultiChart = forwardRef<
             }
           };
 
-          const completeTimeframeSwitchViewport = () => {
+          const completeTimeframeSwitchViewport = (expectedBars?: { barCount: number; lastTime?: number }) => {
             const cellEpochs: Array<{ cid: string; epoch: number }> = [];
             for (const cid of targetCellIds) {
               const epoch = viewportAnchorRef.current.getActiveEpoch(cid);
@@ -2018,7 +2025,99 @@ export const VelaNativeMultiChart = forwardRef<
                 ? requestAnimationFrame
                 : (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0);
 
-            const tryAnchorCell = (cid: string, epoch: number) => {
+            const applyAnchoredReset = (
+              cid: string,
+              cellChart: any,
+              captured: CapturedViewportState | null,
+              fallbackWidth: number,
+              enforceImmediately: boolean
+            ) => {
+              const currentWs = workspaceRef.current;
+              const ratio = latestPropsRef.current.resetViewOffsetRatio ?? 0.75;
+              const replayTs = currentWs?.replay?.state?.active
+                ? (currentWs.replay.state.cursorTime ?? latestPropsRef.current.replayTimestamp)
+                : (latestPropsRef.current.isReplayMode ? latestPropsRef.current.replayTimestamp : null);
+              const capturedScrolledFarBack =
+                captured != null && captured.ratio === null && captured.rightOffset < -4;
+
+              if (captured && restoreCellViewport(cellChart, captured)) {
+                if (capturedScrolledFarBack) return;
+                const nr = getNativeRenderer(cellChart);
+                const cCoords = nr?.coords;
+                if (cCoords && cCoords.barCount > 0 && cCoords.width > 0) {
+                  const refLogical =
+                    replayTs != null && typeof cCoords.timeToLogical === 'function'
+                      ? Math.max(0, Math.min(cCoords.barCount - 1, cCoords.timeToLogical(replayTs)))
+                      : cCoords.barCount - 1;
+                  const refX = cCoords.logicalToX(refLogical);
+                  const expectedX = cCoords.width * ratio;
+                  const wasScrolledFarBack = refX > cCoords.width + cCoords.pxPerBar() * 4;
+                  if (!wasScrolledFarBack && Math.abs(refX - expectedX) > 3) {
+                    performResetView(
+                      cellChart,
+                      cCoords.width || fallbackWidth,
+                      ratio,
+                      replayTs,
+                      cid,
+                      enforceImmediately
+                    );
+                  }
+                }
+                return;
+              }
+              performResetView(
+                cellChart,
+                fallbackWidth,
+                ratio,
+                replayTs,
+                cid,
+                enforceImmediately
+              );
+            };
+
+            const verifyAfterAnchor = (cid: string, epoch: number, framesRemaining: number) => {
+              if (destroyed || !isCellStillCurrent(cid)) return;
+              // Do not fight a newer timeframe switch started after this anchor finished.
+              const activeEpoch = viewportAnchorRef.current.getActiveEpoch(cid);
+              if (activeEpoch !== null && activeEpoch !== epoch) return;
+              const retained = viewportAnchorRef.current.getRetainedAnchor(cid);
+              const wasScrolledFarBack =
+                retained?.viewport != null &&
+                retained.viewport.ratio === null &&
+                retained.viewport.rightOffset < -4;
+              if (!wasScrolledFarBack) {
+                const currentWs = workspaceRef.current;
+                const cellChart = currentWs?.cell?.(cid)?.chart;
+                const coords = cellChart ? getNativeRenderer(cellChart)?.coords : null;
+                if (cellChart && coords && coords.barCount > 0 && coords.width > 0) {
+                  const ratio = latestPropsRef.current.resetViewOffsetRatio ?? 0.75;
+                  const replayTs = currentWs?.replay?.state?.active
+                    ? (currentWs.replay.state.cursorTime ?? latestPropsRef.current.replayTimestamp)
+                    : (latestPropsRef.current.isReplayMode ? latestPropsRef.current.replayTimestamp : null);
+                  const refLogical =
+                    replayTs != null && typeof coords.timeToLogical === 'function'
+                      ? Math.max(0, Math.min(coords.barCount - 1, coords.timeToLogical(replayTs)))
+                      : coords.barCount - 1;
+                  const refX = coords.logicalToX(refLogical);
+                  const expectedX = coords.width * ratio;
+                  if (Math.abs(refX - expectedX) > 3) {
+                    performResetView(
+                      cellChart,
+                      coords.width || containerRef.current?.clientWidth || 800,
+                      ratio,
+                      replayTs,
+                      cid,
+                      true
+                    );
+                  }
+                }
+              }
+              if (framesRemaining > 0) {
+                scheduleFrame(() => verifyAfterAnchor(cid, epoch, framesRemaining - 1));
+              }
+            };
+
+            const tryAnchorCell = (cid: string, epoch: number, waitFrames = 0) => {
               if (destroyed || !isCellStillCurrent(cid)) {
                 viewportAnchorRef.current.cancelSwitch(cid, epoch);
                 return;
@@ -2030,64 +2129,43 @@ export const VelaNativeMultiChart = forwardRef<
               const cellChart = currentWs?.cell?.(cid)?.chart;
               const renderer = cellChart ? getNativeRenderer(cellChart) : null;
               const coords = renderer?.coords;
-              const isLayoutReady = Boolean(
+              const hasGeometry = Boolean(
                 cellChart && coords && coords.barCount > 0 && coords.width > 0
               );
+              const barsArr = (renderer as { bars?: Array<{ time?: number }> } | null)?.bars;
+              const lastRenderedTime =
+                barsArr && barsArr.length > 0 ? barsArr[barsArr.length - 1]?.time : undefined;
+              const matchesExpectedBars =
+                !expectedBars ||
+                expectedBars.barCount <= 0 ||
+                waitFrames >= 60 ||
+                (coords?.barCount === expectedBars.barCount &&
+                  (expectedBars.lastTime === undefined || lastRenderedTime === expectedBars.lastTime)) ||
+                (expectedBars.lastTime !== undefined &&
+                  lastRenderedTime === expectedBars.lastTime &&
+                  Math.abs((coords?.barCount ?? 0) - expectedBars.barCount) <= 2);
+              const isLayoutReady = hasGeometry && matchesExpectedBars;
 
               const outcome = viewportAnchorRef.current.tryCompleteAnchor(
                 cid,
                 epoch,
                 isLayoutReady,
                 (captured) => {
-                  const ratio = latestPropsRef.current.resetViewOffsetRatio ?? 0.75;
-                  const getReplayTime = () =>
-                    currentWs?.replay?.state?.active
-                      ? (currentWs.replay.state.cursorTime ?? latestPropsRef.current.replayTimestamp)
-                      : (latestPropsRef.current.isReplayMode ? latestPropsRef.current.replayTimestamp : null);
-                  const replayTs = getReplayTime();
-                  if (captured && restoreCellViewport(cellChart, captured)) {
-                    const nr = getNativeRenderer(cellChart);
-                    const cCoords = nr?.coords;
-                    if (cCoords && cCoords.barCount > 0 && cCoords.width > 0) {
-                      const refLogical =
-                        replayTs != null && typeof cCoords.timeToLogical === 'function'
-                          ? Math.max(0, Math.min(cCoords.barCount - 1, cCoords.timeToLogical(replayTs)))
-                          : cCoords.barCount - 1;
-                      const refX = cCoords.logicalToX(refLogical);
-                      const expectedX = cCoords.width * ratio;
-                      const wasScrolledFarBack = refX > cCoords.width + cCoords.pxPerBar() * 4;
-                      if (!wasScrolledFarBack && Math.abs(refX - expectedX) > 3) {
-                        performResetView(
-                          cellChart,
-                          cCoords.width || containerRef.current?.clientWidth || 800,
-                          ratio,
-                          replayTs,
-                          cid,
-                          false
-                        );
-                      }
-                    }
-                    return;
-                  }
-                  performResetView(
-                    cellChart,
-                    coords?.width || containerRef.current?.clientWidth || 800,
-                    ratio,
-                    replayTs,
-                    cid,
-                    false
-                  );
+                  const fallbackWidth = coords?.width || containerRef.current?.clientWidth || 800;
+                  applyAnchoredReset(cid, cellChart, captured, fallbackWidth, true);
+                  // Guard against a trailing async setData/reframeKeepZoom snapping back to margins.right.
+                  scheduleFrame(() => verifyAfterAnchor(cid, epoch, 2));
                 }
               );
 
               if (outcome === 'waiting') {
-                scheduleFrame(() => tryAnchorCell(cid, epoch));
+                scheduleFrame(() => tryAnchorCell(cid, epoch, waitFrames + 1));
               }
             };
 
             scheduleFrame(() => {
               for (const { cid, epoch } of cellEpochs) {
-                tryAnchorCell(cid, epoch);
+                tryAnchorCell(cid, epoch, 0);
               }
             });
           };
@@ -2128,7 +2206,10 @@ export const VelaNativeMultiChart = forwardRef<
               const brokerTz = resolveEffectiveBrokerTimezone(latestPropsRef.current.chartSettings);
               const prep = validateAndPrepareVelaDataset(authHandoff, brokerTz);
               verifiedPairHandoffRef.current.set(`${prep.symbol}::${prep.canonicalTimeframe}`, authHandoff);
-              completeTimeframeSwitchViewport();
+              completeTimeframeSwitchViewport({
+                barCount: prep.bars.length,
+                lastTime: prep.bars[prep.bars.length - 1]?.time,
+              });
               return prep.bars as OHLCV[];
             }
 
@@ -2156,7 +2237,10 @@ export const VelaNativeMultiChart = forwardRef<
             const brokerTz = resolveEffectiveBrokerTimezone(latestPropsRef.current.chartSettings);
             const prep = validateAndPrepareVelaDataset(inMem, brokerTz);
             verifiedPairHandoffRef.current.set(`${prep.symbol}::${prep.canonicalTimeframe}`, inMem);
-            completeTimeframeSwitchViewport();
+            completeTimeframeSwitchViewport({
+              barCount: prep.bars.length,
+              lastTime: prep.bars[prep.bars.length - 1]?.time,
+            });
             return prep.bars as OHLCV[];
           }
 
@@ -2452,7 +2536,10 @@ export const VelaNativeMultiChart = forwardRef<
           );
           if (wsInternal.active?.chart) {
             installUnrestrictedZoom(wsInternal.active.chart);
-            wireChartResetInterceptors(wsInternal.active.chart, 'active');
+            wireChartResetInterceptors(
+              wsInternal.active.chart,
+              (wsInternal.active as { id?: string }).id || 'active'
+            );
           }
           wsInternal.active?.chart?.renderer?.set('gridlines', showGridlines);
           wsInternal.active?.chart?.renderer?.set('settings', false);
