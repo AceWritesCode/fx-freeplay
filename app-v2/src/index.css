@@ -333,12 +333,17 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   box-shadow: none !important;
 }
 
-/* Auto-contrast text & icon colors per edge in Full App Wallpaper mode */
+/* Auto-contrast text & icon colors per edge in Full App Wallpaper mode.
+   Override both --text-* and Tailwind v4 --color-txt-* tokens so utilities like
+   text-txt-muted / text-txt-secondary update locally instead of inheriting :root gray. */
 :root[data-fx-full-media-bg='true'] [data-app-titlebar='true'],
 :root[data-fx-full-media-bg='true'] header {
   --text-primary: var(--fx-edge-fg-top, #f8fafc);
-  --text-secondary: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.86));
-  --text-muted: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.86));
+  --text-secondary: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.92));
+  --text-muted: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.92));
+  --color-txt-primary: var(--fx-edge-fg-top, #f8fafc);
+  --color-txt-secondary: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.92));
+  --color-txt-muted: var(--fx-edge-muted-top, rgba(248, 250, 252, 0.92));
   color: var(--fx-edge-fg-top, #f8fafc) !important;
 }
 :root[data-fx-full-media-bg='true'] [data-app-titlebar='true'] svg,
@@ -348,8 +353,15 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 
 :root[data-fx-full-media-bg='true'] [data-testid='vela-drawing-toolbar'] {
   --text-primary: var(--fx-edge-fg-left, #f8fafc);
-  --text-secondary: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.86));
-  --text-muted: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.86));
+  --text-secondary: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.92));
+  --text-muted: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.92));
+  --color-txt-primary: var(--fx-edge-fg-left, #f8fafc);
+  --color-txt-secondary: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.92));
+  --color-txt-muted: var(--fx-edge-muted-left, rgba(248, 250, 252, 0.92));
+  --color-accent: var(--fx-edge-fg-left, #f8fafc);
+  --color-accent-muted: color-mix(in srgb, var(--fx-edge-fg-left, #f8fafc) 22%, transparent);
+  --color-surface-hover: color-mix(in srgb, var(--fx-edge-fg-left, #f8fafc) 14%, transparent);
+  --color-border-sub: color-mix(in srgb, var(--fx-edge-fg-left, #f8fafc) 20%, transparent);
   color: var(--fx-edge-fg-left, #f8fafc) !important;
 }
 :root[data-fx-full-media-bg='true'] [data-testid='vela-drawing-toolbar'] svg {
@@ -358,8 +370,13 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 
 :root[data-fx-full-media-bg='true'] [data-workspace-sidebar='true'] {
   --text-primary: var(--fx-edge-fg-right, #f8fafc);
-  --text-secondary: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.86));
-  --text-muted: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.86));
+  --text-secondary: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.92));
+  --text-muted: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.92));
+  --color-txt-primary: var(--fx-edge-fg-right, #f8fafc);
+  --color-txt-secondary: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.92));
+  --color-txt-muted: var(--fx-edge-muted-right, rgba(248, 250, 252, 0.92));
+  --color-surface-hover: color-mix(in srgb, var(--fx-edge-fg-right, #f8fafc) 14%, transparent);
+  --color-border-sub: color-mix(in srgb, var(--fx-edge-fg-right, #f8fafc) 20%, transparent);
   color: var(--fx-edge-fg-right, #f8fafc) !important;
 }
 :root[data-fx-full-media-bg='true'] [data-workspace-sidebar='true'] svg {
@@ -369,8 +386,11 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 :root[data-fx-full-media-bg='true'] footer,
 :root[data-fx-full-media-bg='true'] [data-testid='replay-toolbar-docked'] {
   --text-primary: var(--fx-edge-fg-bottom, #f8fafc);
-  --text-secondary: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.86));
-  --text-muted: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.86));
+  --text-secondary: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.92));
+  --text-muted: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.92));
+  --color-txt-primary: var(--fx-edge-fg-bottom, #f8fafc);
+  --color-txt-secondary: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.92));
+  --color-txt-muted: var(--fx-edge-muted-bottom, rgba(248, 250, 252, 0.92));
   color: var(--fx-edge-fg-bottom, #f8fafc) !important;
 }
 :root[data-fx-full-media-bg='true'] footer svg,

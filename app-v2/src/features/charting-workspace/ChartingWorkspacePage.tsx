@@ -700,16 +700,16 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       const edges = fullAppBgMedia.edges ?? { top: 0.28, left: 0.28, right: 0.28, bottom: 0.28 };
       const applyEdge = (name: 'top' | 'left' | 'right' | 'bottom', rawLum: number) => {
         const effectiveLum = rawLum * (1 - op) + surfaceLum * op;
-        const useLightText = effectiveLum < 0.56;
+        const useLightText = effectiveLum < 0.62;
         root.style.setProperty(`--fx-edge-fg-${name}`, useLightText ? '#f8fafc' : '#0f172a');
         root.style.setProperty(
           `--fx-edge-muted-${name}`,
-          useLightText ? 'rgba(248, 250, 252, 0.86)' : 'rgba(15, 23, 42, 0.82)'
+          useLightText ? 'rgba(248, 250, 252, 0.92)' : 'rgba(15, 23, 42, 0.88)'
         );
         root.style.setProperty(
           `--fx-edge-shadow-${name}`,
           useLightText
-            ? 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4))'
+            ? 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45))'
             : 'drop-shadow(0 1px 1px rgba(255, 255, 255, 0.35))'
         );
       };
