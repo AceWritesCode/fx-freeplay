@@ -255,10 +255,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     }
   }, [appCtx?.mt5Connection?.activeAccountId, ws.invalidateSymbolCatalog]);
 
-  setCleanCandlesEnabled(Boolean(ws.chartSettings.cleanCandles));
+  setCleanCandlesEnabled(ws.chartSettings.cleanCandles !== false);
 
   useEffect(() => {
-    setCleanCandlesEnabled(Boolean(ws.chartSettings.cleanCandles));
+    setCleanCandlesEnabled(ws.chartSettings.cleanCandles !== false);
   }, [ws.chartSettings.cleanCandles]);
 
   const handleSwitchAccount = useCallback(

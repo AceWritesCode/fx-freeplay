@@ -320,7 +320,7 @@ function normalizeAndValidateBars(
 /**
  * Normalizes an array of raw MT5 candles into True-UTC Vela OHLCV bars.
  */
-let cleanCandlesEnabled = false;
+let cleanCandlesEnabled = true;
 
 export function setCleanCandlesEnabled(enabled: boolean): void {
   cleanCandlesEnabled = Boolean(enabled);

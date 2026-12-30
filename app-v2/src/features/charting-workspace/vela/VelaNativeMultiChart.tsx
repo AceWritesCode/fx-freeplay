@@ -466,8 +466,8 @@ export const VelaNativeMultiChart = forwardRef<
   const verifiedCellHandoffRef = useRef<Map<string, Mt5ChartDatasetHandoff>>(new Map());
   const verifiedPairHandoffRef = useRef<Map<string, Mt5ChartDatasetHandoff>>(new Map());
   const rawBarsByCellRef = useRef<Map<string, { key: string; bars: OHLCV[] }>>(new Map());
-  const prevCleanCandlesRef = useRef<boolean>(Boolean(chartSettings?.cleanCandles));
-  setCleanCandlesEnabled(Boolean(chartSettings?.cleanCandles));
+  const prevCleanCandlesRef = useRef<boolean>(chartSettings?.cleanCandles !== false);
+  setCleanCandlesEnabled(chartSettings?.cleanCandles !== false);
 
   const captureCellViewport = useCallback((cellId: string): CapturedViewportState | null => {
     const ws = workspaceRef.current;
@@ -3314,9 +3314,9 @@ export const VelaNativeMultiChart = forwardRef<
                 cellCast.state.bars = chartSettings.barsToFetch;
                 void cellCast.inner?.setMarket?.({ bars: chartSettings.barsToFetch });
               }
-              const cleanChanged = prevCleanCandlesRef.current !== Boolean(chartSettings?.cleanCandles);
+              const cleanChanged = prevCleanCandlesRef.current !== (chartSettings?.cleanCandles !== false);
               if (cleanChanged) {
-                const nextClean = Boolean(chartSettings?.cleanCandles);
+                const nextClean = chartSettings?.cleanCandles !== false;
                 setCleanCandlesEnabled(nextClean);
                 const cellSym = (c as unknown as { symbol?: string }).symbol ?? '';
                 const cellTfRaw = (c as unknown as { timeframe?: string }).timeframe ?? '';
@@ -3365,7 +3365,7 @@ export const VelaNativeMultiChart = forwardRef<
         }
       }
     }
-    prevCleanCandlesRef.current = Boolean(chartSettings?.cleanCandles);
+    prevCleanCandlesRef.current = chartSettings?.cleanCandles !== false;
   }, [themeMode, chartSettings]);
 
   useEffect(() => {

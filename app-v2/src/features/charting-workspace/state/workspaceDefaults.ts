@@ -350,7 +350,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   animatePriceChanges: false,
   zoomMode: 'last_candle',
   autoSwitchMt5Account: false,
-  cleanCandles: false,
+  cleanCandles: true,
   revealOnLoad: false,
   symbolWatermark: false,
   replayWatermark: true,

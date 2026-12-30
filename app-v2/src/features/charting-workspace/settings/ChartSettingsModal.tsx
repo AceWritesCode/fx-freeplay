@@ -4927,7 +4927,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                 <AccountSettingsTab
                   autoSwitchMt5Account={draft.autoSwitchMt5Account ?? false}
                   onChangeAutoSwitch={(enabled) => updateField('autoSwitchMt5Account', enabled)}
-                  cleanCandles={draft.cleanCandles ?? false}
+                  cleanCandles={draft.cleanCandles ?? true}
                   onChangeCleanCandles={(enabled) => updateField('cleanCandles', enabled)}
                   onSwitchAccount={async (accountId) => {
                     if (onSwitchAccount) {
