@@ -270,7 +270,7 @@ export interface ChartSettingsState {
   autoHideResetViewButton?: boolean;
   autoMatchThemeToBackground?: boolean;
   appThemeMatchMode?: 'color' | 'full_media';
-  chromeGlassEffect?: 'glass' | 'frosted' | 'acrylic' | 'mica' | 'clear' | 'blur';
+  chromeGlassEffect?: 'transparent' | 'translucent' | 'opaque' | 'glass' | 'acrylic' | 'mica' | 'matte' | 'liquid';
   chromeGlassOpacity?: number;
   chromeGlassBlur?: number;
   // Status Line

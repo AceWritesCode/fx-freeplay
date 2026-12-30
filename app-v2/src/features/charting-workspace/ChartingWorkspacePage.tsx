@@ -658,8 +658,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     if (isFullMediaBgActive && fullAppBgMedia?.url) {
       root.dataset.fxFullMediaBg = 'true';
       root.dataset.fxChromeEffect = ws.chartSettings.chromeGlassEffect ?? 'glass';
-      const op = Math.max(0.15, Math.min(0.95, (ws.chartSettings.chromeGlassOpacity ?? 58) / 100));
-      const bl = Math.max(0, Math.min(32, ws.chartSettings.chromeGlassBlur ?? 14));
+      const op = Math.max(0, Math.min(1, (ws.chartSettings.chromeGlassOpacity ?? 13) / 100));
+      const bl = Math.max(0, Math.min(40, ws.chartSettings.chromeGlassBlur ?? 18));
       root.style.setProperty('--fx-chrome-opacity', String(op));
       root.style.setProperty('--fx-chrome-blur', `${bl}px`);
     } else {

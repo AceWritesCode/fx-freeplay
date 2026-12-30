@@ -2867,14 +2867,14 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
 
                           {(draft.appThemeMatchMode ?? 'color') === 'full_media' && (() => {
                             const glassEffect = draft.chromeGlassEffect ?? 'glass';
-                            const glassOpacity = draft.chromeGlassOpacity ?? 58;
-                            const glassOpPct = Math.round(((glassOpacity - 15) / (95 - 15)) * 100);
-                            const glassBlur = draft.chromeGlassBlur ?? 14;
-                            const glassBlurPct = Math.round((glassBlur / 32) * 100);
+                            const glassOpacity = draft.chromeGlassOpacity ?? 13;
+                            const glassOpPct = Math.round(glassOpacity);
+                            const glassBlur = draft.chromeGlassBlur ?? 18;
+                            const glassBlurPct = Math.round((glassBlur / 40) * 100);
                             return (
                               <div className="flex flex-col gap-3 pt-1">
                                 <div className="flex items-center justify-between gap-4">
-                                  <span className="text-xs font-medium text-txt-primary">Surface Effect</span>
+                                  <span className="text-xs font-medium text-txt-primary">Background Material</span>
                                   <Select
                                     value={glassEffect}
                                     onChange={(val) => {
@@ -2883,12 +2883,14 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                         NonNullable<ChartSettingsState['chromeGlassEffect']>,
                                         { opacity: number; blur: number }
                                       > = {
-                                        clear: { opacity: 18, blur: 0 },
-                                        blur: { opacity: 26, blur: 18 },
-                                        glass: { opacity: 34, blur: 10 },
-                                        frosted: { opacity: 52, blur: 24 },
-                                        acrylic: { opacity: 60, blur: 28 },
-                                        mica: { opacity: 84, blur: 32 },
+                                        transparent: { opacity: 0, blur: 0 },
+                                        translucent: { opacity: 35, blur: 2 },
+                                        opaque: { opacity: 100, blur: 0 },
+                                        glass: { opacity: 13, blur: 18 },
+                                        acrylic: { opacity: 52, blur: 28 },
+                                        mica: { opacity: 88, blur: 3 },
+                                        matte: { opacity: 88, blur: 22 },
+                                        liquid: { opacity: 16, blur: 16 },
                                       };
                                       const preset = PRESETS[eff];
                                       setDraft((prev) => {
@@ -2903,14 +2905,16 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                       });
                                     }}
                                     options={[
-                                      { value: 'clear', label: 'Clear' },
-                                      { value: 'blur', label: 'Blur' },
+                                      { value: 'transparent', label: 'Transparent' },
+                                      { value: 'translucent', label: 'Translucent' },
+                                      { value: 'opaque', label: 'Opaque' },
                                       { value: 'glass', label: 'Glass' },
-                                      { value: 'frosted', label: 'Frosted Glass' },
                                       { value: 'acrylic', label: 'Acrylic' },
                                       { value: 'mica', label: 'Mica' },
+                                      { value: 'matte', label: 'Matte / Frosted' },
+                                      { value: 'liquid', label: 'Liquid Glass' },
                                     ]}
-                                    className="w-36"
+                                    className="w-40"
                                   />
                                 </div>
 
@@ -2918,8 +2922,8 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                   <span className="text-xs font-medium text-txt-primary">Opacity</span>
                                   <input
                                     type="range"
-                                    min={15}
-                                    max={95}
+                                    min={0}
+                                    max={100}
                                     step={1}
                                     value={glassOpacity}
                                     onChange={(e) => updateField('chromeGlassOpacity', Number(e.target.value))}
@@ -2936,7 +2940,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                   <input
                                     type="range"
                                     min={0}
-                                    max={32}
+                                    max={40}
                                     step={1}
                                     value={glassBlur}
                                     onChange={(e) => updateField('chromeGlassBlur', Number(e.target.value))}
