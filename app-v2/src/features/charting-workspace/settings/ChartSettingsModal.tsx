@@ -11,12 +11,15 @@ import {
   GripHorizontal,
   HelpCircle,
   Info,
+  Keyboard,
+  Move,
   Paintbrush,
   Palette,
   Play,
   RefreshCw,
   Ruler,
   RotateCcw,
+  Search,
   Settings2,
   Sliders,
   Trash2,
@@ -24,6 +27,8 @@ import {
   X,
 } from 'lucide-react';
 import { AccountSettingsTab } from './AccountSettingsTab';
+import { ShortcutsSettingsTab } from './ShortcutsSettingsTab';
+import { SETTINGS_SEARCH_INDEX } from './settingsSearchIndex';
 import type { ChartConfig } from '@luxalgo/vela';
 import { Select } from '@v2/features/common/Select';
 import { Tooltip } from '@v2/features/common/Tooltip';
@@ -144,6 +149,7 @@ const TABS: Array<{
   { id: 'Scales', label: 'Scales', Icon: Ruler },
   { id: 'Timezone', label: 'Timezone', Icon: Clock },
   { id: 'Replay', label: 'Replay', Icon: Play },
+  { id: 'Shortcuts', label: 'Shortcuts', Icon: Keyboard },
   { id: 'Capture', label: 'Capture & Recording', Icon: Camera },
   { id: 'Account', label: 'Account', Icon: UserCog },
   { id: 'Advanced', label: 'Advanced', Icon: Settings2 },
@@ -260,6 +266,131 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
 }) => {
   const appCtx = React.useContext(AppContext);
   const [activeTab, setActiveTab] = useState<ChartSettingsTab>(initialTab ?? 'General');
+  const [settingsSearch, setSettingsSearch] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const SETTINGS_WINDOW_SIZE_KEY = 'fx_v2_settings_window_size_v1';
+  const [isWindowMode, setIsWindowMode] = useState(false);
+  const [windowSize, setWindowSize] = useState<{ width: number; height: number }>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(SETTINGS_WINDOW_SIZE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { width?: number; height?: number };
+          if (
+            typeof parsed.width === 'number' &&
+            typeof parsed.height === 'number' &&
+            Number.isFinite(parsed.width) &&
+            Number.isFinite(parsed.height)
+          ) {
+            return {
+              width: Math.max(580, Math.min(window.innerWidth - 32, Math.round(parsed.width))),
+              height: Math.max(420, Math.min(window.innerHeight - 64, Math.round(parsed.height))),
+            };
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return { width: 740, height: 560 };
+  });
+  const [windowOffset, setWindowOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragStateRef = useRef<{
+    kind: 'move' | 'resize-e' | 'resize-s' | 'resize-se';
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
+
+  // Always reset position to screen center whenever the modal opens (size stays persistent).
+  useEffect(() => {
+    if (isOpen) {
+      setWindowOffset({ x: 0, y: 0 });
+      setSettingsSearch('');
+      setIsSearchOpen(false);
+    }
+  }, [isOpen]);
+
+  // Close search popover when clicking outside.
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setIsSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [isSearchOpen]);
+
+  // Window move / resize pointer tracking.
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const ds = dragStateRef.current;
+      if (!ds) return;
+      const dx = e.clientX - ds.startX;
+      const dy = e.clientY - ds.startY;
+      if (ds.kind === 'move') {
+        const maxX = Math.max(0, Math.floor((window.innerWidth - ds.origW) / 2) + ds.origW - 140);
+        const maxY = Math.max(0, Math.floor((window.innerHeight - 32 - ds.origH) / 2) + ds.origH - 80);
+        setWindowOffset({
+          x: Math.max(-maxX, Math.min(maxX, ds.origX + dx)),
+          y: Math.max(-maxY, Math.min(maxY, ds.origY + dy)),
+        });
+      } else {
+        const nextW =
+          ds.kind === 'resize-e' || ds.kind === 'resize-se'
+            ? Math.max(580, Math.min(window.innerWidth - 32, Math.round(ds.origW + dx)))
+            : ds.origW;
+        const nextH =
+          ds.kind === 'resize-s' || ds.kind === 'resize-se'
+            ? Math.max(420, Math.min(window.innerHeight - 64, Math.round(ds.origH + dy)))
+            : ds.origH;
+        setWindowSize({ width: nextW, height: nextH });
+      }
+    };
+    const onPointerUp = () => {
+      const ds = dragStateRef.current;
+      if (!ds) return;
+      dragStateRef.current = null;
+      if (ds.kind !== 'move') {
+        setWindowSize((cur) => {
+          try {
+            if (typeof window !== 'undefined' && window.localStorage) {
+              window.localStorage.setItem(SETTINGS_WINDOW_SIZE_KEY, JSON.stringify(cur));
+            }
+          } catch {
+            /* ignore */
+          }
+          return cur;
+        });
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, []);
+
+  const searchResults = React.useMemo(() => {
+    const q = settingsSearch.trim().toLowerCase();
+    if (!q) return [];
+    return SETTINGS_SEARCH_INDEX.filter(
+      (entry) =>
+        entry.label.toLowerCase().includes(q) ||
+        entry.section.toLowerCase().includes(q) ||
+        entry.tabLabel.toLowerCase().includes(q) ||
+        (entry.keywords ?? '').toLowerCase().includes(q)
+    );
+  }, [settingsSearch]);
+
   useEffect(() => {
     if (isOpen && initialTab) {
       setActiveTab(initialTab);
@@ -1190,39 +1321,154 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
 
   return (
     <div
-      className="fixed top-8 inset-x-0 bottom-0 z-50 flex items-center justify-center bg-transparent font-sans p-4 overflow-auto"
+      className="fixed top-8 inset-x-0 bottom-0 z-50 flex items-center justify-center bg-transparent font-sans p-4 overflow-hidden"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !isWindowMode) {
           handleOk();
         }
       }}
     >
-      <div className="relative flex-shrink-0">
+      <div
+        className="relative flex-shrink-0"
+        style={{
+          transform: `translate(${windowOffset.x}px, ${windowOffset.y}px)`,
+        }}
+      >
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Settings"
-          className="w-[720px] max-w-[92vw] h-[560px] max-h-[88vh] bg-modal-bg border border-border-def rounded-xl shadow-2xl overflow-hidden flex flex-col"
+          style={{
+            width: `${windowSize.width}px`,
+            height: `${windowSize.height}px`,
+            maxWidth: '96vw',
+            maxHeight: 'calc(100vh - 56px)',
+          }}
+          className="relative bg-modal-bg border border-border-def rounded-xl shadow-2xl overflow-hidden flex flex-col"
         >
-          {/* Modal Header matching Vela uppercase style */}
-          <div className="flex items-center justify-between px-5 py-4 border-b border-border-sub">
-            <h2 className="text-sm font-semibold text-txt-primary tracking-wide uppercase">
+          {/* Modal Header matching Vela uppercase style (draggable in Window Mode) */}
+          <div
+            onPointerDown={(e) => {
+              if (!isWindowMode) return;
+              if ((e.target as HTMLElement).closest('button, input')) return;
+              dragStateRef.current = {
+                kind: 'move',
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: windowOffset.x,
+                origY: windowOffset.y,
+                origW: windowSize.width,
+                origH: windowSize.height,
+              };
+            }}
+            className={`flex items-center justify-between gap-3 px-5 py-3 border-b border-border-sub shrink-0 ${
+              isWindowMode ? 'cursor-move select-none' : ''
+            }`}
+          >
+            <h2 className="text-sm font-semibold text-txt-primary tracking-wide uppercase shrink-0">
               Settings
             </h2>
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="text-txt-muted hover:text-txt-primary transition-colors duration-150 p-1 hover:bg-surface-hover rounded-lg cursor-pointer"
-              title="Cancel"
-            >
-              <X className="w-4 h-4" />
-            </button>
+
+            {/* Settings Search */}
+            <div ref={searchContainerRef} className="relative flex-1 max-w-[280px]">
+              <Search className="w-3.5 h-3.5 text-txt-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={settingsSearch}
+                onFocus={() => setIsSearchOpen(true)}
+                onChange={(e) => {
+                  setSettingsSearch(e.target.value);
+                  setIsSearchOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSettingsSearch('');
+                    setIsSearchOpen(false);
+                  }
+                }}
+                placeholder="Search settings..."
+                className="w-full h-7 bg-surface border border-border-def focus:border-accent rounded-lg pl-8 pr-7 text-[11.5px] text-txt-primary placeholder-txt-muted outline-none transition-colors"
+              />
+              {settingsSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsSearch('');
+                    setIsSearchOpen(false);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-txt-muted hover:text-txt-primary cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {isSearchOpen && settingsSearch.trim() && (
+                <div className="absolute left-0 right-0 top-full mt-1.5 max-h-64 overflow-y-auto fx-thin-scrollbar rounded-xl bg-modal-bg border border-border-def shadow-2xl py-1 z-[100]">
+                  {searchResults.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-[11px] text-txt-muted">
+                      No matching settings found
+                    </div>
+                  ) : (
+                    searchResults.map((entry, idx) => (
+                      <button
+                        key={`${entry.tab}-${entry.label}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(entry.tab);
+                          setActiveColorField(null);
+                          setSettingsSearch('');
+                          setIsSearchOpen(false);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold text-txt-primary truncate">
+                            {entry.label}
+                          </div>
+                          <div className="text-[10px] text-txt-muted truncate">
+                            {entry.section}
+                          </div>
+                        </div>
+                        <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-border-sub text-[9.5px] font-semibold text-txt-secondary shrink-0">
+                          {entry.tabLabel}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWindowMode((prev) => !prev);
+                }}
+                title={isWindowMode ? 'Disable movable / resizable window' : 'Enable movable & resizable window'}
+                className={`p-1.5 rounded-lg transition-colors duration-150 cursor-pointer ${
+                  isWindowMode
+                    ? 'bg-accent text-txt-inverse'
+                    : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                }`}
+              >
+                <Move className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="text-txt-muted hover:text-txt-primary transition-colors duration-150 p-1.5 hover:bg-surface-hover rounded-lg cursor-pointer"
+                title="Cancel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Modal Body */}
-          <div className="flex flex-1 overflow-hidden">
-            {/* Left Sidebar (w-44 matching Vela) */}
-            <div className="w-44 bg-surface border-r border-border-sub py-3 flex flex-col gap-1 select-none shrink-0">
+          <div className="flex flex-1 min-h-0 overflow-hidden">
+            {/* Left Sidebar (scrollable so all tabs stay reachable) */}
+            <div className="w-44 bg-surface border-r border-border-sub py-2 flex flex-col gap-0.5 select-none shrink-0 overflow-y-auto min-h-0 fx-thin-scrollbar">
               {TABS.map(({ id, label, Icon }) => {
                 const isSelected = activeTab === id;
                 return (
@@ -1233,21 +1479,21 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                       setActiveTab(id);
                       setActiveColorField(null);
                     }}
-                    className={`flex items-center px-4 py-2.5 text-xs font-semibold text-left transition-all cursor-pointer ${
+                    className={`flex items-center px-4 py-2 text-xs font-semibold text-left transition-all cursor-pointer shrink-0 ${
                       isSelected
                         ? 'bg-modal-bg text-txt-primary border-l-2 border-accent'
-                        : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                        : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover border-l-2 border-transparent'
                     }`}
                   >
                     <Icon className="w-4 h-4 mr-2.5 shrink-0" />
-                    <span>{label}</span>
+                    <span className="truncate">{label}</span>
                   </button>
                 );
               })}
             </div>
 
             {/* Right Content Pane */}
-            <div className="flex-1 p-6 overflow-y-auto bg-modal-bg text-xs text-txt-secondary">
+            <div className="flex-1 min-h-0 p-6 overflow-y-auto fx-thin-scrollbar bg-modal-bg text-xs text-txt-secondary">
               {activeTab === 'General' && (
                 <div className="flex flex-col gap-3 select-none">
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
@@ -1331,31 +1577,17 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
 
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Interaction
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Choose whether mouse-wheel zooming keeps the last visible candle stationary or zooms around the cursor (hold Ctrl/Cmd to zoom at cursor)">
-                      <span>Scroll Zoom Mode</span>
-                    </Tooltip>
-                    <Select
-                      value={canvasExtras.zoomMode ?? draft.zoomMode ?? 'last_candle'}
-                      onChange={(val) => {
-                        const mode = val as 'last_candle' | 'cursor';
-                        updateField('zoomMode', mode);
-                        updateCanvasConfig((prev) => prev, {}, { zoomMode: mode });
-                      }}
-                      options={[
-                        { value: 'last_candle', label: 'Anchor Last Candle' },
-                        { value: 'cursor', label: 'Zoom at Cursor' },
-                      ]}
-                      className="w-40"
-                    />
+                    Watermark
                   </div>
 
-                  {/* Watermark Section */}
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Watermark
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Display a subtle watermark overlay indicating bar replay mode during simulated sessions">
+                      <VelaCheckbox
+                        checked={draft.replayWatermark ?? true}
+                        onChange={(e) => updateField('replayWatermark', e.target.checked)}
+                        label="Replay watermark"
+                      />
+                    </Tooltip>
                   </div>
 
                   <div className="flex items-center justify-between">
@@ -1383,14 +1615,28 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     />
                   </div>
 
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Interaction
+                  </div>
+
                   <div className="flex items-center justify-between">
-                    <Tooltip text="Display a subtle watermark overlay indicating bar replay mode during simulated sessions">
-                      <VelaCheckbox
-                        checked={draft.replayWatermark ?? true}
-                        onChange={(e) => updateField('replayWatermark', e.target.checked)}
-                        label="Replay watermark"
-                      />
+                    <Tooltip text="Choose whether mouse-wheel zooming keeps the last visible candle stationary or zooms around the cursor (hold Ctrl/Cmd to zoom at cursor)">
+                      <span>Scroll Zoom Mode</span>
                     </Tooltip>
+                    <Select
+                      value={canvasExtras.zoomMode ?? draft.zoomMode ?? 'last_candle'}
+                      onChange={(val) => {
+                        const mode = val as 'last_candle' | 'cursor';
+                        updateField('zoomMode', mode);
+                        updateCanvasConfig((prev) => prev, {}, { zoomMode: mode });
+                      }}
+                      options={[
+                        { value: 'last_candle', label: 'Anchor Last Candle' },
+                        { value: 'cursor', label: 'Zoom at Cursor' },
+                      ]}
+                      className="w-40"
+                    />
                   </div>
                 </div>
               )}
@@ -2201,6 +2447,65 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between">
+                    <Tooltip text="Global font color for scales, watermark, and canvas coordinates">
+                      <span>Text Color</span>
+                    </Tooltip>
+                    <ColorPickerButton
+                      color={
+                        (canvasConfig.layout?.textColor as string) ||
+                        draft.canvasTextColor ||
+                        '#b2b5be'
+                      }
+                      title="Canvas Text Color"
+                      fieldKey="canvasTextColor"
+                      activeKey={activeColorField?.fieldKey ?? null}
+                      onToggle={handleToggleColorField}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Color of the horizontal splitter dividers between chart and indicator panes">
+                      <span>Panel Separator Color</span>
+                    </Tooltip>
+                    <ColorPickerButton
+                      color={
+                        (canvasConfig.panes?.separatorColor as string) ||
+                        draft.paneSeparatorColor ||
+                        '#262b3d'
+                      }
+                      title="Panel Separator Color"
+                      fieldKey="paneSeparatorColor"
+                      activeKey={activeColorField?.fieldKey ?? null}
+                      onToggle={handleToggleColorField}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Font size in pixels for scale tick numbers and axis coordinates (8-15px)">
+                      <span>Text Size</span>
+                    </Tooltip>
+                    <NumberInput
+                      min={8}
+                      max={15}
+                      step={1}
+                      unit="px"
+                      value={Math.max(8, Math.min(15, canvasConfig.layout?.fontSize ?? draft.canvasFontSize ?? 11))}
+                      onChange={(val) => {
+                        const clamped = Math.max(8, Math.min(15, val));
+                        updateField('canvasFontSize', clamped);
+                        updateCanvasConfig(
+                          (prev) => ({
+                            ...prev,
+                            layout: { ...prev.layout, fontSize: clamped },
+                          }),
+                          { layout: { fontSize: clamped } }
+                        );
+                      }}
+                      className="w-20"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
                     <Tooltip text="Choose Solid, Gradient, or Transparent background for the chart canvas">
                       <span>Background</span>
                     </Tooltip>
@@ -2502,65 +2807,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Global font color for scales, watermark, and canvas coordinates">
-                      <span>Text Color</span>
-                    </Tooltip>
-                    <ColorPickerButton
-                      color={
-                        (canvasConfig.layout?.textColor as string) ||
-                        draft.canvasTextColor ||
-                        '#b2b5be'
-                      }
-                      title="Canvas Text Color"
-                      fieldKey="canvasTextColor"
-                      activeKey={activeColorField?.fieldKey ?? null}
-                      onToggle={handleToggleColorField}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Font size in pixels for scale tick numbers and axis coordinates (8-15px)">
-                      <span>Text Size</span>
-                    </Tooltip>
-                    <NumberInput
-                      min={8}
-                      max={15}
-                      step={1}
-                      unit="px"
-                      value={Math.max(8, Math.min(15, canvasConfig.layout?.fontSize ?? draft.canvasFontSize ?? 11))}
-                      onChange={(val) => {
-                        const clamped = Math.max(8, Math.min(15, val));
-                        updateField('canvasFontSize', clamped);
-                        updateCanvasConfig(
-                          (prev) => ({
-                            ...prev,
-                            layout: { ...prev.layout, fontSize: clamped },
-                          }),
-                          { layout: { fontSize: clamped } }
-                        );
-                      }}
-                      className="w-20"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Color of the horizontal splitter dividers between chart and indicator panes">
-                      <span>Panel Separator Color</span>
-                    </Tooltip>
-                    <ColorPickerButton
-                      color={
-                        (canvasConfig.panes?.separatorColor as string) ||
-                        draft.paneSeparatorColor ||
-                        '#262b3d'
-                      }
-                      title="Panel Separator Color"
-                      fieldKey="paneSeparatorColor"
-                      activeKey={activeColorField?.fieldKey ?? null}
-                      onToggle={handleToggleColorField}
-                    />
-                  </div>
-
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
                     Active Chart Border
@@ -2806,58 +3052,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <Tooltip text="Line pattern and width for crosshair cursor guidelines">
-                      <span>Crosshair Line</span>
-                    </Tooltip>
-                    <div className="flex items-center gap-2">
-                      <Select
-                        value={
-                          (canvasConfig.crosshair?.style as string) ||
-                          draft.crosshairStyle ||
-                          'dashed'
-                        }
-                        onChange={(val) => {
-                          const style = val as ChartSettingsState['crosshairStyle'];
-                          updateField('crosshairStyle', style);
-                          updateCanvasConfig(
-                            (prev) => ({
-                              ...prev,
-                              crosshair: { ...prev.crosshair, style },
-                            }),
-                            { crosshair: { style } }
-                          );
-                        }}
-                        options={[
-                          { value: 'solid', label: 'Solid' },
-                          { value: 'dashed', label: 'Dashed' },
-                          { value: 'dotted', label: 'Dotted' },
-                        ]}
-                        className="w-24"
-                      />
-                      <Select
-                        value={canvasConfig.crosshair?.width ?? draft.crosshairSize ?? 1}
-                        onChange={(val) => {
-                          const size = Number(val) as 1 | 2 | 3;
-                          updateField('crosshairSize', size);
-                          updateCanvasConfig(
-                            (prev) => ({
-                              ...prev,
-                              crosshair: { ...prev.crosshair, width: size },
-                            }),
-                            { crosshair: { width: size } }
-                          );
-                        }}
-                        options={[
-                          { value: 1, label: '1 px' },
-                          { value: 2, label: '2 px' },
-                          { value: 3, label: '3 px' },
-                        ]}
-                        className="w-20"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
                     <Tooltip text="Set crosshair guideline color to automatic theme contrast or custom color">
                       <span>Line Color</span>
                     </Tooltip>
@@ -3013,6 +3207,58 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                         fieldKey="crosshairTextColor"
                         activeKey={activeColorField?.fieldKey ?? null}
                         onToggle={handleToggleColorField}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Line pattern and width for crosshair cursor guidelines">
+                      <span>Crosshair Line</span>
+                    </Tooltip>
+                    <div className="flex items-center gap-2">
+                      <Select
+                        value={
+                          (canvasConfig.crosshair?.style as string) ||
+                          draft.crosshairStyle ||
+                          'dashed'
+                        }
+                        onChange={(val) => {
+                          const style = val as ChartSettingsState['crosshairStyle'];
+                          updateField('crosshairStyle', style);
+                          updateCanvasConfig(
+                            (prev) => ({
+                              ...prev,
+                              crosshair: { ...prev.crosshair, style },
+                            }),
+                            { crosshair: { style } }
+                          );
+                        }}
+                        options={[
+                          { value: 'solid', label: 'Solid' },
+                          { value: 'dashed', label: 'Dashed' },
+                          { value: 'dotted', label: 'Dotted' },
+                        ]}
+                        className="w-24"
+                      />
+                      <Select
+                        value={canvasConfig.crosshair?.width ?? draft.crosshairSize ?? 1}
+                        onChange={(val) => {
+                          const size = Number(val) as 1 | 2 | 3;
+                          updateField('crosshairSize', size);
+                          updateCanvasConfig(
+                            (prev) => ({
+                              ...prev,
+                              crosshair: { ...prev.crosshair, width: size },
+                            }),
+                            { crosshair: { width: size } }
+                          );
+                        }}
+                        options={[
+                          { value: 1, label: '1 px' },
+                          { value: 2, label: '2 px' },
+                          { value: 3, label: '3 px' },
+                        ]}
+                        className="w-20"
                       />
                     </div>
                   </div>
@@ -3178,72 +3424,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <Tooltip text="Position the price scale along the right or left edge of the chart canvas (Vela default is right)">
-                      <span>Price Scale Placement</span>
-                    </Tooltip>
-                    <Select
-                      value={canvasExtras.priceScalePosition ?? draft.priceScalePosition ?? 'right'}
-                      onChange={(val) => {
-                        const pos = val as 'right' | 'left';
-                        updateField('priceScalePosition', pos);
-                        updateCanvasConfig(
-                          (prev) => prev,
-                          {},
-                          { priceScalePosition: pos }
-                        );
-                      }}
-                      options={[
-                        { value: 'right', label: 'Right' },
-                        { value: 'left', label: 'Left' },
-                      ]}
-                      className="w-32"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Display prices linearly, logarithmically, or as percentage change from baseline">
-                      <span>Scale Mode</span>
-                    </Tooltip>
-                    <Select
-                      value={
-                        canvasConfig.priceScale?.log
-                          ? 'log'
-                          : canvasConfig.priceScale?.mode === 'percent'
-                          ? 'percent'
-                          : draft.scaleMode ?? 'normal'
-                      }
-                      onChange={(val) => {
-                        const mode = val as 'normal' | 'log' | 'percent';
-                        updateField('scaleMode', mode);
-                        const isLog = mode === 'log';
-                        const velaMode = mode === 'percent' ? 'percent' : 'price';
-                        updateCanvasConfig(
-                          (prev) => ({
-                            ...prev,
-                            priceScale: {
-                              ...prev.priceScale,
-                              mode: velaMode,
-                              log: isLog,
-                            },
-                          }),
-                          {
-                            priceScale: {
-                              mode: velaMode,
-                              log: isLog,
-                            },
-                          }
-                        );
-                      }}
-                      options={[
-                        { value: 'normal', label: 'Normal' },
-                        { value: 'log', label: 'Logarithmic' },
-                        { value: 'percent', label: 'Percentage' },
-                      ]}
-                      className="w-32"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
                     <Tooltip text="Invert the vertical orientation of the price scale">
                       <VelaCheckbox
                         checked={Boolean(canvasConfig.priceScale?.invert ?? draft.invertScale)}
@@ -3268,84 +3448,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                         label="Invert Price Scale"
                       />
                     </Tooltip>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Show or hide the separating border line along the price and time scale gutters">
-                      <VelaCheckbox
-                        checked={Boolean(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
-                        onChange={(e) => {
-                          const visible = e.target.checked;
-                          const storedColor =
-                            canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                              ? canvasExtras.scaleBorderColor
-                              : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                              ? draft.scaleBorderColor
-                              : '#262b3d';
-                          updateField('scaleBorderVisible', visible);
-                          updateField('scaleBorderColor', storedColor);
-                          updateCanvasConfig(
-                            (prev) => ({
-                              ...prev,
-                              priceScale: {
-                                ...prev.priceScale,
-                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
-                              },
-                            }),
-                            {
-                              priceScale: {
-                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
-                              },
-                            },
-                            {
-                              scaleBorderVisible: visible,
-                              scaleBorderColor: storedColor,
-                            }
-                          );
-                        }}
-                        label="Scale Border"
-                      />
-                    </Tooltip>
-                    <ColorPickerButton
-                      color={
-                        canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                          ? canvasExtras.scaleBorderColor
-                          : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                          ? draft.scaleBorderColor
-                          : '#262b3d'
-                      }
-                      disabled={!(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
-                      title="Scale Border Color & Opacity"
-                      fieldKey="scaleBorderColor"
-                      activeKey={activeColorField?.fieldKey ?? null}
-                      onToggle={handleToggleColorField}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Control the density and vertical spacing of price tick labels on the price scale">
-                      <span>Price Label Density</span>
-                    </Tooltip>
-                    <Select
-                      value={
-                        (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'compact'
-                          ? 'Compact'
-                          : (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'dense'
-                          ? 'Dense'
-                          : 'Normal'
-                      }
-                      onChange={(val) => {
-                        const mode = val === 'Compact' ? 'compact' : val === 'Dense' ? 'dense' : 'normal';
-                        updateField('priceLabelDensity', mode);
-                        updateCanvasConfig(
-                          (prev) => prev,
-                          {},
-                          { priceLabelDensity: mode }
-                        );
-                      }}
-                      options={['Compact', 'Normal', 'Dense']}
-                      className="w-32"
-                    />
                   </div>
 
                   <div className="flex items-center justify-between">
@@ -3509,6 +3611,150 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                         label="Countdown to Bar Close"
                       />
                     </Tooltip>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Show or hide the separating border line along the price and time scale gutters">
+                      <VelaCheckbox
+                        checked={Boolean(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
+                        onChange={(e) => {
+                          const visible = e.target.checked;
+                          const storedColor =
+                            canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                              ? canvasExtras.scaleBorderColor
+                              : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                              ? draft.scaleBorderColor
+                              : '#262b3d';
+                          updateField('scaleBorderVisible', visible);
+                          updateField('scaleBorderColor', storedColor);
+                          updateCanvasConfig(
+                            (prev) => ({
+                              ...prev,
+                              priceScale: {
+                                ...prev.priceScale,
+                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
+                              },
+                            }),
+                            {
+                              priceScale: {
+                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
+                              },
+                            },
+                            {
+                              scaleBorderVisible: visible,
+                              scaleBorderColor: storedColor,
+                            }
+                          );
+                        }}
+                        label="Scale Border"
+                      />
+                    </Tooltip>
+                    <ColorPickerButton
+                      color={
+                        canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                          ? canvasExtras.scaleBorderColor
+                          : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                          ? draft.scaleBorderColor
+                          : '#262b3d'
+                      }
+                      disabled={!(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
+                      title="Scale Border Color & Opacity"
+                      fieldKey="scaleBorderColor"
+                      activeKey={activeColorField?.fieldKey ?? null}
+                      onToggle={handleToggleColorField}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Position the price scale along the right or left edge of the chart canvas (Vela default is right)">
+                      <span>Price Scale Placement</span>
+                    </Tooltip>
+                    <Select
+                      value={canvasExtras.priceScalePosition ?? draft.priceScalePosition ?? 'right'}
+                      onChange={(val) => {
+                        const pos = val as 'right' | 'left';
+                        updateField('priceScalePosition', pos);
+                        updateCanvasConfig(
+                          (prev) => prev,
+                          {},
+                          { priceScalePosition: pos }
+                        );
+                      }}
+                      options={[
+                        { value: 'right', label: 'Right' },
+                        { value: 'left', label: 'Left' },
+                      ]}
+                      className="w-32"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Display prices linearly, logarithmically, or as percentage change from baseline">
+                      <span>Scale Mode</span>
+                    </Tooltip>
+                    <Select
+                      value={
+                        canvasConfig.priceScale?.log
+                          ? 'log'
+                          : canvasConfig.priceScale?.mode === 'percent'
+                          ? 'percent'
+                          : draft.scaleMode ?? 'normal'
+                      }
+                      onChange={(val) => {
+                        const mode = val as 'normal' | 'log' | 'percent';
+                        updateField('scaleMode', mode);
+                        const isLog = mode === 'log';
+                        const velaMode = mode === 'percent' ? 'percent' : 'price';
+                        updateCanvasConfig(
+                          (prev) => ({
+                            ...prev,
+                            priceScale: {
+                              ...prev.priceScale,
+                              mode: velaMode,
+                              log: isLog,
+                            },
+                          }),
+                          {
+                            priceScale: {
+                              mode: velaMode,
+                              log: isLog,
+                            },
+                          }
+                        );
+                      }}
+                      options={[
+                        { value: 'normal', label: 'Normal' },
+                        { value: 'log', label: 'Logarithmic' },
+                        { value: 'percent', label: 'Percentage' },
+                      ]}
+                      className="w-32"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Control the density and vertical spacing of price tick labels on the price scale">
+                      <span>Price Label Density</span>
+                    </Tooltip>
+                    <Select
+                      value={
+                        (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'compact'
+                          ? 'Compact'
+                          : (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'dense'
+                          ? 'Dense'
+                          : 'Normal'
+                      }
+                      onChange={(val) => {
+                        const mode = val === 'Compact' ? 'compact' : val === 'Dense' ? 'dense' : 'normal';
+                        updateField('priceLabelDensity', mode);
+                        updateCanvasConfig(
+                          (prev) => prev,
+                          {},
+                          { priceLabelDensity: mode }
+                        );
+                      }}
+                      options={['Compact', 'Normal', 'Dense']}
+                      className="w-32"
+                    />
                   </div>
 
                   <div className="border-t border-border-sub my-1" />
@@ -3992,6 +4238,8 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                 </div>
               )}
 
+              {activeTab === 'Shortcuts' && <ShortcutsSettingsTab />}
+
               {activeTab === 'Capture' && (
                 <CaptureSettingsTab
                   settings={draftCapture}
@@ -4217,6 +4465,64 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Window Mode Resize Handles */}
+          {isWindowMode && (
+            <>
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  dragStateRef.current = {
+                    kind: 'resize-e',
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: windowOffset.x,
+                    origY: windowOffset.y,
+                    origW: windowSize.width,
+                    origH: windowSize.height,
+                  };
+                }}
+                className="absolute top-3 bottom-3 right-0 w-1.5 cursor-ew-resize z-20"
+              />
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  dragStateRef.current = {
+                    kind: 'resize-s',
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: windowOffset.x,
+                    origY: windowOffset.y,
+                    origW: windowSize.width,
+                    origH: windowSize.height,
+                  };
+                }}
+                className="absolute left-3 right-3 bottom-0 h-1.5 cursor-ns-resize z-20"
+              />
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  dragStateRef.current = {
+                    kind: 'resize-se',
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: windowOffset.x,
+                    origY: windowOffset.y,
+                    origW: windowSize.width,
+                    origH: windowSize.height,
+                  };
+                }}
+                title="Drag to resize"
+                className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize z-30 flex items-end justify-end p-0.5 text-txt-muted hover:text-accent"
+              >
+                <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
+                  <circle cx="8" cy="8" r="1" />
+                  <circle cx="8" cy="4.5" r="1" />
+                  <circle cx="4.5" cy="8" r="1" />
+                </svg>
+              </div>
+            </>
+          )}
         </div>
 
         {/* Floating Draggable Vela Color Picker Panel */}
