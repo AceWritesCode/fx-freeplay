@@ -683,24 +683,32 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       root.style.setProperty('--fx-chrome-opacity', String(op));
       root.style.setProperty('--fx-chrome-blur', `${bl}px`);
 
-      // Compute auto-contrast text/icon colors for each edge based on wallpaper luminance + overlay opacity
-      const surfaceRaw = getComputedStyle(root).getPropertyValue('--bg-surface').trim();
-      const hexMatch = surfaceRaw.match(/^#([0-9a-f]{6})$/i);
-      let surfaceLum = 0.96;
-      if (hexMatch) {
-        const n = parseInt(hexMatch[1], 16);
-        const r = (n >> 16) & 255;
-        const g = (n >> 8) & 255;
-        const b = n & 255;
-        surfaceLum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-      } else if ((ws.chartSettings.uiThemeMode || 'dark') === 'dark' || ws.chartSettings.uiThemeMode === 'amoled') {
-        surfaceLum = 0.12;
-      }
+      // Compute auto-contrast text/icon colors for each edge based on wallpaper luminance + overlay opacity.
+      // Read theme surface luminance directly from React state first so it's never stale during a theme switch.
+      const themeMode = ws.chartSettings.uiThemeMode || 'dark';
+      const isDarkMode = themeMode === 'dark' || themeMode === 'amoled';
+      const hexToLum = (hex: string): number | null => {
+        const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+        if (!m) return null;
+        const n = parseInt(m[1], 16);
+        return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+      };
+      const paletteSurfaceHex = ws.chartSettings.customPalette?.bgSurface;
+      const surfaceLum =
+        (paletteSurfaceHex ? hexToLum(paletteSurfaceHex) : null) ??
+        hexToLum(getComputedStyle(root).getPropertyValue('--bg-surface')) ??
+        (isDarkMode ? 0.12 : 0.96);
 
-      const edges = fullAppBgMedia.edges ?? { top: 0.28, left: 0.28, right: 0.28, bottom: 0.28 };
+      const fallbackLum = isDarkMode ? 0.2 : 0.9;
+      const edges = fullAppBgMedia.edges ?? {
+        top: fallbackLum,
+        left: fallbackLum,
+        right: fallbackLum,
+        bottom: fallbackLum,
+      };
       const applyEdge = (name: 'top' | 'left' | 'right' | 'bottom', rawLum: number) => {
         const effectiveLum = rawLum * (1 - op) + surfaceLum * op;
-        const useLightText = effectiveLum < 0.62;
+        const useLightText = effectiveLum < 0.58;
         root.style.setProperty(`--fx-edge-fg-${name}`, useLightText ? '#f8fafc' : '#0f172a');
         root.style.setProperty(
           `--fx-edge-muted-${name}`,
@@ -708,9 +716,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         );
         root.style.setProperty(
           `--fx-edge-shadow-${name}`,
-          useLightText
-            ? 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45))'
-            : 'drop-shadow(0 1px 1px rgba(255, 255, 255, 0.35))'
+          useLightText ? 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45))' : 'none'
         );
       };
       applyEdge('top', edges.top);

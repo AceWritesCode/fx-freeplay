@@ -196,9 +196,11 @@ export async function sampleEdgeLuminancesFromMediaUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) return { top: 0.25, left: 0.25, right: 0.25, bottom: 0.25 };
 
+  const isRemoteHttp = /^https?:\/\//i.test(mediaUrl);
+
   if (kind === 'video') {
     const video = document.createElement('video');
-    video.crossOrigin = 'anonymous';
+    if (isRemoteHttp) video.crossOrigin = 'anonymous';
     video.muted = true;
     video.playsInline = true;
     video.src = mediaUrl;
@@ -209,7 +211,7 @@ export async function sampleEdgeLuminancesFromMediaUrl(
     ctx.drawImage(video, 0, 0, SIZE, SIZE);
   } else {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (isRemoteHttp) img.crossOrigin = 'anonymous';
     img.src = mediaUrl;
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
@@ -266,9 +268,11 @@ export async function extractContrastingCandleColorsFromMediaUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) return { bullColor: '#089981', bearColor: '#f23645' };
 
+  const isRemoteHttp = /^https?:\/\//i.test(mediaUrl);
+
   if (kind === 'video') {
     const video = document.createElement('video');
-    video.crossOrigin = 'anonymous';
+    if (isRemoteHttp) video.crossOrigin = 'anonymous';
     video.muted = true;
     video.playsInline = true;
     video.src = mediaUrl;
@@ -279,7 +283,7 @@ export async function extractContrastingCandleColorsFromMediaUrl(
     ctx.drawImage(video, 0, 0, SIZE, SIZE);
   } else {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (isRemoteHttp) img.crossOrigin = 'anonymous';
     img.src = mediaUrl;
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
