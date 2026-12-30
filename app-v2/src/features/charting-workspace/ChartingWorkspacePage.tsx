@@ -658,6 +658,11 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     if (isFullMediaBgActive && fullAppBgMedia?.url) {
       root.dataset.fxFullMediaBg = 'true';
       root.dataset.fxChromeEffect = ws.chartSettings.chromeGlassEffect ?? 'glass';
+      if (ws.chartSettings.chromeApplyToAllSurfaces) {
+        root.dataset.fxMaterialAllUi = 'true';
+      } else {
+        delete root.dataset.fxMaterialAllUi;
+      }
       const op = Math.max(0, Math.min(1, (ws.chartSettings.chromeGlassOpacity ?? 13) / 100));
       const bl = Math.max(0, Math.min(40, ws.chartSettings.chromeGlassBlur ?? 18));
       root.style.setProperty('--fx-chrome-opacity', String(op));
@@ -665,12 +670,14 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     } else {
       delete root.dataset.fxFullMediaBg;
       delete root.dataset.fxChromeEffect;
+      delete root.dataset.fxMaterialAllUi;
       root.style.removeProperty('--fx-chrome-opacity');
       root.style.removeProperty('--fx-chrome-blur');
     }
     return () => {
       delete root.dataset.fxFullMediaBg;
       delete root.dataset.fxChromeEffect;
+      delete root.dataset.fxMaterialAllUi;
     };
   }, [
     isFullMediaBgActive,
@@ -678,6 +685,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     ws.chartSettings.chromeGlassEffect,
     ws.chartSettings.chromeGlassOpacity,
     ws.chartSettings.chromeGlassBlur,
+    ws.chartSettings.chromeApplyToAllSurfaces,
   ]);
 
   // Prevent Vela's broken collapsed+maximized blank chart state and inject the

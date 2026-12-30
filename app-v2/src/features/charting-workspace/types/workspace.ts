@@ -273,6 +273,7 @@ export interface ChartSettingsState {
   chromeGlassEffect?: 'transparent' | 'blur' | 'opaque' | 'glass' | 'acrylic' | 'mica' | 'matte' | 'liquid';
   chromeGlassOpacity?: number;
   chromeGlassBlur?: number;
+  chromeApplyToAllSurfaces?: boolean;
   // Status Line
   statusLineSymbol?: boolean;
   statusLineMarketStatus?: boolean;

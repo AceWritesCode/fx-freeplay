@@ -326,6 +326,26 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   box-shadow: none !important;
 }
 
+/* Opt-in: apply frosted material effect to modals, flyout menus, dropdowns, and popovers */
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='dialog'],
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='menu'],
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='listbox'],
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] .bg-modal-bg,
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] .shadow-2xl.bg-surface,
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [data-testid='replay-toolbar-floating'] {
+  background-color: color-mix(
+    in srgb,
+    var(--bg-modal) calc(max(0.45, var(--fx-chrome-opacity, 0.5)) * 100%),
+    transparent
+  ) !important;
+  backdrop-filter: blur(max(10px, var(--fx-chrome-blur, 18px))) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(max(10px, var(--fx-chrome-blur, 18px))) saturate(145%) !important;
+}
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='dialog'] .bg-surface,
+:root[data-fx-full-media-bg='true'][data-fx-material-all-ui='true'] [role='dialog'] .bg-modal-bg {
+  background-color: transparent !important;
+}
+
 /* Suppress browser focus ring on chart canvases and chart viewport hosts so holding modifier
    keys (e.g. Ctrl for snapping during drawing) does not produce focus-visible outline artifacts.
    Scoped strictly to charting surfaces to preserve keyboard accessibility indicators across the app. */

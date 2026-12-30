@@ -2953,6 +2953,38 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                     {glassBlur}px
                                   </span>
                                 </div>
+
+                                <div className="flex items-center justify-between gap-4 pt-1 border-t border-border-sub/70">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-medium text-txt-primary">
+                                      Apply to modals, menus &amp; popovers
+                                    </div>
+                                    <div className="text-[11px] text-txt-muted mt-0.5">
+                                      Extend the material effect to Settings, tool flyouts, dropdowns, and dialogs.
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={Boolean(draft.chromeApplyToAllSurfaces)}
+                                    aria-label="Apply to modals, menus and popovers"
+                                    onClick={() =>
+                                      updateField(
+                                        'chromeApplyToAllSurfaces',
+                                        !Boolean(draft.chromeApplyToAllSurfaces)
+                                      )
+                                    }
+                                    className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                                      draft.chromeApplyToAllSurfaces ? 'bg-accent' : 'bg-border-def'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                                        draft.chromeApplyToAllSurfaces ? 'translate-x-4' : 'translate-x-0'
+                                      }`}
+                                    />
+                                  </button>
+                                </div>
                               </div>
                             );
                           })()}
