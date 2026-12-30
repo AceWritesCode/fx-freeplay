@@ -1127,8 +1127,12 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   );
 
   const missingChartHandleLoggedRef = useRef<Set<string>>(new Set());
+  const isReplayModeRef = useRef(ws.isReplayMode);
+  isReplayModeRef.current = ws.isReplayMode;
+
   const applyFormingBarToChartId = useCallback(
     (chartId: string, bar: OHLCV, resolvedSlotIndex?: number) => {
+      if (isReplayModeRef.current) return;
       if (isVelaNativeMode) {
         if (!nativeMultiChartRef.current) {
           if (!isLegacyArchitecture && !missingChartHandleLoggedRef.current.has(chartId)) {

@@ -112,6 +112,8 @@ export function useUnifiedWorkspaceRuntime({
   isWatchlistVisibleRef.current = isWatchlistVisible;
   const isConnectedRef = useRef(isConnected);
   isConnectedRef.current = isConnected;
+  const isReplayModeRef = useRef(isReplayMode);
+  isReplayModeRef.current = isReplayMode;
   const prevIsConnectedRef = useRef(isConnected);
   const prevExePathRef = useRef(exePath);
   const accountIdRef = useRef(accountId);
@@ -693,6 +695,7 @@ export function useUnifiedWorkspaceRuntime({
                 pendingFirstTickTimersRef.current.delete(sym);
               }
             }
+            if (isReplayModeRef.current) return;
             mdm.aggregators.ingestServerHead(payload);
           })
         : () => {};
@@ -709,6 +712,7 @@ export function useUnifiedWorkspaceRuntime({
                 pendingFirstTickTimersRef.current.delete(sym);
               }
             }
+            if (isReplayModeRef.current) return;
             mdm.aggregators.ingestServerBar(payload);
           })
         : () => {};
@@ -857,7 +861,11 @@ export function useUnifiedWorkspaceRuntime({
       watchlistSymbolsRef.current.map((w) => w.symbol)
     );
     void mdm.symbolStreams.reconcile();
-    if (isConnected && exePath && isActiveView && !isReplayMode && mdm.aggregators.getActivePairs().length > 0) {
+    if (isReplayMode) {
+      // Stop MT5 live chart-head/bar streams during Bar Replay so live candles never print over cut history
+      const api = typeof window !== 'undefined' ? window.mt5DataAPI : undefined;
+      void api?.setLiveChartStreams?.({ streams: [], exePath });
+    } else if (isConnected && exePath && isActiveView && mdm.aggregators.getActivePairs().length > 0) {
       if (!wasConnected || exeChanged) {
         // Reconnect after offline load: backfill any missing historical bars before live candles print
         for (const pair of mdm.aggregators.getActivePairs()) {
