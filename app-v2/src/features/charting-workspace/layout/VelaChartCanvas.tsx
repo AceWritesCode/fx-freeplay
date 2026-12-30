@@ -1546,7 +1546,7 @@ export const VelaChartCanvas: React.FC<VelaChartCanvasProps> = ({
 
           <ResetViewOverlay
             hasData={effectiveStatus === 'ready'}
-            isVisible={isHoveringBottom10 || isHoldingResetView}
+            isVisible={!(chartSettings.autoHideResetViewButton ?? true) || isHoveringBottom10 || isHoldingResetView}
             isHoldingResetView={isHoldingResetView}
             onResetPointerDown={handleResetPointerDown}
             onResetPointerUp={handleResetPointerUp}

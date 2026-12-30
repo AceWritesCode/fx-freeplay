@@ -618,6 +618,13 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     }
   }, []);
 
+  // Sync corner controls auto-hide preference to root attribute for CSS control
+  useEffect(() => {
+    document.documentElement.dataset.fxAutohideCornerControls = String(
+      Boolean(ws.chartSettings.autoHideCornerControls)
+    );
+  }, [ws.chartSettings.autoHideCornerControls]);
+
   // Discover stored timeframes for the active symbol and reset Step Interval when chart symbol/tf/layout changes
   useEffect(() => {
     let cancelled = false;

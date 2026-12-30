@@ -265,6 +265,9 @@ export interface ChartSettingsState {
   // Watermark (Vela Symbol / Canvas)
   symbolWatermark?: boolean;
   replayWatermark?: boolean;
+  // Controls Visibility
+  autoHideCornerControls?: boolean;
+  autoHideResetViewButton?: boolean;
   // Status Line
   statusLineSymbol?: boolean;
   statusLineMarketStatus?: boolean;

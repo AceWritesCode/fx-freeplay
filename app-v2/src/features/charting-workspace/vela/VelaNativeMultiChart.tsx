@@ -3585,7 +3585,7 @@ export const VelaNativeMultiChart = forwardRef<
 
       <ResetViewOverlay
         hasData={true}
-        isVisible={isHoveringBottom10 || isHoldingResetView}
+        isVisible={!(chartSettings?.autoHideResetViewButton ?? true) || isHoveringBottom10 || isHoldingResetView}
         isHoldingResetView={isHoldingResetView}
         onResetPointerDown={handleResetPointerDown}
         onResetPointerUp={handleResetPointerUp}

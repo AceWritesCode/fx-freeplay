@@ -249,13 +249,35 @@ div:has(> .vela-pc-btn)[style*='transparent'] {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 140ms ease, right 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: opacity 140ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
-/* Shift neatly left when Vela's top-right main-pane control chip is visible */
-.fx-grid-cell:has(div[style*='display: flex'] > .vela-pc-btn) .fx-cell-max-btn,
-.vela-cell:has(div[style*='display: flex'] > .vela-pc-btn) .fx-cell-max-btn {
-  right: 104px;
+
+/* Keep Vela's top-right main-pane control chip cleanly to the left of the multi-chart
+   fullscreen button at all times (never jumps or fights for the same slot on hover). */
+.fx-grid-cell:has(.fx-cell-max-btn) div[style*='top: 4px']:has(> .vela-pc-btn),
+.vela-cell:has(.fx-cell-max-btn) div[style*='top: 4px']:has(> .vela-pc-btn) {
+  transform: translateX(-34px);
 }
+
+/* Default (autoHideCornerControls = false): keep fullscreen & pane control buttons visible */
+:root:not([data-fx-autohide-corner-controls='true']) .fx-cell-max-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+:root:not([data-fx-autohide-corner-controls='true']) div:has(> .vela-pc-btn) {
+  display: flex !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border-default) !important;
+  border-radius: 6px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14) !important;
+  padding: 2px !important;
+  gap: 2px !important;
+}
+:root:not([data-fx-autohide-corner-controls='true']) .vela-pc-btn {
+  display: inline-flex !important;
+  visibility: visible !important;
+}
+
 .fx-cell-max-btn.fx-cell-max-visible,
 .fx-cell-max-btn:hover,
 .fx-cell-max-btn:focus-visible {

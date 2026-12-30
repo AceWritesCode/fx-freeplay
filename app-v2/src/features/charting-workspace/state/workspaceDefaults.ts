@@ -380,6 +380,8 @@ export const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   marginRight: 75,
   showWatermark: true,
   watermarkColor: 'rgba(255, 255, 255, 0.05)',
+  autoHideCornerControls: false,
+  autoHideResetViewButton: true,
   crosshairStyle: 'dashed',
   crosshairSize: 1,
   crosshairColor: '#848e9c',

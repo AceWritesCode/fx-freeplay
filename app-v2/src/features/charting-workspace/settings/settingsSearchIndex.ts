@@ -15,6 +15,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { tab: 'General', tabLabel: 'General', section: 'Animation', label: 'Animate price scale', keywords: 'smooth y axis scale' },
   { tab: 'General', tabLabel: 'General', section: 'Animation', label: 'Animate price changes', keywords: 'live bar tick glide' },
   { tab: 'General', tabLabel: 'General', section: 'Animation', label: 'Reveal on load', keywords: 'intro candle draw animation' },
+  { tab: 'General', tabLabel: 'General', section: 'Controls', label: 'Auto-hide fullscreen & pane controls', keywords: 'maximize expand button corner indicator hover visibility' },
+  { tab: 'General', tabLabel: 'General', section: 'Controls', label: 'Auto-hide reset view controls', keywords: 'zoom pan reset view button pill bottom hover visibility' },
   { tab: 'General', tabLabel: 'General', section: 'Interaction', label: 'Scroll Zoom Mode', keywords: 'wheel anchor last candle cursor' },
   { tab: 'General', tabLabel: 'General', section: 'Watermark', label: 'Symbol watermark', keywords: 'ticker background text opacity color' },
   { tab: 'General', tabLabel: 'General', section: 'Watermark', label: 'Replay watermark', keywords: 'bar replay overlay' },

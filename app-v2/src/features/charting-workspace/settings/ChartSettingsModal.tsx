@@ -1622,6 +1622,41 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
 
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Controls
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={Boolean(draft.autoHideCornerControls)}
+                        onChange={(e) => updateField('autoHideCornerControls', e.target.checked)}
+                        label="Auto-hide fullscreen & pane controls"
+                      />
+                      <Tooltip text="Hide the chart fullscreen and indicator pane maximize buttons until you hover near the corner">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.autoHideResetViewButton ?? true}
+                        onChange={(e) => updateField('autoHideResetViewButton', e.target.checked)}
+                        label="Auto-hide reset view controls"
+                      />
+                      <Tooltip text="Hide the bottom zoom, pan, and reset view pill until you hover near the bottom edge of the chart">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
                     Interaction
                   </div>
 
