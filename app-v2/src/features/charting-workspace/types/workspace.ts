@@ -186,6 +186,7 @@ export type ChartSettingsTab =
   | 'Symbol'
   | 'StatusLine'
   | 'Canvas'
+  | 'CrosshairGrid'
   | 'Scales'
   | 'Timezone'
   | 'Replay'

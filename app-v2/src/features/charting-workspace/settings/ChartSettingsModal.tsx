@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Crosshair,
   GripHorizontal,
   HelpCircle,
   Info,
@@ -14,6 +15,7 @@ import {
   Palette,
   Play,
   RefreshCw,
+  Ruler,
   RotateCcw,
   Settings2,
   Sliders,
@@ -26,7 +28,6 @@ import type { ChartConfig } from '@luxalgo/vela';
 import { Select } from '@v2/features/common/Select';
 import { Tooltip } from '@v2/features/common/Tooltip';
 import { NumberInput } from '@v2/features/common/NumberInput';
-import { DEFAULT_APP_PREFERENCES } from '@v2/persistence/schema';
 import { AppContext } from '@v2/shell/useAppContext';
 import { colorWithAlpha } from '@v2/theme/tokens';
 import { formatTimestampInTimezone, findTimezoneOption } from '../state/timezones';
@@ -139,6 +140,8 @@ const TABS: Array<{
   },
   { id: 'StatusLine', label: 'Status line', Icon: AlignLeft },
   { id: 'Canvas', label: 'Canvas', Icon: Paintbrush },
+  { id: 'CrosshairGrid', label: 'Crosshair & Grid', Icon: Crosshair },
+  { id: 'Scales', label: 'Scales', Icon: Ruler },
   { id: 'Timezone', label: 'Timezone', Icon: Clock },
   { id: 'Replay', label: 'Replay', Icon: Play },
   { id: 'Capture', label: 'Capture & Recording', Icon: Camera },
@@ -256,8 +259,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
   onClose,
 }) => {
   const appCtx = React.useContext(AppContext);
-  const preferences = appCtx?.preferences ?? DEFAULT_APP_PREFERENCES;
-  const updatePreferences = appCtx?.updatePreferences ?? (async () => {});
   const [activeTab, setActiveTab] = useState<ChartSettingsTab>(initialTab ?? 'General');
   useEffect(() => {
     if (isOpen && initialTab) {
@@ -1248,48 +1249,148 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
             {/* Right Content Pane */}
             <div className="flex-1 p-6 overflow-y-auto bg-modal-bg text-xs text-txt-secondary">
               {activeTab === 'General' && (
-                <div className="flex flex-col gap-5 select-none">
-                  <div>
-                    <h3 className="text-sm font-semibold text-txt-primary">
-                      Multi-Chart Interface Mode
-                    </h3>
-                    <p className="text-[11px] text-txt-muted mt-0.5">
-                      Configure the workspace layout engine and multi-chart user interface.
-                    </p>
+                <div className="flex flex-col gap-3 select-none">
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Animation
                   </div>
 
-                  <div className="p-4 rounded-xl bg-surface border border-border-def flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-4">
-                      <div>
-                        <div className="text-xs font-semibold text-txt-primary">Multi-Chart Interface</div>
-                        <div className="text-[11px] text-txt-muted mt-0.5">
-                          Select between the custom multi-chart implementation and Vela's native workspace
-                        </div>
-                      </div>
-                      <Select
-                        value={preferences.multiChartInterface || 'custom'}
-                        onChange={(val) => {
-                          void updatePreferences({
-                            multiChartInterface: (val as 'custom' | 'vela_native') || 'custom',
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.animateZoom ?? true}
+                        onChange={(e) => updateField('animateZoom', e.target.checked)}
+                        label="Animate zoom"
+                      />
+                      <Tooltip text="Glide the chart to each zoom step instead of jumping">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.panMomentum ?? true}
+                        onChange={(e) => updateField('panMomentum', e.target.checked)}
+                        label="Pan momentum"
+                      />
+                      <Tooltip text="Keep gliding briefly after a drag release, and ease scroll-to-latest and keyboard pans">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.animatePriceScale ?? true}
+                        onChange={(e) => updateField('animatePriceScale', e.target.checked)}
+                        label="Animate price scale"
+                      />
+                      <Tooltip text="Glide the price scale to its new range while zooming or panning">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.animatePriceChanges ?? false}
+                        onChange={(e) => updateField('animatePriceChanges', e.target.checked)}
+                        label="Animate price changes"
+                      />
+                      <Tooltip text="Glide the live bar to each new price instead of snapping">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.revealOnLoad ?? false}
+                        onChange={(e) => updateField('revealOnLoad', e.target.checked)}
+                        label="Reveal on load"
+                      />
+                      <Tooltip text="Draw the candles in when a chart first loads. Takes effect on the next load">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Interaction
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Choose whether mouse-wheel zooming keeps the last visible candle stationary or zooms around the cursor (hold Ctrl/Cmd to zoom at cursor)">
+                      <span>Scroll Zoom Mode</span>
+                    </Tooltip>
+                    <Select
+                      value={canvasExtras.zoomMode ?? draft.zoomMode ?? 'last_candle'}
+                      onChange={(val) => {
+                        const mode = val as 'last_candle' | 'cursor';
+                        updateField('zoomMode', mode);
+                        updateCanvasConfig((prev) => prev, {}, { zoomMode: mode });
+                      }}
+                      options={[
+                        { value: 'last_candle', label: 'Anchor Last Candle' },
+                        { value: 'cursor', label: 'Zoom at Cursor' },
+                      ]}
+                      className="w-40"
+                    />
+                  </div>
+
+                  {/* Watermark Section */}
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Watermark
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Display the ticker symbol and current timeframe in large faint text on the chart canvas">
+                      <VelaCheckbox
+                        checked={Boolean(draft.symbolWatermark ?? draft.showWatermark)}
+                        onChange={(e) => {
+                          const val = e.target.checked;
+                          setDraft((prev) => {
+                            const next = { ...prev, symbolWatermark: val, showWatermark: val };
+                            onApply(next, draftCapture);
+                            return next;
                           });
                         }}
-                        options={[
-                          { value: 'custom', label: 'Custom UI' },
-                          { value: 'vela_native', label: 'Vela Native UI (Experimental)' },
-                        ]}
-                        className="w-64 bg-surface-elevated shrink-0"
-                        menuClassName="w-64"
+                        label="Symbol watermark"
                       />
-                    </div>
+                    </Tooltip>
+                    <ColorPickerButton
+                      color={draft.watermarkColor}
+                      disabled={!Boolean(draft.symbolWatermark ?? draft.showWatermark)}
+                      title="Watermark Color & Opacity"
+                      fieldKey="watermarkColor"
+                      activeKey={activeColorField?.fieldKey ?? null}
+                      onToggle={handleToggleColorField}
+                    />
+                  </div>
 
-                    <div className="text-[11px] text-txt-muted/90 leading-relaxed border-t border-border-sub pt-3 space-y-1.5">
-                      <div>
-                        <strong className="text-txt-primary">Custom UI (Current):</strong> Uses FX Freeplay's custom layout selector popup with disabled synchronization options.
-                      </div>
-                      <div>
-                        <strong className="text-txt-primary">Vela Native UI (Experimental):</strong> Uses Vela's native 4×4 grid layout picker popup with active multi-chart synchronization controls.
-                      </div>
-                    </div>
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Display a subtle watermark overlay indicating bar replay mode during simulated sessions">
+                      <VelaCheckbox
+                        checked={draft.replayWatermark ?? true}
+                        onChange={(e) => updateField('replayWatermark', e.target.checked)}
+                        label="Replay watermark"
+                      />
+                    </Tooltip>
                   </div>
                 </div>
               )}
@@ -2017,127 +2118,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     );
                   })()}
 
-                  {/* Animation Section */}
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Animation
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.animateZoom ?? true}
-                        onChange={(e) => updateField('animateZoom', e.target.checked)}
-                        label="Animate zoom"
-                      />
-                      <Tooltip text="Glide the chart to each zoom step instead of jumping">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.panMomentum ?? true}
-                        onChange={(e) => updateField('panMomentum', e.target.checked)}
-                        label="Pan momentum"
-                      />
-                      <Tooltip text="Keep gliding briefly after a drag release, and ease scroll-to-latest and keyboard pans">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.animatePriceScale ?? true}
-                        onChange={(e) => updateField('animatePriceScale', e.target.checked)}
-                        label="Animate price scale"
-                      />
-                      <Tooltip text="Glide the price scale to its new range while zooming or panning">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.animatePriceChanges ?? false}
-                        onChange={(e) => updateField('animatePriceChanges', e.target.checked)}
-                        label="Animate price changes"
-                      />
-                      <Tooltip text="Glide the live bar to each new price instead of snapping">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.revealOnLoad ?? false}
-                        onChange={(e) => updateField('revealOnLoad', e.target.checked)}
-                        label="Reveal on load"
-                      />
-                      <Tooltip text="Draw the candles in when a chart first loads. Takes effect on the next load">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  {/* Watermark Section */}
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Watermark
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Display the ticker symbol and current timeframe in large faint text on the chart canvas">
-                      <VelaCheckbox
-                        checked={Boolean(draft.symbolWatermark ?? draft.showWatermark)}
-                        onChange={(e) => {
-                          const val = e.target.checked;
-                          setDraft((prev) => {
-                            const next = { ...prev, symbolWatermark: val, showWatermark: val };
-                            onApply(next, draftCapture);
-                            return next;
-                          });
-                        }}
-                        label="Symbol watermark"
-                      />
-                    </Tooltip>
-                    <ColorPickerButton
-                      color={draft.watermarkColor}
-                      disabled={!Boolean(draft.symbolWatermark ?? draft.showWatermark)}
-                      title="Watermark Color & Opacity"
-                      fieldKey="watermarkColor"
-                      activeKey={activeColorField?.fieldKey ?? null}
-                      onToggle={handleToggleColorField}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Display a subtle watermark overlay indicating bar replay mode during simulated sessions">
-                      <VelaCheckbox
-                        checked={draft.replayWatermark ?? true}
-                        onChange={(e) => updateField('replayWatermark', e.target.checked)}
-                        label="Replay watermark"
-                      />
-                    </Tooltip>
-                  </div>
                 </div>
               )}
 
@@ -2672,7 +2652,155 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     </div>
                   </div>
 
+
                   <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Margins
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Top margin padding space above the highest bar on the chart canvas (0-40%)">
+                      <span>Top Margin</span>
+                    </Tooltip>
+                    <NumberInput
+                      min={0}
+                      max={40}
+                      step={1}
+                      unit="%"
+                      value={canvasConfig.margins?.top ?? draft.marginTop ?? 10}
+                      onChange={(val) => {
+                        updateField('marginTop', val);
+                        updateCanvasConfig(
+                          (prev) => ({
+                            ...prev,
+                            margins: { ...prev.margins, top: val },
+                          }),
+                          { margins: { top: val } }
+                        );
+                      }}
+                      className="w-20"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Bottom margin padding space below the lowest bar on the chart canvas (0-40%)">
+                      <span>Bottom Margin</span>
+                    </Tooltip>
+                    <NumberInput
+                      min={0}
+                      max={40}
+                      step={1}
+                      unit="%"
+                      value={canvasConfig.margins?.bottom ?? draft.marginBottom ?? 8}
+                      onChange={(val) => {
+                        updateField('marginBottom', val);
+                        updateCanvasConfig(
+                          (prev) => ({
+                            ...prev,
+                            margins: { ...prev.margins, bottom: val },
+                          }),
+                          { margins: { bottom: val } }
+                        );
+                      }}
+                      className="w-20"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Horizontal position of the latest candle along the chart canvas (1% = far left, 100% = far right, default 75%)">
+                      <span>Right Margin</span>
+                    </Tooltip>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min="1"
+                        max="100"
+                        step="1"
+                        value={
+                          Math.min(
+                            100,
+                            Math.max(
+                              1,
+                              Math.round(
+                                draft.resetViewOffsetRatio !== undefined
+                                  ? (draft.resetViewOffsetRatio > 1
+                                      ? draft.resetViewOffsetRatio
+                                      : draft.resetViewOffsetRatio * 100)
+                                  : (draft.marginRight && draft.marginRight > 1
+                                      ? draft.marginRight
+                                      : 75)
+                              )
+                            )
+                          )
+                        }
+                        onChange={(e) => {
+                          const val = Math.min(100, Math.max(1, Number(e.target.value)));
+                          const ratio = Math.round((val / 100) * 1000) / 1000;
+                          updateField('resetViewOffsetRatio', ratio);
+                          updateField('marginRight', val);
+                          updateCanvasConfig(
+                            (prev) => {
+                              const nextMargins = { ...prev.margins };
+                              delete (nextMargins as Record<string, unknown>).right;
+                              return {
+                                ...prev,
+                                margins: nextMargins,
+                              };
+                            },
+                            {}
+                          );
+                        }}
+                        className="w-24 h-1.5 bg-surface-elevated rounded-lg appearance-none cursor-pointer accent-accent"
+                      />
+                      <NumberInput
+                        min={1}
+                        max={100}
+                        step={1}
+                        unit="%"
+                        value={
+                          Math.min(
+                            100,
+                            Math.max(
+                              1,
+                              Math.round(
+                                draft.resetViewOffsetRatio !== undefined
+                                  ? (draft.resetViewOffsetRatio > 1
+                                      ? draft.resetViewOffsetRatio
+                                      : draft.resetViewOffsetRatio * 100)
+                                  : (draft.marginRight && draft.marginRight > 1
+                                      ? draft.marginRight
+                                      : 75)
+                              )
+                            )
+                          )
+                        }
+                        onChange={(val) => {
+                          const clamped = Math.min(100, Math.max(1, Math.round(val)));
+                          const ratio = Math.round((clamped / 100) * 1000) / 1000;
+                          updateField('resetViewOffsetRatio', ratio);
+                          updateField('marginRight', clamped);
+                          updateCanvasConfig(
+                            (prev) => {
+                              const nextMargins = { ...prev.margins };
+                              delete (nextMargins as Record<string, unknown>).right;
+                              return {
+                                ...prev,
+                                margins: nextMargins,
+                              };
+                            },
+                            {}
+                          );
+                        }}
+                        className="w-20"
+                      />
+                    </div>
+                  </div>
+
+                </div>
+              )}
+
+              {activeTab === 'CrosshairGrid' && (
+                <div className="flex flex-col gap-3 select-none">
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
                     Crosshair
                   </div>
@@ -3040,174 +3168,11 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                       />
                     </div>
                   </div>
+                </div>
+              )}
 
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Margins
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Top margin padding space above the highest bar on the chart canvas (0-40%)">
-                      <span>Top Margin</span>
-                    </Tooltip>
-                    <NumberInput
-                      min={0}
-                      max={40}
-                      step={1}
-                      unit="%"
-                      value={canvasConfig.margins?.top ?? draft.marginTop ?? 10}
-                      onChange={(val) => {
-                        updateField('marginTop', val);
-                        updateCanvasConfig(
-                          (prev) => ({
-                            ...prev,
-                            margins: { ...prev.margins, top: val },
-                          }),
-                          { margins: { top: val } }
-                        );
-                      }}
-                      className="w-20"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Bottom margin padding space below the lowest bar on the chart canvas (0-40%)">
-                      <span>Bottom Margin</span>
-                    </Tooltip>
-                    <NumberInput
-                      min={0}
-                      max={40}
-                      step={1}
-                      unit="%"
-                      value={canvasConfig.margins?.bottom ?? draft.marginBottom ?? 8}
-                      onChange={(val) => {
-                        updateField('marginBottom', val);
-                        updateCanvasConfig(
-                          (prev) => ({
-                            ...prev,
-                            margins: { ...prev.margins, bottom: val },
-                          }),
-                          { margins: { bottom: val } }
-                        );
-                      }}
-                      className="w-20"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Horizontal position of the latest candle along the chart canvas (1% = far left, 100% = far right, default 75%)">
-                      <span>Right Margin</span>
-                    </Tooltip>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="range"
-                        min="1"
-                        max="100"
-                        step="1"
-                        value={
-                          Math.min(
-                            100,
-                            Math.max(
-                              1,
-                              Math.round(
-                                draft.resetViewOffsetRatio !== undefined
-                                  ? (draft.resetViewOffsetRatio > 1
-                                      ? draft.resetViewOffsetRatio
-                                      : draft.resetViewOffsetRatio * 100)
-                                  : (draft.marginRight && draft.marginRight > 1
-                                      ? draft.marginRight
-                                      : 75)
-                              )
-                            )
-                          )
-                        }
-                        onChange={(e) => {
-                          const val = Math.min(100, Math.max(1, Number(e.target.value)));
-                          const ratio = Math.round((val / 100) * 1000) / 1000;
-                          updateField('resetViewOffsetRatio', ratio);
-                          updateField('marginRight', val);
-                          updateCanvasConfig(
-                            (prev) => {
-                              const nextMargins = { ...prev.margins };
-                              delete (nextMargins as Record<string, unknown>).right;
-                              return {
-                                ...prev,
-                                margins: nextMargins,
-                              };
-                            },
-                            {}
-                          );
-                        }}
-                        className="w-24 h-1.5 bg-surface-elevated rounded-lg appearance-none cursor-pointer accent-accent"
-                      />
-                      <NumberInput
-                        min={1}
-                        max={100}
-                        step={1}
-                        unit="%"
-                        value={
-                          Math.min(
-                            100,
-                            Math.max(
-                              1,
-                              Math.round(
-                                draft.resetViewOffsetRatio !== undefined
-                                  ? (draft.resetViewOffsetRatio > 1
-                                      ? draft.resetViewOffsetRatio
-                                      : draft.resetViewOffsetRatio * 100)
-                                  : (draft.marginRight && draft.marginRight > 1
-                                      ? draft.marginRight
-                                      : 75)
-                              )
-                            )
-                          )
-                        }
-                        onChange={(val) => {
-                          const clamped = Math.min(100, Math.max(1, Math.round(val)));
-                          const ratio = Math.round((clamped / 100) * 1000) / 1000;
-                          updateField('resetViewOffsetRatio', ratio);
-                          updateField('marginRight', clamped);
-                          updateCanvasConfig(
-                            (prev) => {
-                              const nextMargins = { ...prev.margins };
-                              delete (nextMargins as Record<string, unknown>).right;
-                              return {
-                                ...prev,
-                                margins: nextMargins,
-                              };
-                            },
-                            {}
-                          );
-                        }}
-                        className="w-20"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Interaction
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Choose whether mouse-wheel zooming keeps the last visible candle stationary or zooms around the cursor (hold Ctrl/Cmd to zoom at cursor)">
-                      <span>Scroll Zoom Mode</span>
-                    </Tooltip>
-                    <Select
-                      value={canvasExtras.zoomMode ?? draft.zoomMode ?? 'last_candle'}
-                      onChange={(val) => {
-                        const mode = val as 'last_candle' | 'cursor';
-                        updateField('zoomMode', mode);
-                        updateCanvasConfig((prev) => prev, {}, { zoomMode: mode });
-                      }}
-                      options={[
-                        { value: 'last_candle', label: 'Anchor Last Candle' },
-                        { value: 'cursor', label: 'Zoom at Cursor' },
-                      ]}
-                      className="w-40"
-                    />
-                  </div>
-
-                  <div className="border-t border-border-sub my-1" />
+              {activeTab === 'Scales' && (
+                <div className="flex flex-col gap-3 select-none">
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
                     Scales
                   </div>
