@@ -29,6 +29,7 @@ import {
   type AccountMismatchPromptState,
 } from './modals/AccountMismatchModal';
 import { SymbolSearchModal } from './modals/SymbolSearchModal';
+import { TimeframeSearchModal } from './modals/TimeframeSearchModal';
 import type { IndicatorHandle } from '@luxalgo/vela';
 import { IndicatorsModal, type IndicatorsModalTab } from '../pine-script/IndicatorsModal';
 import { IndicatorSettingsModal } from '../pine-script/IndicatorSettingsModal';
@@ -2097,6 +2098,24 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         onSelectSymbol={ws.handleSelectSearchSymbol}
         onClose={() => ws.setActiveModal(null)}
         onOpenBridgeWizard={() => ws.setActiveModal('bridgeWizard')}
+      />
+
+      <TimeframeSearchModal
+        isOpen={ws.activeModal === 'timeframeSearch'}
+        initialQuery={ws.timeframeSearchInitialQuery}
+        onSelectTimeframe={(tf) => {
+          void ws.handleSelectTimeframe(tf);
+        }}
+        onInvalidTimeframe={(rawInput, reason) => {
+          ws.pushToast({
+            dedupeKey: 'timeframe:quick-invalid',
+            severity: 'warning',
+            title: 'Invalid Timeframe',
+            message: reason || `Timeframe "${rawInput}" is not supported.`,
+            autoDismissMs: 3500,
+          });
+        }}
+        onClose={() => ws.setActiveModal(null)}
       />
 
       <DataManagementModal

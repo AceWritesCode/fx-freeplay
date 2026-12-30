@@ -352,6 +352,7 @@ export type WorkspaceModalType =
   | null
   | 'bridgeWizard'
   | 'symbolSearch'
+  | 'timeframeSearch'
   | 'dataManagement'
   | 'settings'
   | 'captureModal';

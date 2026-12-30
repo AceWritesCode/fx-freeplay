@@ -792,6 +792,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   }, [activeModal]);
   const [symbolSearchMode, setSymbolSearchMode] = useState<SymbolSearchMode>('chart');
   const [symbolSearchInitialQuery, setSymbolSearchInitialQuery] = useState('');
+  const [timeframeSearchInitialQuery, setTimeframeSearchInitialQuery] = useState('');
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const catalogSyncSeqRef = useRef(0);
@@ -1490,6 +1491,11 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     setSymbolSearchMode(mode);
     setSymbolSearchInitialQuery(initialQuery);
     setActiveModal('symbolSearch');
+  }, []);
+
+  const openTimeframeSearch = useCallback((initialQuery = '') => {
+    setTimeframeSearchInitialQuery(initialQuery);
+    setActiveModal('timeframeSearch');
   }, []);
 
   const invalidateSymbolCatalog = useCallback(() => {
@@ -2347,9 +2353,15 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return;
       }
 
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[a-zA-Z0-9]$/.test(e.key)) {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
         openSymbolSearch('chart', e.key.toUpperCase());
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        openTimeframeSearch(e.key);
         return;
       }
 
@@ -2377,7 +2389,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [activeModal, handleSelectTool, openSymbolSearch, pendingDeleteSymbol]);
+  }, [activeModal, handleSelectTool, openSymbolSearch, openTimeframeSearch, pendingDeleteSymbol]);
 
   const getSlotDataset = useCallback(
     (slot: ChartSlotState): Mt5ChartDatasetHandoff | null => {
@@ -3177,9 +3189,11 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     setActiveModal,
     symbolSearchMode,
     symbolSearchInitialQuery,
+    timeframeSearchInitialQuery,
     isLoadingCatalog,
     catalogError,
     openSymbolSearch,
+    openTimeframeSearch,
     ensureSymbolCatalogLoaded,
     invalidateSymbolCatalog,
     searchSymbolCatalogInSqlite,
