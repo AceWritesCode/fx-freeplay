@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Search,
   Settings2,
+  Shuffle,
   Sliders,
   Trash2,
   UserCog,
@@ -2831,7 +2832,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                           </button>
                         </div>
 
-                        {/* Match Candle Colors button (contrast-safe pair derived from media) */}
+                        {/* Match Candle Colors toggle + Shuffle button + live color swatches */}
                         <div className="flex items-center justify-between gap-4">
                           <div className="min-w-0">
                             <div className="text-xs font-semibold text-txt-primary">
@@ -2841,53 +2842,135 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                               Pick two high-contrast bullish &amp; bearish colors that stand out from your background.
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            disabled={!bgMediaPreviewUrl}
-                            onClick={async () => {
-                              if (!bgMediaPreviewUrl) return;
-                              setBgMediaError(null);
-                              try {
-                                const { bullColor, bearColor } =
-                                  await extractContrastingCandleColorsFromMediaUrl(
-                                    bgMediaPreviewUrl,
-                                    draft.backgroundImageKind === 'video' ? 'video' : 'image'
-                                  );
-                                setDraft((prev) => {
-                                  const next: ChartSettingsState = {
-                                    ...prev,
-                                    bullColor,
-                                    bearColor,
-                                    bullBorderColor: bullColor,
-                                    bearBorderColor: bearColor,
-                                    bullWickColor: bullColor,
-                                    bearWickColor: bearColor,
-                                  };
-                                  onApply(next, draftCapture);
-                                  return next;
-                                });
-                              } catch (err) {
-                                setBgMediaError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Could not extract candle colors from media.'
-                                );
-                              }
-                            }}
-                            className="h-8 px-3 rounded-lg border border-border-def bg-surface hover:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed text-txt-primary text-xs font-semibold flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors shrink-0"
-                          >
-                            <span className="inline-flex items-center gap-1">
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="inline-flex items-center gap-1" title="Current bull / bear colors">
                               <span
-                                className="w-2.5 h-2.5 rounded-sm border border-black/15"
+                                className="w-3 h-3 rounded-sm border border-black/15"
                                 style={{ backgroundColor: draft.bullColor }}
                               />
                               <span
-                                className="w-2.5 h-2.5 rounded-sm border border-black/15"
+                                className="w-3 h-3 rounded-sm border border-black/15"
                                 style={{ backgroundColor: draft.bearColor }}
                               />
                             </span>
-                            <span>Match Candles</span>
-                          </button>
+                            {draft.autoMatchCandlesToBackground && (
+                              <button
+                                type="button"
+                                disabled={!bgMediaPreviewUrl}
+                                title="Shuffle to next high-contrast candle color pair"
+                                aria-label="Shuffle candle colors"
+                                onClick={async () => {
+                                  if (!bgMediaPreviewUrl) return;
+                                  setBgMediaError(null);
+                                  const nextVariant = (draft.candleMatchVariant ?? 0) + 1;
+                                  try {
+                                    const { bullColor, bearColor } =
+                                      await extractContrastingCandleColorsFromMediaUrl(
+                                        bgMediaPreviewUrl,
+                                        draft.backgroundImageKind === 'video' ? 'video' : 'image',
+                                        nextVariant
+                                      );
+                                    setDraft((prev) => {
+                                      const next: ChartSettingsState = {
+                                        ...prev,
+                                        candleMatchVariant: nextVariant,
+                                        bullColor,
+                                        bearColor,
+                                        bullBorderColor: bullColor,
+                                        bearBorderColor: bearColor,
+                                        bullWickColor: bullColor,
+                                        bearWickColor: bearColor,
+                                      };
+                                      onApply(next, draftCapture);
+                                      return next;
+                                    });
+                                  } catch (err) {
+                                    setBgMediaError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Could not shuffle candle colors.'
+                                    );
+                                  }
+                                }}
+                                className="h-7 w-7 rounded-lg border border-border-def bg-surface hover:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed text-txt-primary flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <Shuffle className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={Boolean(draft.autoMatchCandlesToBackground)}
+                              aria-label="Match candle colors to media"
+                              disabled={!draft.autoMatchCandlesToBackground && !bgMediaPreviewUrl}
+                              onClick={async () => {
+                                const enabling = !Boolean(draft.autoMatchCandlesToBackground);
+                                if (!enabling) {
+                                  // Restore original candle colors saved before toggling ON
+                                  setDraft((prev) => {
+                                    const saved = prev.savedCandleColorsBeforeMatch;
+                                    const next: ChartSettingsState = {
+                                      ...prev,
+                                      autoMatchCandlesToBackground: false,
+                                      ...(saved ?? {}),
+                                    };
+                                    onApply(next, draftCapture);
+                                    return next;
+                                  });
+                                  return;
+                                }
+                                if (!bgMediaPreviewUrl) return;
+                                setBgMediaError(null);
+                                const snapshot = {
+                                  bullColor: draft.bullColor,
+                                  bearColor: draft.bearColor,
+                                  bullBorderColor: draft.bullBorderColor,
+                                  bearBorderColor: draft.bearBorderColor,
+                                  bullWickColor: draft.bullWickColor,
+                                  bearWickColor: draft.bearWickColor,
+                                };
+                                try {
+                                  const variant = draft.candleMatchVariant ?? 0;
+                                  const { bullColor, bearColor } =
+                                    await extractContrastingCandleColorsFromMediaUrl(
+                                      bgMediaPreviewUrl,
+                                      draft.backgroundImageKind === 'video' ? 'video' : 'image',
+                                      variant
+                                    );
+                                  setDraft((prev) => {
+                                    const next: ChartSettingsState = {
+                                      ...prev,
+                                      autoMatchCandlesToBackground: true,
+                                      savedCandleColorsBeforeMatch: snapshot,
+                                      bullColor,
+                                      bearColor,
+                                      bullBorderColor: bullColor,
+                                      bearBorderColor: bearColor,
+                                      bullWickColor: bullColor,
+                                      bearWickColor: bearColor,
+                                    };
+                                    onApply(next, draftCapture);
+                                    return next;
+                                  });
+                                } catch (err) {
+                                  setBgMediaError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not extract candle colors from media.'
+                                  );
+                                }
+                              }}
+                              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                draft.autoMatchCandlesToBackground ? 'bg-accent' : 'bg-border-def'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                                  draft.autoMatchCandlesToBackground ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
                         </div>
 
                         <div className="border-t border-border-sub" />

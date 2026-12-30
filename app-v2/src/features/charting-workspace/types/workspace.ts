@@ -269,11 +269,20 @@ export interface ChartSettingsState {
   autoHideCornerControls?: boolean;
   autoHideResetViewButton?: boolean;
   autoMatchThemeToBackground?: boolean;
+  autoMatchCandlesToBackground?: boolean;
+  candleMatchVariant?: number;
+  savedCandleColorsBeforeMatch?: {
+    bullColor: string;
+    bearColor: string;
+    bullBorderColor: string;
+    bearBorderColor: string;
+    bullWickColor: string;
+    bearWickColor: string;
+  };
   appThemeMatchMode?: 'color' | 'full_media';
   chromeGlassEffect?: 'transparent' | 'blur' | 'opaque' | 'glass' | 'acrylic' | 'mica' | 'matte' | 'liquid';
   chromeGlassOpacity?: number;
   chromeGlassBlur?: number;
-  chromeApplyToAllSurfaces?: boolean;
   // Status Line
   statusLineSymbol?: boolean;
   statusLineMarketStatus?: boolean;

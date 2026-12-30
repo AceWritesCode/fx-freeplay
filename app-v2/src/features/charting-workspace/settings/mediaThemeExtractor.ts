@@ -256,7 +256,8 @@ function angularDistDeg(a: number, b: number): number {
  */
 export async function extractContrastingCandleColorsFromMediaUrl(
   mediaUrl: string,
-  kind: 'image' | 'video' = 'image'
+  kind: 'image' | 'video' = 'image',
+  variantIndex: number = 0
 ): Promise<ContrastingCandleColors> {
   const SIZE = 48;
   const canvas = document.createElement('canvas');
@@ -325,19 +326,18 @@ export async function extractContrastingCandleColorsFromMediaUrl(
     [198, 28],  // Sky-Teal & Burnt Orange
   ];
 
-  let bestPair: [number, number] = candidatePairs[0];
-  let bestScore = -1;
-  for (const [bH, rH] of candidatePairs) {
-    const score =
-      Math.min(angularDistDeg(bH, bgHue), angularDistDeg(rH, bgHue)) +
-      0.25 * (angularDistDeg(bH, bgHue) + angularDistDeg(rH, bgHue));
-    if (score > bestScore) {
-      bestScore = score;
-      bestPair = [bH, rH];
-    }
-  }
+  const rankedPairs = candidatePairs
+    .map((pair) => {
+      const [bH, rH] = pair;
+      const score =
+        Math.min(angularDistDeg(bH, bgHue), angularDistDeg(rH, bgHue)) +
+        0.25 * (angularDistDeg(bH, bgHue) + angularDistDeg(rH, bgHue));
+      return { pair, score };
+    })
+    .sort((a, b) => b.score - a.score);
 
-  const [bullHue, bearHue] = bestPair;
+  const safeIdx = Math.abs(Math.floor(variantIndex)) % rankedPairs.length;
+  const [bullHue, bearHue] = rankedPairs[safeIdx].pair;
   // Strong lightness separation so candles pop unmistakably on both dark and light wallpapers
   const bullColor = isDarkBg
     ? hslToHex(bullHue, 0.78, 0.58)
