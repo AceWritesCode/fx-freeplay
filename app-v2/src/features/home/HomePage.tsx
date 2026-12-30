@@ -120,7 +120,6 @@ export const HomePage: React.FC = () => {
                   <div className="fx-eyebrow">CORE EXECUTION</div>
                   <div className="fx-charts-title">Charts</div>
                 </div>
-                <span className="fx-badge fx-badge-ready">WORKSPACE SHELL</span>
               </div>
 
               <p className="fx-charts-desc">
@@ -216,9 +215,9 @@ export const HomePage: React.FC = () => {
                   <div className="fx-tool-title-wrap">
                     <div className="fx-tool-title">Journal</div>
                   </div>
-                  <span className={`fx-badge ${isJournalEnabled ? 'fx-badge-ready' : ''}`}>
-                    {isJournalEnabled ? 'READY' : 'MT5 REQUIRED'}
-                  </span>
+                  {!isJournalEnabled && (
+                    <span className="fx-badge">MT5 REQUIRED</span>
+                  )}
                 </div>
                 <p className="fx-tool-desc">
                   {isJournalEnabled
