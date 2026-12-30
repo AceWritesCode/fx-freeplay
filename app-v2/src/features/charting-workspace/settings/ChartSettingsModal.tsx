@@ -2827,6 +2827,88 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                             />
                           </button>
                         </div>
+
+                        <div className="border-t border-border-sub" />
+
+                        {/* App Backdrop Mode: Color Theme vs Full App Glass */}
+                        <div className="flex flex-col gap-3">
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-txt-primary">
+                                App Backdrop Style
+                              </div>
+                              <div className="text-[11px] text-txt-muted mt-0.5">
+                                Choose tinted solid chrome or extend this media across the whole app with frosted glass bars.
+                              </div>
+                            </div>
+                            <div className="flex items-center p-0.5 rounded-lg border border-border-def bg-app-bg/60 shrink-0">
+                              {([
+                                { id: 'color', label: 'Color Theme' },
+                                { id: 'full_media', label: 'Full App Glass' },
+                              ] as const).map((opt) => {
+                                const active = (draft.appThemeMatchMode ?? 'color') === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => updateField('appThemeMatchMode', opt.id)}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                      active
+                                        ? 'bg-accent text-white shadow-xs'
+                                        : 'text-txt-muted hover:text-txt-primary'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {(draft.appThemeMatchMode ?? 'color') === 'full_media' && (() => {
+                            const glassOpacity = draft.chromeGlassOpacity ?? 58;
+                            const glassOpPct = Math.round(((glassOpacity - 15) / (95 - 15)) * 100);
+                            const glassBlur = draft.chromeGlassBlur ?? 14;
+                            const glassBlurPct = Math.round((glassBlur / 32) * 100);
+                            return (
+                              <div className="grid grid-cols-[96px_1fr_44px] items-center gap-x-3 gap-y-3 pt-1">
+                                <span className="text-xs font-medium text-txt-primary">Glass Opacity</span>
+                                <input
+                                  type="range"
+                                  min={15}
+                                  max={95}
+                                  step={1}
+                                  value={glassOpacity}
+                                  onChange={(e) => updateField('chromeGlassOpacity', Number(e.target.value))}
+                                  style={{
+                                    background: `linear-gradient(to right, var(--accent-primary) ${glassOpPct}%, var(--border-default) ${glassOpPct}%)`,
+                                  }}
+                                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                                />
+                                <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                                  {glassOpacity}%
+                                </span>
+
+                                <span className="text-xs font-medium text-txt-primary">Glass Blur</span>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={32}
+                                  step={1}
+                                  value={glassBlur}
+                                  onChange={(e) => updateField('chromeGlassBlur', Number(e.target.value))}
+                                  style={{
+                                    background: `linear-gradient(to right, var(--accent-primary) ${glassBlurPct}%, var(--border-default) ${glassBlurPct}%)`,
+                                  }}
+                                  className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                                />
+                                <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                                  {glassBlur}px
+                                </span>
+                              </div>
+                            );
+                          })()}
+                        </div>
                       </>
                     )}
                   </div>

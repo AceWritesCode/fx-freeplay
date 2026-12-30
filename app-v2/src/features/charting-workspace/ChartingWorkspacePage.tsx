@@ -18,6 +18,7 @@ import {
 } from './capture/coordinator/useVideoCoordinator';
 import { useGifCoordinator } from './capture/coordinator/useGifCoordinator';
 import { FavoriteDrawingToolbar } from './components/FavoriteDrawingToolbar';
+import { getCustomBackground } from './vela/customBackgroundStore';
 import {
   ReplayToolbar,
   loadReplayToolbarState,
@@ -624,6 +625,56 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       Boolean(ws.chartSettings.autoHideCornerControls)
     );
   }, [ws.chartSettings.autoHideCornerControls]);
+
+  // Full App Glass wallpaper mode: load background media and sync frosted chrome CSS variables
+  const [fullAppBgMedia, setFullAppBgMedia] = useState<{ url: string; kind: 'image' | 'video' } | null>(null);
+  const isFullMediaBgActive =
+    ws.chartSettings.backgroundType === 'Custom Image' &&
+    ws.chartSettings.appThemeMatchMode === 'full_media' &&
+    Boolean(ws.chartSettings.backgroundImageId);
+
+  useEffect(() => {
+    const mediaId = ws.chartSettings.backgroundImageId;
+    if (!isFullMediaBgActive || !mediaId) {
+      setFullAppBgMedia(null);
+      return;
+    }
+    let cancelled = false;
+    void getCustomBackground(mediaId).then((loaded) => {
+      if (cancelled) return;
+      if (loaded?.url) {
+        setFullAppBgMedia({ url: loaded.url, kind: loaded.kind === 'video' ? 'video' : 'image' });
+      } else {
+        setFullAppBgMedia(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFullMediaBgActive, ws.chartSettings.backgroundImageId]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isFullMediaBgActive && fullAppBgMedia?.url) {
+      root.dataset.fxFullMediaBg = 'true';
+      const op = Math.max(0.15, Math.min(0.95, (ws.chartSettings.chromeGlassOpacity ?? 58) / 100));
+      const bl = Math.max(0, Math.min(32, ws.chartSettings.chromeGlassBlur ?? 14));
+      root.style.setProperty('--fx-chrome-opacity', String(op));
+      root.style.setProperty('--fx-chrome-blur', `${bl}px`);
+    } else {
+      delete root.dataset.fxFullMediaBg;
+      root.style.removeProperty('--fx-chrome-opacity');
+      root.style.removeProperty('--fx-chrome-blur');
+    }
+    return () => {
+      delete root.dataset.fxFullMediaBg;
+    };
+  }, [
+    isFullMediaBgActive,
+    fullAppBgMedia?.url,
+    ws.chartSettings.chromeGlassOpacity,
+    ws.chartSettings.chromeGlassBlur,
+  ]);
 
   // Prevent Vela's broken collapsed+maximized blank chart state and inject the
   // missing Delete indicator button into each indicator sub-pane control cluster.
@@ -1724,6 +1775,32 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
   return (
     <div className="h-full w-full min-h-0 min-w-0 relative bg-app-bg text-txt-secondary flex flex-col overflow-hidden select-none">
+      {/* Full App Glass Wallpaper Layer (sits behind translucent header, sidebars, and footer) */}
+      {isFullMediaBgActive && fullAppBgMedia?.url && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 z-0 pointer-events-none overflow-hidden"
+          style={{ backgroundColor: ws.chartSettings.background || '#131722' }}
+        >
+          {fullAppBgMedia.kind === 'video' ? (
+            <video
+              src={fullAppBgMedia.url}
+              autoPlay
+              loop
+              muted
+              playsInline
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <img
+              src={fullAppBgMedia.url}
+              alt=""
+              className="w-full h-full object-cover"
+            />
+          )}
+        </div>
+      )}
+
       {/* Top Vela Header */}
       <VelaHeader
         activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}

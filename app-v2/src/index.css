@@ -309,6 +309,22 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   color: var(--text-inverse);
 }
 
+/* Full App Glass Wallpaper mode: translucent frosted chrome over the full-app background media */
+:root[data-fx-full-media-bg='true'] header,
+:root[data-fx-full-media-bg='true'] [data-testid='vela-drawing-toolbar'],
+:root[data-fx-full-media-bg='true'] [data-workspace-sidebar='true'],
+:root[data-fx-full-media-bg='true'] [data-workspace-sidebar='true'] > div,
+:root[data-fx-full-media-bg='true'] footer,
+:root[data-fx-full-media-bg='true'] [data-testid='replay-toolbar-docked'] {
+  background-color: color-mix(
+    in srgb,
+    var(--bg-surface) calc(var(--fx-chrome-opacity, 0.58) * 100%),
+    transparent
+  ) !important;
+  backdrop-filter: blur(var(--fx-chrome-blur, 14px)) saturate(1.25) !important;
+  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 14px)) saturate(1.25) !important;
+}
+
 /* Suppress browser focus ring on chart canvases and chart viewport hosts so holding modifier
    keys (e.g. Ctrl for snapping during drawing) does not produce focus-visible outline artifacts.
    Scoped strictly to charting surfaces to preserve keyboard accessibility indicators across the app. */

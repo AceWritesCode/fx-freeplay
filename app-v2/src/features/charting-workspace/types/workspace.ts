@@ -269,6 +269,9 @@ export interface ChartSettingsState {
   autoHideCornerControls?: boolean;
   autoHideResetViewButton?: boolean;
   autoMatchThemeToBackground?: boolean;
+  appThemeMatchMode?: 'color' | 'full_media';
+  chromeGlassOpacity?: number;
+  chromeGlassBlur?: number;
   // Status Line
   statusLineSymbol?: boolean;
   statusLineMarketStatus?: boolean;
