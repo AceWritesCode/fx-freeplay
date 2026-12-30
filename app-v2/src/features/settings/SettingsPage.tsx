@@ -1,32 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlertCircle,
   ArrowLeft,
   Check,
   Info,
   Monitor,
   Moon,
-  Palette,
   RefreshCw,
   Sliders,
 } from 'lucide-react';
-import { Select } from '@v2/features/common/Select';
 import { AboutPanel } from '@v2/features/about/AboutPanel';
 import { UpdatesPanel } from '@v2/features/updates/UpdatesPanel';
 import { useAppContext } from '@v2/shell/useAppContext';
 import type { SettingsSectionId } from '@v2/shell/types';
 import { THEME_OPTIONS, getSystemPreferredTheme, type ThemeMode } from '@v2/theme/tokens';
-import {
-  getWorkspaceArchitectureMode,
-  subscribeWorkspaceArchitectureMode,
-  switchWorkspaceArchitectureMode,
-} from '@v2/workspace/architectureMode';
-import type { WorkspaceArchitectureMode } from '@v2/workspace/contracts';
-import {
-  isUnifiedLiveDiagnosticsEnabled,
-  setUnifiedLiveDiagnosticsEnabled,
-  subscribeUnifiedLiveDiagnostics,
-} from '@v2/workspace/liveTrace';
 
 export const SettingsPage: React.FC = () => {
   const {
@@ -40,18 +26,7 @@ export const SettingsPage: React.FC = () => {
   } = useAppContext();
 
   const [savedNotice, setSavedNotice] = useState(false);
-  const [architectureMode, setArchitectureMode] = useState<WorkspaceArchitectureMode>(() =>
-    getWorkspaceArchitectureMode()
-  );
-  const [unifiedDiagnosticsEnabled, setUnifiedDiagnosticsEnabled] = useState<boolean>(() =>
-    isUnifiedLiveDiagnosticsEnabled()
-  );
-  const [isSwitchingArchitecture, setIsSwitchingArchitecture] = useState(false);
-  const [architectureError, setArchitectureError] = useState<string | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => subscribeWorkspaceArchitectureMode(setArchitectureMode), []);
-  useEffect(() => subscribeUnifiedLiveDiagnostics(setUnifiedDiagnosticsEnabled), []);
 
   useEffect(() => {
     return () => {
@@ -78,30 +53,6 @@ export const SettingsPage: React.FC = () => {
   const handleSelectTheme = (mode: ThemeMode) => {
     void setThemeMode(mode);
     triggerSavedNotice();
-  };
-
-  const handleSelectArchitecture = async (nextMode: WorkspaceArchitectureMode) => {
-    if (nextMode === architectureMode || isSwitchingArchitecture) return;
-    setArchitectureError(null);
-    setIsSwitchingArchitecture(true);
-    try {
-      await switchWorkspaceArchitectureMode(nextMode, {
-        freezeAndDrainOutgoing: async () => {
-          if (typeof window !== 'undefined' && typeof window.mt5DataAPI?.setLiveSubscriptions === 'function') {
-            await window.mt5DataAPI.setLiveSubscriptions({ symbols: [], exePath: null });
-          }
-        },
-      });
-      triggerSavedNotice();
-    } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Failed to switch workspace architecture. Active architecture remains unchanged.';
-      setArchitectureError(message);
-    } finally {
-      setIsSwitchingArchitecture(false);
-    }
   };
 
   const sections: Array<{
@@ -180,14 +131,6 @@ export const SettingsPage: React.FC = () => {
               <span>{label}</span>
             </button>
           ))}
-
-          <div className="mt-auto p-3.5 rounded-xl bg-surface/60 border border-border-def text-[11px] text-txt-muted leading-relaxed">
-            <div className="flex items-center gap-1.5 text-txt-secondary font-semibold mb-1">
-              <Palette className="w-3.5 h-3.5 text-accent" />
-              <span>V2 UI Persistence</span>
-            </div>
-            Preferences are stored exclusively in the isolated FXFreeplayV2_UI database.
-          </div>
         </aside>
 
         {/* Content */}
@@ -202,107 +145,6 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               <div className="divide-y divide-border-def rounded-2xl border border-border-def bg-surface/40 overflow-hidden">
-                <div className="flex items-center justify-between p-5">
-                  <div>
-                    <div className="text-sm font-semibold text-txt-primary">Multi-Chart Interface</div>
-                    <div className="text-xs text-txt-muted mt-0.5">
-                      Switch between FX Freeplay's custom layout popup and Vela's native layout picker popup
-                    </div>
-                  </div>
-                  <Select
-                    value={preferences.multiChartInterface || 'custom'}
-                    onChange={(val) => {
-                      void updatePreferences({
-                        multiChartInterface: (val as 'custom' | 'vela_native') || 'custom',
-                      });
-                      triggerSavedNotice();
-                    }}
-                    options={[
-                      { value: 'custom', label: 'Custom UI' },
-                      { value: 'vela_native', label: 'Vela Native UI (Experimental)' },
-                    ]}
-                    className="w-60 bg-surface-elevated"
-                    menuClassName="w-60"
-                  />
-                </div>
-
-                <div className="p-5 space-y-3">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-txt-primary">
-                          Workspace Architecture
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${
-                            architectureMode === 'new'
-                              ? 'bg-accent-muted text-accent border-accent/30'
-                              : 'bg-surface-elevated text-txt-secondary border-border-def'
-                          }`}
-                        >
-                          Active: {architectureMode === 'new' ? 'Unified' : 'Legacy'}
-                        </span>
-                      </div>
-                      <div className="text-xs text-txt-muted mt-0.5">
-                        Select between the Legacy workspace engine and the Unified multi-chart architecture
-                      </div>
-                    </div>
-                    <Select
-                      value={architectureMode}
-                      disabled={isSwitchingArchitecture}
-                      onChange={(val) => {
-                        void handleSelectArchitecture(val as WorkspaceArchitectureMode);
-                      }}
-                      options={[
-                        { value: 'legacy', label: 'Legacy (Current Architecture)' },
-                        { value: 'new', label: 'Unified (New Architecture)' },
-                      ]}
-                      className="w-60 bg-surface-elevated"
-                      menuClassName="w-60"
-                    />
-                  </div>
-                  {architectureError && (
-                    <div
-                      role="alert"
-                      className="flex items-center gap-2 px-3 py-2 rounded-lg bg-status-error/10 border border-status-error/30 text-xs text-status-error"
-                    >
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>{architectureError}</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between p-5">
-                  <div>
-                    <div className="text-sm font-semibold text-txt-primary">
-                      Unified Live Diagnostics
-                    </div>
-                    <div className="text-xs text-txt-muted mt-0.5">
-                      Log Unified workspace lifecycle and live-stream state transitions to Electron DevTools Console
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={unifiedDiagnosticsEnabled}
-                    onClick={() => {
-                      setUnifiedLiveDiagnosticsEnabled(!unifiedDiagnosticsEnabled);
-                      triggerSavedNotice();
-                    }}
-                    className={`w-10 h-6 rounded-full transition-colors relative cursor-pointer ${
-                      unifiedDiagnosticsEnabled
-                        ? 'bg-accent'
-                        : 'bg-surface-elevated border border-border-def'
-                    }`}
-                  >
-                    <span
-                      className={`block w-4 h-4 rounded-full bg-txt-inverse transition-transform ${
-                        unifiedDiagnosticsEnabled ? 'translate-x-5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-
                 <div className="flex items-center justify-between p-5">
                   <div>
                     <div className="text-sm font-semibold text-txt-primary">Hardware Acceleration</div>
