@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 import {
   ChevronDown,
-  Database,
-  LayoutGrid,
-  RefreshCw,
-  Search,
-  Settings,
-  UserCog,
 } from 'lucide-react';
 import { CaptureButton } from '../capture/CaptureButton';
-import { ChartStyleIcon } from '../components/ToolIcons';
+import {
+  AccountTvIcon,
+  ChartStyleIcon,
+  DatabaseTvIcon,
+  LayoutGridTvIcon,
+  RefreshTvIcon,
+  SearchTvIcon,
+  SettingsTvIcon,
+} from '../components/ToolIcons';
 import {
   ChartTypePopover,
   loadFavoriteChartStyles,
@@ -150,7 +152,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
           <span className={activeSymbol ? 'text-txt-primary' : 'text-txt-muted font-semibold'}>
             {activeSymbol ?? 'Select Symbol'}
           </span>
-          <Search className="w-3.5 h-3.5 text-txt-muted" />
+          <SearchTvIcon className="w-[18px] h-[18px] text-txt-muted" />
         </button>
       </div>
 
@@ -220,7 +222,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
                 aria-label={opt.label}
                 aria-pressed={isSelected}
               >
-                <ChartStyleIcon styleType={opt.value} className="w-4 h-4" />
+                <ChartStyleIcon styleType={opt.value} className="w-[18px] h-[18px]" />
               </button>
             );
           })}
@@ -296,7 +298,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
                 : 'Import chart data before refreshing'
           }
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          <RefreshTvIcon className={`w-[18px] h-[18px] ${isRefreshing ? 'animate-spin' : ''}`} />
         </button>
       </div>
 
@@ -319,7 +321,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             }`}
             title="Select Layout & Chart Sync"
           >
-            <LayoutGrid className="w-4 h-4" />
+            <LayoutGridTvIcon className="w-[18px] h-[18px]" />
             <ChevronDown className="w-3 h-3 opacity-75" />
           </button>
 
@@ -349,7 +351,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
           className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
           title="Storage & Data Management"
         >
-          <Database className="w-4 h-4" />
+          <DatabaseTvIcon className="w-[18px] h-[18px]" />
         </button>
 
         {onOpenAccountSettings && (
@@ -359,7 +361,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
             title="MT5 Account Management"
           >
-            <UserCog className="w-4 h-4" />
+            <AccountTvIcon className="w-[18px] h-[18px]" />
           </button>
         )}
 
@@ -369,7 +371,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
           className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
           title="Chart Settings"
         >
-          <Settings className="w-4 h-4" />
+          <SettingsTvIcon className="w-[18px] h-[18px]" />
         </button>
       </div>
     </header>

@@ -1,39 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Camera,
-  ChevronRight,
-  Clock,
-  Crosshair,
-  Eye,
-  EyeOff,
-  FolderTree,
-  Layers,
-  List,
-  Lock,
-  Magnet,
-  PenTool,
-  Play,
-  Pause,
-  RefreshCw,
-  RotateCcw,
-  Scissors,
-  Search,
-  Settings,
-  SkipBack,
-  SkipForward,
-  ChevronsLeft,
-  ChevronsRight,
-  Square,
-  Star,
-  TrendingUp,
-  Undo2,
-  Redo2,
-  Unlock,
-  Zap,
-  Pin,
-} from 'lucide-react';
-import {
   clampRadialCenter,
   computeChildArcSlices,
   computeRing1Slices,
@@ -47,7 +14,38 @@ import {
   type RadialMenuConfig,
 } from './radialMenuConfig';
 import { isEditableEventTarget } from '../state/chartHistoryController';
-import { DrawingGroupIcon } from '../components/ToolIcons';
+import {
+  ActionsBoltIcon,
+  CameraTvIcon,
+  ChevronRightTvIcon,
+  CursorToolIcon,
+  DrawingGroupIcon,
+  DrawingPenIcon,
+  FavoritesToolbarIcon,
+  HideAllDrawingsIcon,
+  LockAllDrawingsIcon,
+  NormalMagnetIcon,
+  PanelsLayersIcon,
+  RedoTvIcon,
+  RefreshTvIcon,
+  ReplayCutIcon,
+  ReplayGoEndIcon,
+  ReplayGoStartIcon,
+  ReplayPauseIcon,
+  ReplayPlayIcon,
+  ReplayStepBackIcon,
+  ReplayStepForwardIcon,
+  ReplayStopIcon,
+  ResetViewTvIcon,
+  SearchTvIcon,
+  SettingsTvIcon,
+  StayInDrawingModeIcon,
+  StrongMagnetIcon,
+  SymbolsChartIcon,
+  TimeframeClockIcon,
+  UndoTvIcon,
+  WatchlistTvIcon,
+} from '../components/ToolIcons';
 
 export interface RadialQuickMenuProps {
   disabled?: boolean;
@@ -107,14 +105,33 @@ const MAX_RING3_SYMBOLS = 12;
 const MOVE_CANCEL_PX = 8;
 
 const CATEGORY_ICONS: Record<RadialCategoryId, React.FC<{ className?: string }>> = {
-  timeframes: Clock,
-  favTools: PenTool,
-  symbols: TrendingUp,
-  panels: Layers,
-  replay: Play,
-  drawings: Magnet,
-  actions: Zap,
+  timeframes: TimeframeClockIcon,
+  favTools: DrawingPenIcon,
+  symbols: SymbolsChartIcon,
+  panels: PanelsLayersIcon,
+  replay: ReplayPlayIcon,
+  drawings: NormalMagnetIcon,
+  actions: ActionsBoltIcon,
 };
+
+const CrossCursorTvIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <CursorToolIcon cursorId="cross" className={className} />
+);
+const LockTvIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <LockAllDrawingsIcon locked className={className} />
+);
+const UnlockTvIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <LockAllDrawingsIcon locked={false} className={className} />
+);
+const EyeHiddenTvIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <HideAllDrawingsIcon hidden className={className} />
+);
+const EyeVisibleTvIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <HideAllDrawingsIcon hidden={false} className={className} />
+);
+const FavStarTvIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <FavoritesToolbarIcon filled={false} className={className} />
+);
 
 function shortToolLabel(name: string): string {
   const map: Record<string, string> = {
@@ -251,7 +268,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
               <DrawingGroupIcon
                 group={meta.group as any}
                 toolId={meta.id}
-                size={18}
+                size={22}
                 className={className}
               />
             ),
@@ -266,7 +283,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
               id: 'tool_cursor',
               label: 'Cursor',
               subLabel: 'Crosshair / Select',
-              Icon: Crosshair,
+              Icon: CrossCursorTvIcon,
               onSelect: () => propsRef.current.onSelectCursor(),
             },
             ...primaryFavs.map(makeToolItem),
@@ -277,7 +294,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
               id: 'tool_more',
               label: 'More',
               subLabel: `${overflowFavs.length} more favorites`,
-              Icon: ChevronRight,
+              Icon: ChevronRightTvIcon,
               children: overflowFavs.map(makeToolItem),
             });
           }
@@ -308,7 +325,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
               id: 'sym_more',
               label: 'More',
               subLabel: `${overflow.length} more symbols`,
-              Icon: ChevronRight,
+              Icon: ChevronRightTvIcon,
               children: [
                 ...overflow.map((sym) => ({
                   id: `sym_${sym}`,
@@ -321,7 +338,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                   id: 'sym_search',
                   label: 'Search',
                   subLabel: 'Open Symbol Search',
-                  Icon: Search,
+                  Icon: SearchTvIcon,
                   onSelect: () => propsRef.current.onOpenSymbolSearch(),
                 },
               ],
@@ -331,7 +348,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
               id: 'sym_search',
               label: 'Search',
               subLabel: 'Open Symbol Search',
-              Icon: Search,
+              Icon: SearchTvIcon,
               onSelect: () => propsRef.current.onOpenSymbolSearch(),
             });
           }
@@ -350,11 +367,11 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             label: 'Panels',
             Icon: CATEGORY_ICONS.panels,
             children: [
-              { id: 'panel_watchlist', label: 'Watch', subLabel: 'Toggle Watchlist', Icon: List, onSelect: () => propsRef.current.onToggleWatchlist() },
-              { id: 'panel_objects', label: 'Objects', subLabel: 'Toggle Object Tree', Icon: FolderTree, onSelect: () => propsRef.current.onToggleObjectTree() },
-              { id: 'panel_favbar', label: 'Fav Bar', subLabel: 'Toggle Favorites Bar', Icon: Star, isActive: props.showFavoritesBar, onSelect: () => propsRef.current.onToggleFavoritesBar() },
-              { id: 'panel_ind', label: 'Indicators', subLabel: 'Open Indicators', Icon: TrendingUp, onSelect: () => propsRef.current.onOpenIndicators() },
-              { id: 'panel_settings', label: 'Settings', subLabel: 'Open Chart Settings', Icon: Settings, onSelect: () => propsRef.current.onOpenSettings() },
+              { id: 'panel_watchlist', label: 'Watch', subLabel: 'Toggle Watchlist', Icon: WatchlistTvIcon, onSelect: () => propsRef.current.onToggleWatchlist() },
+              { id: 'panel_objects', label: 'Objects', subLabel: 'Toggle Object Tree', Icon: PanelsLayersIcon, onSelect: () => propsRef.current.onToggleObjectTree() },
+              { id: 'panel_favbar', label: 'Fav Bar', subLabel: 'Toggle Favorites Bar', Icon: FavStarTvIcon, isActive: props.showFavoritesBar, onSelect: () => propsRef.current.onToggleFavoritesBar() },
+              { id: 'panel_ind', label: 'Indicators', subLabel: 'Open Indicators', Icon: SymbolsChartIcon, onSelect: () => propsRef.current.onOpenIndicators() },
+              { id: 'panel_settings', label: 'Settings', subLabel: 'Open Chart Settings', Icon: SettingsTvIcon, onSelect: () => propsRef.current.onOpenSettings() },
             ],
           };
 
@@ -364,22 +381,22 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
               id: cat.id,
               label: 'Replay',
               subLabel: 'Start Bar Replay',
-              Icon: Play,
+              Icon: ReplayPlayIcon,
               onSelect: () => propsRef.current.onToggleReplayMode(),
             };
           }
           return {
             id: cat.id,
             label: 'Replay',
-            Icon: props.isReplayPlaying ? Pause : Play,
+            Icon: props.isReplayPlaying ? ReplayPauseIcon : ReplayPlayIcon,
             children: [
-              { id: 'rep_start', label: 'Start', subLabel: 'Go to Start', Icon: ChevronsLeft, onSelect: () => propsRef.current.onReplayGoToStart() },
-              { id: 'rep_back', label: 'Back', subLabel: 'Step Backward', Icon: SkipBack, onSelect: () => propsRef.current.onReplayStepBackward() },
-              { id: 'rep_play', label: props.isReplayPlaying ? 'Pause' : 'Play', subLabel: props.isReplayPlaying ? 'Pause Replay' : 'Play Replay', Icon: props.isReplayPlaying ? Pause : Play, isActive: props.isReplayPlaying, onSelect: () => propsRef.current.onToggleReplayPlayPause() },
-              { id: 'rep_fwd', label: 'Next', subLabel: 'Step Forward', Icon: SkipForward, onSelect: () => propsRef.current.onReplayStepForward() },
-              { id: 'rep_end', label: 'End', subLabel: 'Go to End (Live)', Icon: ChevronsRight, onSelect: () => propsRef.current.onReplayGoToEnd() },
-              { id: 'rep_cut', label: 'Cut', subLabel: 'Select Cut Point', Icon: Scissors, onSelect: () => propsRef.current.onReplaySelectCutPoint() },
-              { id: 'rep_exit', label: 'Exit', subLabel: 'Exit Replay Mode', Icon: Square, onSelect: () => propsRef.current.onToggleReplayMode() },
+              { id: 'rep_start', label: 'Start', subLabel: 'Go to Start', Icon: ReplayGoStartIcon, onSelect: () => propsRef.current.onReplayGoToStart() },
+              { id: 'rep_back', label: 'Back', subLabel: 'Step Backward', Icon: ReplayStepBackIcon, onSelect: () => propsRef.current.onReplayStepBackward() },
+              { id: 'rep_play', label: props.isReplayPlaying ? 'Pause' : 'Play', subLabel: props.isReplayPlaying ? 'Pause Replay' : 'Play Replay', Icon: props.isReplayPlaying ? ReplayPauseIcon : ReplayPlayIcon, isActive: props.isReplayPlaying, onSelect: () => propsRef.current.onToggleReplayPlayPause() },
+              { id: 'rep_fwd', label: 'Next', subLabel: 'Step Forward', Icon: ReplayStepForwardIcon, onSelect: () => propsRef.current.onReplayStepForward() },
+              { id: 'rep_end', label: 'End', subLabel: 'Go to End (Live)', Icon: ReplayGoEndIcon, onSelect: () => propsRef.current.onReplayGoToEnd() },
+              { id: 'rep_cut', label: 'Cut', subLabel: 'Select Cut Point', Icon: ReplayCutIcon, onSelect: () => propsRef.current.onReplaySelectCutPoint() },
+              { id: 'rep_exit', label: 'Exit', subLabel: 'Exit Replay Mode', Icon: ReplayStopIcon, onSelect: () => propsRef.current.onToggleReplayMode() },
             ],
           };
 
@@ -389,12 +406,12 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             label: 'Drawings',
             Icon: CATEGORY_ICONS.drawings,
             children: [
-              { id: 'drw_magnet', label: 'Magnet', subLabel: `Magnet: ${props.magnetMode}`, Icon: Magnet, isActive: props.magnetMode !== 'normal', onSelect: () => propsRef.current.onToggleMagnet() },
-              { id: 'drw_stay', label: 'Stay', subLabel: 'Stay in Drawing Mode', Icon: Pin, isActive: props.stayInDrawingMode, onSelect: () => propsRef.current.onToggleStayInDrawingMode() },
-              { id: 'drw_lock', label: props.drawingsLocked ? 'Unlock' : 'Lock', subLabel: props.drawingsLocked ? 'Unlock All Drawings' : 'Lock All Drawings', Icon: props.drawingsLocked ? Unlock : Lock, isActive: props.drawingsLocked, onSelect: () => propsRef.current.onToggleLockDrawings() },
-              { id: 'drw_hide', label: props.drawingsHidden ? 'Show' : 'Hide', subLabel: props.drawingsHidden ? 'Show All Drawings' : 'Hide All Drawings', Icon: props.drawingsHidden ? Eye : EyeOff, isActive: props.drawingsHidden, onSelect: () => propsRef.current.onToggleHideDrawings() },
-              { id: 'drw_undo', label: 'Undo', subLabel: 'Undo Action', Icon: Undo2, onSelect: () => propsRef.current.onUndo() },
-              { id: 'drw_redo', label: 'Redo', subLabel: 'Redo Action', Icon: Redo2, onSelect: () => propsRef.current.onRedo() },
+              { id: 'drw_magnet', label: 'Magnet', subLabel: `Magnet: ${props.magnetMode}`, Icon: props.magnetMode === 'strong' ? StrongMagnetIcon : NormalMagnetIcon, isActive: props.magnetMode !== 'normal', onSelect: () => propsRef.current.onToggleMagnet() },
+              { id: 'drw_stay', label: 'Stay', subLabel: 'Stay in Drawing Mode', Icon: StayInDrawingModeIcon, isActive: props.stayInDrawingMode, onSelect: () => propsRef.current.onToggleStayInDrawingMode() },
+              { id: 'drw_lock', label: props.drawingsLocked ? 'Unlock' : 'Lock', subLabel: props.drawingsLocked ? 'Unlock All Drawings' : 'Lock All Drawings', Icon: props.drawingsLocked ? UnlockTvIcon : LockTvIcon, isActive: props.drawingsLocked, onSelect: () => propsRef.current.onToggleLockDrawings() },
+              { id: 'drw_hide', label: props.drawingsHidden ? 'Show' : 'Hide', subLabel: props.drawingsHidden ? 'Show All Drawings' : 'Hide All Drawings', Icon: props.drawingsHidden ? EyeVisibleTvIcon : EyeHiddenTvIcon, isActive: props.drawingsHidden, onSelect: () => propsRef.current.onToggleHideDrawings() },
+              { id: 'drw_undo', label: 'Undo', subLabel: 'Undo Action', Icon: UndoTvIcon, onSelect: () => propsRef.current.onUndo() },
+              { id: 'drw_redo', label: 'Redo', subLabel: 'Redo Action', Icon: RedoTvIcon, onSelect: () => propsRef.current.onRedo() },
             ],
           };
 
@@ -405,9 +422,9 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             label: 'Actions',
             Icon: CATEGORY_ICONS.actions,
             children: [
-              { id: 'act_reset', label: 'Reset', subLabel: 'Reset Chart View', Icon: RotateCcw, onSelect: () => propsRef.current.onResetView() },
-              { id: 'act_refresh', label: 'Refresh', subLabel: 'Refresh MT5 Data', Icon: RefreshCw, onSelect: () => propsRef.current.onRefreshChart() },
-              { id: 'act_shot', label: 'Capture', subLabel: 'Take Screenshot', Icon: Camera, onSelect: () => propsRef.current.onTakeScreenshot() },
+              { id: 'act_reset', label: 'Reset', subLabel: 'Reset Chart View', Icon: ResetViewTvIcon, onSelect: () => propsRef.current.onResetView() },
+              { id: 'act_refresh', label: 'Refresh', subLabel: 'Refresh MT5 Data', Icon: RefreshTvIcon, onSelect: () => propsRef.current.onRefreshChart() },
+              { id: 'act_shot', label: 'Capture', subLabel: 'Take Screenshot', Icon: CameraTvIcon, onSelect: () => propsRef.current.onTakeScreenshot() },
             ],
           };
       }
@@ -788,10 +805,10 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                   strokeWidth={1}
                 />
                 {Icon ? (
-                  <foreignObject x={midPt.x - 10} y={midPt.y - 16} width={20} height={18}>
+                  <foreignObject x={midPt.x - 13} y={midPt.y - 20} width={26} height={26}>
                     <div className="w-full h-full flex items-center justify-center">
                       <Icon
-                        className={`w-3.5 h-3.5 ${
+                        className={`w-[22px] h-[22px] ${
                           isHov
                             ? 'text-txt-inverse'
                             : item.isActive
@@ -804,7 +821,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                 ) : null}
                 <text
                   x={midPt.x}
-                  y={Icon ? midPt.y + 9 : midPt.y}
+                  y={Icon ? midPt.y + 12 : midPt.y}
                   textAnchor="middle"
                   dominantBaseline="central"
                   fill={isHov ? 'var(--text-inverse)' : item.isActive ? 'var(--accent-primary)' : 'var(--text-primary)'}
@@ -833,10 +850,10 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                   strokeWidth={1}
                 />
                 {Icon ? (
-                  <foreignObject x={midPt.x - 10} y={midPt.y - 16} width={20} height={18}>
+                  <foreignObject x={midPt.x - 13} y={midPt.y - 20} width={26} height={26}>
                     <div className="w-full h-full flex items-center justify-center">
                       <Icon
-                        className={`w-3.5 h-3.5 ${
+                        className={`w-[22px] h-[22px] ${
                           isHov
                             ? 'text-txt-inverse'
                             : item.isActive
@@ -849,7 +866,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                 ) : null}
                 <text
                   x={midPt.x}
-                  y={Icon ? midPt.y + 9 : midPt.y}
+                  y={Icon ? midPt.y + 12 : midPt.y}
                   textAnchor="middle"
                   dominantBaseline="central"
                   fill={isHov ? 'var(--text-inverse)' : item.isActive ? 'var(--accent-primary)' : 'var(--text-primary)'}
@@ -881,13 +898,15 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                 {Icon && (
                   <foreignObject
                     x={midPt.x - 14}
-                    y={config.showLabelsOnRing1 ? midPt.y - 17 : midPt.y - 11}
+                    y={config.showLabelsOnRing1 ? midPt.y - 19 : midPt.y - 14}
                     width={28}
-                    height={22}
+                    height={28}
                   >
                     <div className="w-full h-full flex items-center justify-center">
                       <Icon
-                        className={`w-[18px] h-[18px] transition-colors ${
+                        className={`${
+                          config.showLabelsOnRing1 ? 'w-[22px] h-[22px]' : 'w-[24px] h-[24px]'
+                        } transition-colors ${
                           isHov ? 'text-txt-inverse' : 'text-txt-secondary'
                         }`}
                       />
@@ -897,7 +916,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                 {config.showLabelsOnRing1 && (
                   <text
                     x={midPt.x}
-                    y={midPt.y + 12}
+                    y={midPt.y + 13}
                     textAnchor="middle"
                     dominantBaseline="central"
                     fill={isHov ? 'var(--text-inverse)' : 'var(--text-secondary)'}

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BookOpen, Compass, FlaskConical, Home, LineChart, Redo2, Star, Undo2 } from 'lucide-react';
+import { BookOpen, Compass, FlaskConical, Home, LineChart, Star } from 'lucide-react';
 import {
   getRedoShortcutLabel,
   getUndoShortcutLabel,
@@ -14,9 +14,11 @@ import {
   LockAllDrawingsIcon,
   MeasureIcon,
   NormalMagnetIcon,
+  RedoTvIcon,
   StayInDrawingModeIcon,
   StrongMagnetIcon,
   ToolIconWrapper,
+  UndoTvIcon,
   WeakMagnetIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -588,7 +590,7 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
           style={{ width: '33px', height: '33px' }}
         >
           <ToolIconWrapper>
-            <Undo2 className="w-[17px] h-[17px] text-current" strokeWidth={1.6} />
+            <UndoTvIcon className="w-full h-full text-current" />
           </ToolIconWrapper>
         </button>
 
@@ -611,7 +613,7 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
           style={{ width: '33px', height: '33px' }}
         >
           <ToolIconWrapper>
-            <Redo2 className="w-[17px] h-[17px] text-current" strokeWidth={1.6} />
+            <RedoTvIcon className="w-full h-full text-current" />
           </ToolIconWrapper>
         </button>
 

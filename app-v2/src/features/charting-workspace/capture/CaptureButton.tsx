@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Camera,
   Copy,
   Download,
   Film,
   Settings,
   Video,
 } from 'lucide-react';
+import { CameraTvIcon } from '../components/ToolIcons';
 import type { CaptureSettingsState, CaptureType, ScreenshotDestination } from '../types/workspace';
 
 interface CaptureButtonProps {
@@ -95,7 +95,7 @@ export const CaptureButton: React.FC<CaptureButtonProps> = ({
             : 'bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary border-border-sub'
         }`}
       >
-        <Camera className="w-4 h-4" />
+        <CameraTvIcon className="w-[18px] h-[18px]" />
       </button>
 
       {isOpen && (
@@ -123,7 +123,7 @@ export const CaptureButton: React.FC<CaptureButtonProps> = ({
                     className="flex-1 flex items-start gap-3 p-2 text-left cursor-pointer min-w-0"
                   >
                     <div className="p-1.5 rounded-md bg-surface-elevated group-hover:bg-accent-muted border border-border-sub text-txt-secondary group-hover:text-accent flex-shrink-0 transition-colors">
-                      <Camera className="w-4 h-4" />
+                      <CameraTvIcon className="w-[18px] h-[18px]" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-xs font-semibold text-txt-primary group-hover:text-accent transition-colors">

@@ -77,7 +77,7 @@ export const ChartTypePopover: React.FC<ChartTypePopoverProps> = ({
                 }}
                 className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-semibold flex items-center gap-2.5 cursor-pointer"
               >
-                <ChartStyleIcon styleType={opt.value} className="w-4 h-4 shrink-0" />
+                <ChartStyleIcon styleType={opt.value} className="w-[18px] h-[18px] shrink-0" />
                 <span className="flex-1 text-left truncate">{opt.label}</span>
               </button>
               <button
