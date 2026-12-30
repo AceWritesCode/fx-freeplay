@@ -2877,19 +2877,38 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                   <span className="text-xs font-medium text-txt-primary">Surface Effect</span>
                                   <Select
                                     value={glassEffect}
-                                    onChange={(val) =>
-                                      updateField(
-                                        'chromeGlassEffect',
-                                        val as NonNullable<ChartSettingsState['chromeGlassEffect']>
-                                      )
-                                    }
+                                    onChange={(val) => {
+                                      const eff = val as NonNullable<ChartSettingsState['chromeGlassEffect']>;
+                                      const PRESETS: Record<
+                                        NonNullable<ChartSettingsState['chromeGlassEffect']>,
+                                        { opacity: number; blur: number }
+                                      > = {
+                                        clear: { opacity: 18, blur: 0 },
+                                        blur: { opacity: 26, blur: 18 },
+                                        glass: { opacity: 34, blur: 10 },
+                                        frosted: { opacity: 52, blur: 24 },
+                                        acrylic: { opacity: 60, blur: 28 },
+                                        mica: { opacity: 84, blur: 32 },
+                                      };
+                                      const preset = PRESETS[eff];
+                                      setDraft((prev) => {
+                                        const next: ChartSettingsState = {
+                                          ...prev,
+                                          chromeGlassEffect: eff,
+                                          chromeGlassOpacity: preset.opacity,
+                                          chromeGlassBlur: preset.blur,
+                                        };
+                                        onApply(next, draftCapture);
+                                        return next;
+                                      });
+                                    }}
                                     options={[
+                                      { value: 'clear', label: 'Clear' },
+                                      { value: 'blur', label: 'Blur' },
                                       { value: 'glass', label: 'Glass' },
                                       { value: 'frosted', label: 'Frosted Glass' },
                                       { value: 'acrylic', label: 'Acrylic' },
                                       { value: 'mica', label: 'Mica' },
-                                      { value: 'blur', label: 'Blur' },
-                                      { value: 'clear', label: 'Clear' },
                                     ]}
                                     className="w-36"
                                   />

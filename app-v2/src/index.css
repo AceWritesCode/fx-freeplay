@@ -320,14 +320,15 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 :root[data-fx-full-media-bg='true'] [data-testid='replay-toolbar-docked'] {
   background-color: color-mix(
     in srgb,
-    var(--bg-surface) calc(var(--fx-chrome-opacity, 0.58) * 100%),
+    var(--bg-surface) calc(var(--fx-chrome-opacity, 0.34) * 100%),
     transparent
   ) !important;
-  backdrop-filter: blur(var(--fx-chrome-blur, 14px)) saturate(1.25) !important;
-  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 14px)) saturate(1.25) !important;
+  backdrop-filter: blur(var(--fx-chrome-blur, 10px)) saturate(1.6) !important;
+  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 10px)) saturate(1.6) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22) !important;
 }
 
-/* Frosted Glass: deeper blur + brighter satin sheen */
+/* Frosted Glass: thick silky satin frost with bright sheen */
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-app-titlebar='true'],
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] header,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-testid='vela-drawing-toolbar'],
@@ -335,11 +336,12 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-workspace-sidebar='true'] > div,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] footer,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='frosted'] [data-testid='replay-toolbar-docked'] {
-  backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 12px)) saturate(1.45) brightness(1.04) !important;
-  -webkit-backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 12px)) saturate(1.45) brightness(1.04) !important;
+  backdrop-filter: blur(calc(var(--fx-chrome-blur, 24px) + 10px)) saturate(1.45) brightness(1.06) !important;
+  -webkit-backdrop-filter: blur(calc(var(--fx-chrome-blur, 24px) + 10px)) saturate(1.45) brightness(1.06) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
 }
 
-/* Acrylic: Fluent-style blur with subtle luminance tint & crisp sheen */
+/* Acrylic: Windows Fluent-style deep blur with subtle SVG noise grain & vivid saturation */
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-app-titlebar='true'],
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] header,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-testid='vela-drawing-toolbar'],
@@ -347,13 +349,14 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-workspace-sidebar='true'] > div,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] footer,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='acrylic'] [data-testid='replay-toolbar-docked'] {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 0) !important;
-  background-size: 3px 3px !important;
-  backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 16px)) saturate(1.55) contrast(1.02) !important;
-  -webkit-backdrop-filter: blur(calc(var(--fx-chrome-blur, 14px) + 16px)) saturate(1.55) contrast(1.02) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E") !important;
+  background-repeat: repeat !important;
+  backdrop-filter: blur(calc(var(--fx-chrome-blur, 28px) + 12px)) saturate(1.85) contrast(1.04) !important;
+  -webkit-backdrop-filter: blur(calc(var(--fx-chrome-blur, 28px) + 12px)) saturate(1.85) contrast(1.04) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
 }
 
-/* Mica: soft opaque Windows 11 tint with ultra-wide ambient color blur */
+/* Mica: Windows 11 soft opaque ambient tint with ultra-wide color bleed */
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-app-titlebar='true'],
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] header,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-testid='vela-drawing-toolbar'],
@@ -361,16 +364,13 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-workspace-sidebar='true'] > div,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] footer,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='mica'] [data-testid='replay-toolbar-docked'] {
-  background-color: color-mix(
-    in srgb,
-    var(--bg-surface) max(78%, calc(var(--fx-chrome-opacity, 0.58) * 100%)),
-    transparent
-  ) !important;
-  backdrop-filter: blur(48px) saturate(1.1) !important;
-  -webkit-backdrop-filter: blur(48px) saturate(1.1) !important;
+  background-image: none !important;
+  backdrop-filter: blur(64px) saturate(1.15) !important;
+  -webkit-backdrop-filter: blur(64px) saturate(1.15) !important;
+  box-shadow: none !important;
 }
 
-/* Blur: clean neutral Gaussian blur without extra saturation boost */
+/* Blur: clean neutral Gaussian blur without extra saturation, grain, or sheen */
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-app-titlebar='true'],
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] header,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-testid='vela-drawing-toolbar'],
@@ -378,11 +378,13 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-workspace-sidebar='true'] > div,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] footer,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-testid='replay-toolbar-docked'] {
-  backdrop-filter: blur(var(--fx-chrome-blur, 14px)) !important;
-  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 14px)) !important;
+  background-image: none !important;
+  backdrop-filter: blur(var(--fx-chrome-blur, 18px)) !important;
+  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 18px)) !important;
+  box-shadow: none !important;
 }
 
-/* Clear: crisp see-through tint with no blur */
+/* Clear: crystal-clear transparent pane with zero blur */
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-app-titlebar='true'],
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] header,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-testid='vela-drawing-toolbar'],
@@ -390,8 +392,10 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-workspace-sidebar='true'] > div,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] footer,
 :root[data-fx-full-media-bg='true'][data-fx-chrome-effect='clear'] [data-testid='replay-toolbar-docked'] {
+  background-image: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
 }
 
 /* Suppress browser focus ring on chart canvases and chart viewport hosts so holding modifier
