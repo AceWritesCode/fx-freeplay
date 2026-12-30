@@ -3218,26 +3218,32 @@ export const VelaNativeMultiChart = forwardRef<
                 c.chart.renderer.applyConfig(velaConfig);
                 const savedCanvas = loadVelaCanvasConfig();
                 const rawBgType = chartSettings.backgroundType ?? savedCanvas?.extras?.backgroundType ?? 'Solid';
+                const syncBgWithTheme = chartSettings.syncChartBackgroundWithTheme !== false;
                 const savedCanvasForApply = savedCanvas?.config ? { ...savedCanvas.config } : null;
                 if (savedCanvasForApply) {
                   if (savedCanvasForApply.timeScale) {
                     const { timezone: _tz, ...timeScaleRest } = savedCanvasForApply.timeScale;
                     savedCanvasForApply.timeScale = timeScaleRest;
                   }
-                  if (rawBgType === 'Custom Image' && savedCanvasForApply.layout) {
+                  if ((rawBgType === 'Custom Image' || syncBgWithTheme) && savedCanvasForApply.layout) {
                     const { background: _bg, ...layoutRest } = savedCanvasForApply.layout;
                     savedCanvasForApply.layout = layoutRest;
+                  }
+                  if (savedCanvasForApply.priceScale) {
+                    const { countdown: _cd, priceLabel: _pl, ...priceScaleRest } = savedCanvasForApply.priceScale;
+                    savedCanvasForApply.priceScale = priceScaleRest;
                   }
                   c.chart.renderer.applyConfig(savedCanvasForApply);
                 }
                 const bgType =
                   rawBgType === 'Custom Image'
                     ? 'Custom Image'
-                    : chartSettings.syncChartBackgroundWithTheme
+                    : syncBgWithTheme
                       ? 'Solid'
                       : rawBgType;
-                const bgPrimary =
-                  chartSettings.background ?? savedCanvas?.config?.layout?.background ?? '#131722';
+                const bgPrimary = syncBgWithTheme
+                  ? (velaConfig.layout?.background ?? chartSettings.background ?? '#131722')
+                  : (chartSettings.background ?? savedCanvas?.config?.layout?.background ?? '#131722');
                 const bgStop = chartSettings.backgroundGradientStop ?? savedCanvas?.extras?.backgroundGradientStop;
                 applyVelaBackground(
                   c.chart.renderer,

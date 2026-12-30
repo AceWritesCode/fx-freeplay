@@ -980,17 +980,32 @@ export async function mountVelaChart(
     if (savedSymbol && typeof chart.renderer?.applyConfig === 'function') {
       chart.renderer.applyConfig(savedSymbol);
     }
+    const cs = visualOptions.chartSettings;
+    const syncBgWithTheme = cs?.syncChartBackgroundWithTheme !== false;
     if (savedCanvas?.config && typeof chart.renderer?.applyConfig === 'function') {
-      chart.renderer.applyConfig(savedCanvas.config);
+      const savedCanvasToApply = { ...savedCanvas.config };
+      // When theme sync is active or background is Custom Image, never let stale localStorage override the live theme background.
+      if (savedCanvasToApply.layout && (syncBgWithTheme || cs?.backgroundType === 'Custom Image')) {
+        const { background: _bg, ...layoutRest } = savedCanvasToApply.layout;
+        savedCanvasToApply.layout = layoutRest;
+      }
+      // Keep price-scale countdown and label flags authoritative from chartSettings.
+      if (savedCanvasToApply.priceScale && cs) {
+        const { countdown: _cd, priceLabel: _pl, ...priceScaleRest } = savedCanvasToApply.priceScale;
+        savedCanvasToApply.priceScale = priceScaleRest;
+      }
+      chart.renderer.applyConfig(savedCanvasToApply);
     }
 
-    const cs = visualOptions.chartSettings;
-    const bgType = savedCanvas?.extras?.backgroundType ?? cs?.backgroundType ?? 'Solid';
-    const bgPrimary =
-      savedCanvas?.config?.layout?.background ??
-      config?.layout?.background ??
-      cs?.background ??
-      '#131722';
+    const bgType =
+      cs?.backgroundType === 'Custom Image'
+        ? 'Custom Image'
+        : syncBgWithTheme
+        ? 'Solid'
+        : savedCanvas?.extras?.backgroundType ?? cs?.backgroundType ?? 'Solid';
+    const bgPrimary = syncBgWithTheme
+      ? (config?.layout?.background ?? cs?.background ?? '#131722')
+      : (savedCanvas?.config?.layout?.background ?? config?.layout?.background ?? cs?.background ?? '#131722');
     const bgStop = savedCanvas?.extras?.backgroundGradientStop ?? cs?.backgroundGradientStop;
     applyVelaBackground(
       chart.renderer,
@@ -1011,6 +1026,12 @@ export async function mountVelaChart(
     );
     chart.renderer?.set?.({
       gridlines: showGridlines,
+      ...(cs
+        ? {
+            countdown: cs.showPriceScaleCountdown,
+            priceLabel: cs.showPriceScalePriceLabels,
+          }
+        : {}),
     });
   } catch {
     /* ignore initial config application error */
@@ -1512,8 +1533,16 @@ export async function mountVelaChart(
 
             const savedCanvas = loadVelaCanvasConfig();
             const cs = next.chartSettings;
-            const bgType = cs.backgroundType || 'Solid';
-            const bgPrimary = cs.background || '#131722';
+            const syncBgWithTheme = cs.syncChartBackgroundWithTheme !== false;
+            const bgType =
+              cs.backgroundType === 'Custom Image'
+                ? 'Custom Image'
+                : syncBgWithTheme
+                ? 'Solid'
+                : cs.backgroundType || 'Solid';
+            const bgPrimary = syncBgWithTheme
+              ? (config?.layout?.background ?? cs.background ?? '#131722')
+              : (cs.background || '#131722');
             applyVelaBackground(
               targetRenderer ?? activeChart.renderer,
               bgType,
