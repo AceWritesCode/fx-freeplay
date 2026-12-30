@@ -625,6 +625,23 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     );
   }, [ws.chartSettings.autoHideCornerControls]);
 
+  // Prevent Vela's broken collapsed+maximized blank chart state: if a user clicks
+  // Maximize on a currently collapsed/minimized indicator pane, un-collapse it first.
+  useEffect(() => {
+    const onCaptureClick = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      const maxBtn = target?.closest?.('.vela-pc-btn[data-role="maximize"]') as HTMLButtonElement | null;
+      if (!maxBtn) return;
+      const cluster = maxBtn.parentElement;
+      const collapseBtn = cluster?.querySelector<HTMLButtonElement>('.vela-pc-btn[data-role="collapse"].vela-pc-on');
+      if (collapseBtn) {
+        collapseBtn.click();
+      }
+    };
+    window.addEventListener('click', onCaptureClick, true);
+    return () => window.removeEventListener('click', onCaptureClick, true);
+  }, []);
+
   // Discover stored timeframes for the active symbol and reset Step Interval when chart symbol/tf/layout changes
   useEffect(() => {
     let cancelled = false;

@@ -218,7 +218,7 @@ div:has(> .vela-pc-btn) {
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .vela-pc-btn:disabled {
-  opacity: 0.35 !important;
+  display: none !important;
 }
 .vela-pc-btn:not(:disabled):hover {
   background: var(--surface-hover) !important;
@@ -232,13 +232,13 @@ div:has(> .vela-pc-btn) {
   color: var(--text-inverse) !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14) !important;
 }
-/* Hide collapsed/minimized indicator button until the user hovers that pane */
-div[style*='background: transparent']:has(> .vela-pc-btn.vela-pc-on) {
-  opacity: 0;
-  transition: opacity 140ms ease;
+/* Hide minimized/collapsed indicator pane button until the user hovers it */
+div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):not(:hover) {
+  opacity: 0 !important;
+  transition: opacity 120ms ease;
 }
-div[style*='background: transparent']:has(> .vela-pc-btn.vela-pc-on):hover {
-  opacity: 1;
+div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
+  opacity: 1 !important;
 }
 
 /* Theme-matched per-chart temporary maximize/restore button for multi-chart layouts */
