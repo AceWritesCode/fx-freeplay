@@ -1527,6 +1527,45 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     ws.setReplayTimestamp(null);
   }, [clearLtfPlayTimer, isVelaNativeMode, ws]);
 
+  ws.externalShortcutHandlersRef.current = {
+    onOpenIndicators: () => {
+      setIndicatorsInitialTab('builtin');
+      setIndicatorsShowSaveTemplate(false);
+      setIsIndicatorsOpen(true);
+    },
+    onRefreshChart: () => {
+      void ws.handleRefreshChart();
+    },
+    onTakeScreenshot: () => {
+      void screenshotCoordinator.executeScreenshot();
+    },
+    onReplayToggleMode: () => {
+      if (ws.isReplayMode) {
+        void handleReplayStop();
+      } else {
+        ws.setIsReplayMode(true);
+        ws.setIsSelectingCutPoint(true);
+        ws.setReplayAutoShift(true);
+      }
+    },
+    onReplayPlayPause: () => {
+      if (!ws.isReplayMode) return;
+      if (ws.isReplayPlaying) {
+        handleReplayPause();
+      } else {
+        handleReplayPlay(ws.replaySpeed);
+      }
+    },
+    onReplayStepForward: () => {
+      if (!ws.isReplayMode) return;
+      handleReplayStep();
+    },
+    onReplayStepBackward: () => {
+      if (!ws.isReplayMode) return;
+      void handleReplayStepBackward();
+    },
+  };
+
   const handleSelectSlot = useCallback(
     (index: number) => {
       if (ws.activeSlotIndex === index) return;
@@ -2325,6 +2364,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         captureSettings={ws.captureSettings}
         recentColors={ws.recentColors}
         customPresets={ws.customPresets}
+        favoriteTools={ws.favoriteTools}
         onSaveRecentColor={handleSaveRecentColor}
         onUpdateCustomPresets={ws.setCustomPresets}
         onLiveVelaConfig={(velaPatch, target, extras) => {

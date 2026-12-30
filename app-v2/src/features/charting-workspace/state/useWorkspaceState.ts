@@ -44,7 +44,7 @@ import {
   type ChartHistoryUiState,
 } from './chartHistoryController.ts';
 import {
-  SHORTCUT_DEFINITIONS,
+  getEffectiveShortcutDefinitions,
   loadShortcutBindings,
   matchesShortcutEvent,
   subscribeShortcutBindings,
@@ -326,6 +326,15 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     'box',
     'text',
   ]);
+  const externalShortcutHandlersRef = useRef<{
+    onOpenIndicators?: () => void;
+    onRefreshChart?: () => void;
+    onTakeScreenshot?: () => void;
+    onReplayToggleMode?: () => void;
+    onReplayPlayPause?: () => void;
+    onReplayStepForward?: () => void;
+    onReplayStepBackward?: () => void;
+  }>({});
   const [favoritesBarPos, setFavoritesBarPos] = useState<{ x: number; y: number }>({ x: 84, y: 18 });
 
   // Right Sidebar (Watchlist | Object Tree) — expanded Watchlist default matching Classic V1,
@@ -2364,6 +2373,102 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return;
       }
 
+      if (matchesShortcutEvent(e, shortcutBindings.openSettings)) {
+        e.preventDefault();
+        setActiveModal('settings');
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.openIndicators)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onOpenIndicators?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.refreshChart)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onRefreshChart?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.resetView)) {
+        e.preventDefault();
+        resetAllChartsView(undefined, false);
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.takeScreenshot)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onTakeScreenshot?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleWatchlist)) {
+        e.preventDefault();
+        handleToggleRightTab('watchlist');
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleObjectTree)) {
+        e.preventDefault();
+        handleToggleRightTab('objectTree');
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleFavoritesBar)) {
+        e.preventDefault();
+        setShowFavoritesBar((prev) => !prev);
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleMagnet)) {
+        e.preventDefault();
+        setMagnetMode((prev) => (prev === 'normal' ? 'weak' : prev === 'weak' ? 'strong' : 'normal'));
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleStayInDrawingMode)) {
+        e.preventDefault();
+        setStayInDrawingMode((prev) => !prev);
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleLockDrawings)) {
+        e.preventDefault();
+        handleToggleLockDrawings();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleHideDrawings)) {
+        e.preventDefault();
+        handleToggleHideDrawings();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayToggleMode)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayToggleMode?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayPlayPause)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayPlayPause?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayStepForward)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayStepForward?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayStepBackward)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayStepBackward?.();
+        return;
+      }
+
       if (e.key === 'Escape') {
         setActiveTool(null);
         setMeasureActive(false);
@@ -2372,7 +2477,8 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return;
       }
 
-      for (const def of SHORTCUT_DEFINITIONS) {
+      const effectiveDefs = getEffectiveShortcutDefinitions(favoriteTools, VELA_DRAWING_TOOLS);
+      for (const def of effectiveDefs) {
         if (!def.toolId) continue;
         const binding = shortcutBindings[def.id];
         if (!binding) continue;
@@ -2404,7 +2510,18 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
       unsubShortcuts();
       window.removeEventListener('keydown', handleKeyDown, true);
     };
-  }, [activeModal, handleSelectTool, openSymbolSearch, openTimeframeSearch, pendingDeleteSymbol]);
+  }, [
+    activeModal,
+    favoriteTools,
+    handleSelectTool,
+    handleToggleHideDrawings,
+    handleToggleLockDrawings,
+    handleToggleRightTab,
+    openSymbolSearch,
+    openTimeframeSearch,
+    pendingDeleteSymbol,
+    resetAllChartsView,
+  ]);
 
   const getSlotDataset = useCallback(
     (slot: ChartSlotState): Mt5ChartDatasetHandoff | null => {
@@ -3118,6 +3235,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     measureActive,
     showFavoritesBar,
     favoriteTools,
+    externalShortcutHandlersRef,
     favoritesBarPos,
     setMagnetMode,
     setStayInDrawingMode,

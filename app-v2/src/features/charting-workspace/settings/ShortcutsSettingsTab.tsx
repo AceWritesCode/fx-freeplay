@@ -1,36 +1,51 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Keyboard, RotateCcw, Search, Trash2, AlertTriangle, ArrowLeftRight } from 'lucide-react';
+import { Keyboard, RotateCcw, Search, Trash2, AlertTriangle, ArrowLeftRight, Star } from 'lucide-react';
+import { VELA_DRAWING_TOOLS } from '../state/workspaceDefaults';
 import {
-  SHORTCUT_DEFINITIONS,
   bindingFromKeyboardEvent,
   findShortcutConflict,
   getDefaultShortcutBindings,
+  getEffectiveShortcutDefinitions,
   loadShortcutBindings,
   saveShortcutBindings,
   splitBindingKeys,
-  type ShortcutActionId,
   type ShortcutBindingsMap,
   type ShortcutCategory,
   type ShortcutDefinition,
 } from './shortcutsConfig';
 
-const CATEGORY_ORDER: readonly ShortcutCategory[] = ['General', 'Drawing Tools'];
+const CATEGORY_ORDER: readonly ShortcutCategory[] = [
+  'General',
+  'Panels & UI',
+  'Drawing Modes',
+  'Drawing Tools',
+  'Bar Replay',
+];
 
-export const ShortcutsSettingsTab: React.FC = () => {
+interface ShortcutsSettingsTabProps {
+  favoriteTools?: readonly string[];
+}
+
+export const ShortcutsSettingsTab: React.FC<ShortcutsSettingsTabProps> = ({
+  favoriteTools = [],
+}) => {
+  const definitions = useMemo(
+    () => getEffectiveShortcutDefinitions(favoriteTools, VELA_DRAWING_TOOLS),
+    [favoriteTools]
+  );
+  const defaults = useMemo(() => getDefaultShortcutBindings(definitions), [definitions]);
   const [bindings, setBindings] = useState<ShortcutBindingsMap>(() => loadShortcutBindings());
-  const [recordingId, setRecordingId] = useState<ShortcutActionId | null>(null);
+  const [recordingId, setRecordingId] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
   const [conflict, setConflict] = useState<{
-    actionId: ShortcutActionId;
+    actionId: string;
     binding: string;
     other: ShortcutDefinition;
   } | null>(null);
 
-  const defaults = useMemo(() => getDefaultShortcutBindings(), []);
-
   const hasAnyCustom = useMemo(
-    () => SHORTCUT_DEFINITIONS.some((def) => bindings[def.id] !== defaults[def.id]),
-    [bindings, defaults]
+    () => definitions.some((def) => (bindings[def.id] ?? '') !== (defaults[def.id] ?? '')),
+    [definitions, bindings, defaults]
   );
 
   const commitBindings = (next: ShortcutBindingsMap) => {
@@ -71,7 +86,7 @@ export const ShortcutsSettingsTab: React.FC = () => {
         return;
       }
 
-      const existing = findShortcutConflict(bindings, recordingId, candidate);
+      const existing = findShortcutConflict(definitions, bindings, recordingId, candidate);
       if (existing) {
         setConflict({ actionId: recordingId, binding: candidate, other: existing });
         setRecordingId(null);
@@ -86,11 +101,11 @@ export const ShortcutsSettingsTab: React.FC = () => {
 
     window.addEventListener('keydown', handleCapture, true);
     return () => window.removeEventListener('keydown', handleCapture, true);
-  }, [recordingId, bindings]);
+  }, [recordingId, bindings, definitions]);
 
   const handleSwapConflict = () => {
     if (!conflict) return;
-    const prevForTarget = bindings[conflict.actionId];
+    const prevForTarget = bindings[conflict.actionId] ?? '';
     const next: ShortcutBindingsMap = {
       ...bindings,
       [conflict.actionId]: conflict.binding,
@@ -113,15 +128,15 @@ export const ShortcutsSettingsTab: React.FC = () => {
 
   const filteredDefs = useMemo(() => {
     const q = filterText.trim().toLowerCase();
-    if (!q) return SHORTCUT_DEFINITIONS;
-    return SHORTCUT_DEFINITIONS.filter(
+    if (!q) return definitions;
+    return definitions.filter(
       (def) =>
         def.label.toLowerCase().includes(q) ||
         def.description.toLowerCase().includes(q) ||
         def.category.toLowerCase().includes(q) ||
         (bindings[def.id] || '').toLowerCase().includes(q)
     );
-  }, [filterText, bindings]);
+  }, [filterText, bindings, definitions]);
 
   return (
     <div className="flex flex-col gap-4 select-none">
@@ -132,14 +147,14 @@ export const ShortcutsSettingsTab: React.FC = () => {
             Keyboard Shortcuts
           </h3>
           <p className="text-[11px] text-txt-muted mt-0.5">
-            Click any shortcut badge to record a new key combination. Press Esc to cancel or Backspace to unbind.
+            Click any shortcut badge to record a new key combination. Starred favorite drawing tools appear automatically below.
           </p>
         </div>
         <button
           type="button"
           disabled={!hasAnyCustom}
           onClick={() => {
-            commitBindings(getDefaultShortcutBindings());
+            commitBindings(getDefaultShortcutBindings(definitions));
             setConflict(null);
             setRecordingId(null);
           }}
@@ -212,8 +227,9 @@ export const ShortcutsSettingsTab: React.FC = () => {
             <div className="rounded-xl border border-border-def bg-surface divide-y divide-border-sub overflow-hidden">
               {items.map((def) => {
                 const isRecording = recordingId === def.id;
-                const current = bindings[def.id] || '';
-                const isModified = current !== defaults[def.id];
+                const current = bindings[def.id] ?? '';
+                const defaultVal = defaults[def.id] ?? '';
+                const isModified = current !== defaultVal;
                 const keys = splitBindingKeys(current);
 
                 return (
@@ -224,12 +240,18 @@ export const ShortcutsSettingsTab: React.FC = () => {
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         <span className="text-xs font-semibold text-txt-primary truncate">
                           {def.label}
                         </span>
+                        {def.isFavoriteTool && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-status-warning/15 text-status-warning text-[9px] font-bold uppercase tracking-wide shrink-0">
+                            <Star className="w-2.5 h-2.5 fill-current" />
+                            Fav
+                          </span>
+                        )}
                         {isModified && (
-                          <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent text-[9px] font-bold uppercase tracking-wide">
+                          <span className="px-1.5 py-0.5 rounded bg-accent/15 text-accent text-[9px] font-bold uppercase tracking-wide shrink-0">
                             Custom
                           </span>
                         )}
@@ -246,7 +268,7 @@ export const ShortcutsSettingsTab: React.FC = () => {
                           setConflict(null);
                           setRecordingId((prev) => (prev === def.id ? null : def.id));
                         }}
-                        className={`min-w-[96px] h-7 px-2.5 rounded-lg border inline-flex items-center justify-center gap-1 cursor-pointer transition-all ${
+                        className={`min-w-[100px] h-7 px-2.5 rounded-lg border inline-flex items-center justify-center gap-1 cursor-pointer transition-all ${
                           isRecording
                             ? 'border-accent bg-accent/15 text-accent ring-2 ring-accent/25 animate-pulse'
                             : 'border-border-def bg-surface-elevated hover:border-border-focus text-txt-primary'
@@ -283,10 +305,10 @@ export const ShortcutsSettingsTab: React.FC = () => {
 
                       <button
                         type="button"
-                        title={`Reset to default (${defaults[def.id]})`}
+                        title={defaultVal ? `Reset to default (${defaultVal})` : 'Clear binding'}
                         disabled={!isModified}
                         onClick={() => {
-                          commitBindings({ ...bindings, [def.id]: defaults[def.id] });
+                          commitBindings({ ...bindings, [def.id]: defaultVal });
                           setConflict(null);
                         }}
                         className="p-1.5 rounded-md text-txt-muted hover:text-txt-primary hover:bg-surface-hover disabled:opacity-25 disabled:cursor-not-allowed cursor-pointer transition-colors"

@@ -87,6 +87,7 @@ interface ChartSettingsModalProps {
   captureSettings: CaptureSettingsState;
   recentColors: string[];
   customPresets: Record<string, ChartSettingsState>;
+  favoriteTools?: readonly string[];
   activeVelaConfig?: ChartConfig | null;
   onSaveRecentColor: (color: string) => void;
   onUpdateCustomPresets: (next: Record<string, ChartSettingsState>) => void;
@@ -251,6 +252,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
   captureSettings,
   recentColors,
   customPresets,
+  favoriteTools = [],
   activeVelaConfig,
   onSaveRecentColor,
   onUpdateCustomPresets,
@@ -4280,7 +4282,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                 </div>
               )}
 
-              {activeTab === 'Shortcuts' && <ShortcutsSettingsTab />}
+              {activeTab === 'Shortcuts' && <ShortcutsSettingsTab favoriteTools={favoriteTools} />}
 
               {activeTab === 'Capture' && (
                 <CaptureSettingsTab

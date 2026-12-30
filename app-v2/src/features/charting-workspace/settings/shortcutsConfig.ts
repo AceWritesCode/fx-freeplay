@@ -1,27 +1,22 @@
-export type ShortcutCategory = 'General' | 'Drawing Tools';
-
-export type ShortcutActionId =
-  | 'undo'
-  | 'redo'
-  | 'symbolSearch'
-  | 'tool_trendline'
-  | 'tool_hline'
-  | 'tool_hray'
-  | 'tool_vline'
-  | 'tool_fibretracement'
-  | 'tool_box'
-  | 'tool_text';
+export type ShortcutCategory =
+  | 'General'
+  | 'Panels & UI'
+  | 'Drawing Modes'
+  | 'Drawing Tools'
+  | 'Bar Replay';
 
 export interface ShortcutDefinition {
-  readonly id: ShortcutActionId;
+  readonly id: string;
   readonly label: string;
   readonly description: string;
   readonly category: ShortcutCategory;
   readonly defaultBinding: string;
   readonly toolId?: string;
+  readonly isFavoriteTool?: boolean;
 }
 
 export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
+  // General
   {
     id: 'symbolSearch',
     label: 'Symbol Search',
@@ -43,6 +38,96 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     category: 'General',
     defaultBinding: 'Ctrl+Y',
   },
+  {
+    id: 'openSettings',
+    label: 'Chart Settings',
+    description: 'Open the chart settings dialog',
+    category: 'General',
+    defaultBinding: 'Ctrl+,',
+  },
+  {
+    id: 'openIndicators',
+    label: 'Indicators',
+    description: 'Open the indicators & templates dialog',
+    category: 'General',
+    defaultBinding: 'Ctrl+I',
+  },
+  {
+    id: 'refreshChart',
+    label: 'Refresh Chart Data',
+    description: 'Check MT5 for newer bars on the active chart',
+    category: 'General',
+    defaultBinding: 'Alt+R',
+  },
+  {
+    id: 'resetView',
+    label: 'Reset Chart View',
+    description: 'Recenter and reset zoom to your anchor point',
+    category: 'General',
+    defaultBinding: 'Alt+0',
+  },
+  {
+    id: 'takeScreenshot',
+    label: 'Take Screenshot',
+    description: 'Capture a screenshot of the active chart',
+    category: 'General',
+    defaultBinding: 'Ctrl+Shift+S',
+  },
+
+  // Panels & UI
+  {
+    id: 'toggleWatchlist',
+    label: 'Watchlist',
+    description: 'Show or hide the Watchlist sidebar panel',
+    category: 'Panels & UI',
+    defaultBinding: 'Alt+W',
+  },
+  {
+    id: 'toggleObjectTree',
+    label: 'Object Tree',
+    description: 'Show or hide the Object Tree sidebar panel',
+    category: 'Panels & UI',
+    defaultBinding: 'Alt+O',
+  },
+  {
+    id: 'toggleFavoritesBar',
+    label: 'Favorites Toolbar',
+    description: 'Show or hide the floating favorite drawing tools bar',
+    category: 'Panels & UI',
+    defaultBinding: 'Alt+Q',
+  },
+
+  // Drawing Modes
+  {
+    id: 'toggleMagnet',
+    label: 'Magnet Mode',
+    description: 'Toggle OHLC magnet snapping while drawing',
+    category: 'Drawing Modes',
+    defaultBinding: 'Alt+M',
+  },
+  {
+    id: 'toggleStayInDrawingMode',
+    label: 'Stay in Drawing Mode',
+    description: 'Keep the selected drawing tool active after placing a drawing',
+    category: 'Drawing Modes',
+    defaultBinding: 'Alt+S',
+  },
+  {
+    id: 'toggleLockDrawings',
+    label: 'Lock All Drawings',
+    description: 'Lock or unlock all drawings on the chart',
+    category: 'Drawing Modes',
+    defaultBinding: 'Alt+L',
+  },
+  {
+    id: 'toggleHideDrawings',
+    label: 'Hide All Drawings',
+    description: 'Hide or show all drawings on the chart',
+    category: 'Drawing Modes',
+    defaultBinding: 'Alt+E',
+  },
+
+  // Drawing Tools (core defaults; starred favorites are appended automatically)
   {
     id: 'tool_trendline',
     label: 'Trendline',
@@ -99,16 +184,80 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     defaultBinding: 'Alt+N',
     toolId: 'text',
   },
+
+  // Bar Replay
+  {
+    id: 'replayToggleMode',
+    label: 'Toggle Replay Mode',
+    description: 'Enter or exit bar replay mode',
+    category: 'Bar Replay',
+    defaultBinding: 'Shift+R',
+  },
+  {
+    id: 'replayPlayPause',
+    label: 'Play / Pause Replay',
+    description: 'Start or pause automatic bar replay playback',
+    category: 'Bar Replay',
+    defaultBinding: 'Shift+Space',
+  },
+  {
+    id: 'replayStepForward',
+    label: 'Step Forward',
+    description: 'Advance bar replay by one candle',
+    category: 'Bar Replay',
+    defaultBinding: 'Shift+Right',
+  },
+  {
+    id: 'replayStepBackward',
+    label: 'Step Backward',
+    description: 'Move bar replay back by one candle',
+    category: 'Bar Replay',
+    defaultBinding: 'Shift+Left',
+  },
 ];
 
-export type ShortcutBindingsMap = Record<ShortcutActionId, string>;
+export type ShortcutBindingsMap = Record<string, string>;
 
 const SHORTCUTS_STORAGE_KEY = 'fx_v2_keyboard_shortcuts_v1';
 const shortcutListeners = new Set<() => void>();
 
-export function getDefaultShortcutBindings(): ShortcutBindingsMap {
-  const map = {} as ShortcutBindingsMap;
-  for (const def of SHORTCUT_DEFINITIONS) {
+export function getEffectiveShortcutDefinitions(
+  favoriteToolIds: readonly string[],
+  allTools: readonly { readonly id: string; readonly name: string }[]
+): ShortcutDefinition[] {
+  const existingToolIds = new Set<string>();
+  const list: ShortcutDefinition[] = SHORTCUT_DEFINITIONS.map((def) => {
+    if (def.toolId) existingToolIds.add(def.toolId);
+    return def;
+  });
+
+  if (favoriteToolIds.length > 0 && allTools.length > 0) {
+    const toolMap = new Map(allTools.map((t) => [t.id, t]));
+    for (const toolId of favoriteToolIds) {
+      if (existingToolIds.has(toolId)) continue;
+      const meta = toolMap.get(toolId);
+      if (!meta) continue;
+      existingToolIds.add(toolId);
+      list.push({
+        id: `tool_${meta.id}`,
+        label: meta.name,
+        description: `Activate favorite ${meta.name} drawing tool`,
+        category: 'Drawing Tools',
+        defaultBinding: '',
+        toolId: meta.id,
+        isFavoriteTool: true,
+      });
+    }
+  }
+
+  return list;
+}
+
+export function getDefaultShortcutBindings(
+  defs: readonly ShortcutDefinition[] = SHORTCUT_DEFINITIONS
+): ShortcutBindingsMap {
+  const map: ShortcutBindingsMap = {};
+  for (const def of defs) {
     map[def.id] = def.defaultBinding;
   }
   return map;
@@ -126,24 +275,23 @@ function getStorage(): Storage | null {
 }
 
 export function loadShortcutBindings(): ShortcutBindingsMap {
-  const defaults = getDefaultShortcutBindings();
+  const map = getDefaultShortcutBindings();
   const storage = getStorage();
-  if (!storage) return defaults;
+  if (!storage) return map;
   try {
     const raw = storage.getItem(SHORTCUTS_STORAGE_KEY);
-    if (!raw) return defaults;
+    if (!raw) return map;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return defaults;
-    for (const def of SHORTCUT_DEFINITIONS) {
-      const val = parsed[def.id];
+    if (!parsed || typeof parsed !== 'object') return map;
+    for (const [key, val] of Object.entries(parsed)) {
       if (typeof val === 'string') {
-        defaults[def.id] = normalizeBindingString(val);
+        map[key] = normalizeBindingString(val);
       }
     }
   } catch {
     /* ignore corrupted shortcut storage */
   }
-  return defaults;
+  return map;
 }
 
 export function saveShortcutBindings(bindings: ShortcutBindingsMap): void {
@@ -254,8 +402,9 @@ export function matchesShortcutEvent(
     altKey?: boolean;
     shiftKey?: boolean;
   },
-  binding: string
+  binding: string | undefined
 ): boolean {
+  if (!binding) return false;
   const normalized = normalizeBindingString(binding);
   if (!normalized) return false;
   const eventBinding = bindingFromKeyboardEvent(e);
@@ -264,15 +413,16 @@ export function matchesShortcutEvent(
 }
 
 export function findShortcutConflict(
+  defs: readonly ShortcutDefinition[],
   bindings: ShortcutBindingsMap,
-  actionId: ShortcutActionId,
+  actionId: string,
   candidateBinding: string
 ): ShortcutDefinition | null {
   const normalized = normalizeBindingString(candidateBinding);
   if (!normalized) return null;
-  for (const def of SHORTCUT_DEFINITIONS) {
+  for (const def of defs) {
     if (def.id === actionId) continue;
-    if (normalizeBindingString(bindings[def.id]).toLowerCase() === normalized.toLowerCase()) {
+    if (normalizeBindingString(bindings[def.id] ?? '').toLowerCase() === normalized.toLowerCase()) {
       return def;
     }
   }
