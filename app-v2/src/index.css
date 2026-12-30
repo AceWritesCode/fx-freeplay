@@ -209,12 +209,12 @@ div:has(> .vela-pc-btn) {
 .vela-pc-btn {
   background: var(--bg-surface) !important;
   border: 1px solid var(--border-default) !important;
-  border-radius: 6px !important;
+  border-radius: 5px !important;
   color: var(--text-primary) !important;
-  width: 24px !important;
-  height: 24px !important;
+  width: 20px !important;
+  height: 20px !important;
   padding: 0 !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  box-shadow: none !important;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 .vela-pc-btn:disabled {
@@ -230,7 +230,7 @@ div:has(> .vela-pc-btn) {
   background: var(--accent-primary) !important;
   border-color: var(--accent-primary) !important;
   color: var(--text-inverse) !important;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14) !important;
+  box-shadow: none !important;
 }
 /* Hide minimized/collapsed indicator pane button until the user hovers it */
 div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):not(:hover) {
