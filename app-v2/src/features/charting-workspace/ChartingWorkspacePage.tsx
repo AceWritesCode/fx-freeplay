@@ -721,6 +721,20 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         right: fallbackLum,
         bottom: fallbackLum,
       };
+      // Pill buttons inside header render on bg-app-bg/60 over the top edge, so compute their contrast separately
+      const paletteAppHex = ws.chartSettings.customPalette?.bgApp;
+      const appBgLum =
+        (paletteAppHex ? hexToLum(paletteAppHex) : null) ??
+        hexToLum(getComputedStyle(root).getPropertyValue('--bg-app')) ??
+        surfaceLum;
+      const topEffectiveLum = edges.top * (1 - op) + surfaceLum * op;
+      const pillEffectiveLum = topEffectiveLum * 0.4 + appBgLum * 0.6;
+      const pillLightText = pillEffectiveLum < 0.56;
+      root.style.setProperty('--fx-pill-fg', pillLightText ? '#f8fafc' : '#0f172a');
+      root.style.setProperty(
+        '--fx-pill-muted',
+        pillLightText ? 'rgba(248, 250, 252, 0.90)' : 'rgba(15, 23, 42, 0.85)'
+      );
       const applyEdge = (name: 'top' | 'left' | 'right' | 'bottom', rawLum: number) => {
         const effectiveLum = rawLum * (1 - op) + surfaceLum * op;
         const useLightText = effectiveLum < 0.58;
@@ -746,6 +760,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       root.style.removeProperty('--fx-panel-fg');
       root.style.removeProperty('--fx-panel-secondary');
       root.style.removeProperty('--fx-panel-muted');
+      root.style.removeProperty('--fx-pill-fg');
+      root.style.removeProperty('--fx-pill-muted');
       for (const name of ['top', 'left', 'right', 'bottom'] as const) {
         root.style.removeProperty(`--fx-edge-fg-${name}`);
         root.style.removeProperty(`--fx-edge-muted-${name}`);

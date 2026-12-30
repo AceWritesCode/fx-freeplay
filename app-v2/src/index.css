@@ -398,6 +398,17 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   filter: var(--fx-edge-shadow-bottom, none);
 }
 
+/* Keep translucent pill buttons (bg-app-bg/60) inside header legible against their own pill tint */
+:root[data-fx-full-media-bg='true'] header [class*='bg-app-bg/'] {
+  --text-primary: var(--fx-pill-fg, #f8fafc);
+  --text-secondary: var(--fx-pill-muted, rgba(248, 250, 252, 0.9));
+  --text-muted: var(--fx-pill-muted, rgba(248, 250, 252, 0.9));
+  --color-txt-primary: var(--fx-pill-fg, #f8fafc);
+  --color-txt-secondary: var(--fx-pill-muted, rgba(248, 250, 252, 0.9));
+  --color-txt-muted: var(--fx-pill-muted, rgba(248, 250, 252, 0.9));
+  color: var(--fx-pill-fg, #f8fafc) !important;
+}
+
 /* Restore solid panel text/icon contrast inside popovers, dropdowns, menus, and solid pills
    nested within translucent glass chrome so text is never white-on-white or dark-on-dark. */
 :root[data-fx-full-media-bg='true'] :is([data-app-titlebar='true'], header, footer, [data-testid='vela-drawing-toolbar'], [data-workspace-sidebar='true'], [data-testid='replay-toolbar-docked']) :is(.bg-surface, .bg-modal-bg, .bg-surface-elevated, [role='menu'], [role='listbox'], [role='dialog']) {

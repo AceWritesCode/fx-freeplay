@@ -224,14 +224,17 @@ export async function sampleEdgeLuminancesFromMediaUrl(
 
   const avgLum = (x: number, y: number, w: number, h: number): number => {
     const data = ctx.getImageData(x, y, w, h).data;
-    let sum = 0;
-    let count = 0;
+    const samples: number[] = [];
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] < 128) continue;
-      sum += (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
-      count += 1;
+      samples.push((0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255);
     }
-    return count > 0 ? sum / count : 0.25;
+    if (samples.length === 0) return 0.25;
+    samples.sort((a, b) => a - b);
+    const median = samples[Math.floor(samples.length / 2)];
+    const mean = samples.reduce((acc, v) => acc + v, 0) / samples.length;
+    // Blend mean and median so small bright highlights don't flip a mostly-dark bar to dark text
+    return mean * 0.4 + median * 0.6;
   };
 
   const strip = 6;
