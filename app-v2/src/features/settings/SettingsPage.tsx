@@ -123,11 +123,11 @@ export const SettingsPage: React.FC = () => {
         <div className="flex items-center gap-4">
           <button
             type="button"
-            onClick={() => navigate('home')}
+            onClick={() => navigate('charts')}
             className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-hover border border-border-def text-xs font-semibold text-txt-secondary hover:text-txt-primary transition-all cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 text-accent" />
-            <span>Home</span>
+            <span>Charts</span>
           </button>
           <div className="h-4 w-px bg-border-def" />
           <div className="flex items-center gap-2">
@@ -202,31 +202,6 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               <div className="divide-y divide-border-def rounded-2xl border border-border-def bg-surface/40 overflow-hidden">
-                <div className="flex items-center justify-between p-5">
-                  <div>
-                    <div className="text-sm font-semibold text-txt-primary">Default Launch View</div>
-                    <div className="text-xs text-txt-muted mt-0.5">
-                      Home is the primary startup destination while workspaces are inactive
-                    </div>
-                  </div>
-                  <Select
-                    value={preferences.defaultLaunchView}
-                    onChange={() => {
-                      void updatePreferences({ defaultLaunchView: 'home' });
-                      triggerSavedNotice();
-                    }}
-                    options={[
-                      { value: 'home', label: 'Workspace Hub (Home)' },
-                      { value: 'live-charts', label: 'Live Charts (Coming Soon)', disabled: true },
-                      { value: 'journal', label: 'Journal (Coming Soon)', disabled: true },
-                      { value: 'backtesting', label: 'Backtesting (Coming Soon)', disabled: true },
-                      { value: 'research', label: 'Research (Coming Soon)', disabled: true },
-                    ]}
-                    className="w-60 bg-surface-elevated"
-                    menuClassName="w-60"
-                  />
-                </div>
-
                 <div className="flex items-center justify-between p-5">
                   <div>
                     <div className="text-sm font-semibold text-txt-primary">Multi-Chart Interface</div>

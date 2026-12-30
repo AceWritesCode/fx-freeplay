@@ -29,7 +29,7 @@ export const Sidebar: React.FC = () => {
     <aside className="fx-home-sidebar">
       <button
         type="button"
-        onClick={() => navigate('home')}
+        onClick={() => navigate('charts')}
         className="fx-sidebar-logo"
         title="FX Freeplay"
       >
@@ -50,19 +50,6 @@ export const Sidebar: React.FC = () => {
       </button>
 
       <nav className="fx-nav-top" aria-label="Primary Navigation">
-        <button
-          type="button"
-          onClick={() => navigate('home')}
-          className={navClass('home')}
-          title="Home"
-        >
-          <svg viewBox="0 0 24 24">
-            <path d="M4 11.5 12 4l8 7.5" strokeLinecap="round" strokeLinejoin="round" />
-            <path d="M6 10v9a1 1 0 0 0 1 1h4v-6h2v6h4a1 1 0 0 0 1-1v-9" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span className="fx-nav-label">Home</span>
-        </button>
-
         {/* Active Charting Workspace Shell */}
         <button
           type="button"
@@ -74,21 +61,6 @@ export const Sidebar: React.FC = () => {
             <path d="M4 19V9M10 19V4M16 19v-7M22 19H2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <span className="fx-nav-label">Charts</span>
-        </button>
-
-        {/* Future Charting & Workspace Modules — Intentionally Inactive */}
-
-        <button
-          type="button"
-          disabled
-          aria-disabled="true"
-          className="fx-nav-item fx-nav-item-disabled"
-          title="Live Charts — Vela Workspace Pending"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span className="fx-nav-label">Live • Coming Soon</span>
         </button>
 
         <button
@@ -187,20 +159,6 @@ export const Sidebar: React.FC = () => {
             />
           </svg>
           <span className="fx-nav-label">Support</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => navigate('help')}
-          className={navClass('help')}
-          title="Help & Documentation"
-        >
-          <svg viewBox="0 0 24 24">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M9.2 9.2a2.8 2.8 0 1 1 3.8 2.6c-1 .5-1 1.3-1 2.2" strokeLinecap="round" strokeLinejoin="round" />
-            <circle cx="12" cy="17.2" r="0.6" fill="currentColor" stroke="none" />
-          </svg>
-          <span className="fx-nav-label">Help</span>
         </button>
       </div>
 

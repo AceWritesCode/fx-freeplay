@@ -1,8 +1,6 @@
 import React from 'react';
 import { AboutPage } from '@v2/features/about/AboutPage';
 import { ChartingWorkspacePage } from '@v2/features/charting-workspace/ChartingWorkspacePage';
-import { HelpPage } from '@v2/features/help/HelpPage';
-import { HomePage } from '@v2/features/home/HomePage';
 import { WhatsNewModal } from '@v2/features/home/WhatsNewModal';
 import { SettingsPage } from '@v2/features/settings/SettingsPage';
 import { TradeJournalPage } from '@v2/features/trade-journal/TradeJournalPage';
@@ -20,8 +18,6 @@ const ShellRouter: React.FC = () => {
     switch (currentView) {
       case 'splash':
         return <SplashScreen onComplete={completeSplash} />;
-      case 'charts':
-        return <ChartingWorkspacePage onNavigateHome={() => navigate('home')} />;
       case 'journal':
         return <TradeJournalPage />;
       case 'settings':
@@ -30,11 +26,9 @@ const ShellRouter: React.FC = () => {
         return <UpdatesPage />;
       case 'about':
         return <AboutPage />;
-      case 'help':
-        return <HelpPage />;
-      case 'home':
+      case 'charts':
       default:
-        return <HomePage />;
+        return <ChartingWorkspacePage onNavigateHome={() => navigate('charts')} />;
     }
   };
 

@@ -39,7 +39,7 @@ export interface AppPreferences {
   hardwareAcceleration: boolean;
   autoCheckUpdates: boolean;
   notificationsEnabled: boolean;
-  defaultLaunchView: 'home';
+  defaultLaunchView: 'charts';
   multiChartInterface: 'custom' | 'vela_native';
   updatedAt: number;
 }
@@ -60,7 +60,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   hardwareAcceleration: true,
   autoCheckUpdates: true,
   notificationsEnabled: true,
-  defaultLaunchView: 'home',
+  defaultLaunchView: 'charts',
   multiChartInterface: 'custom',
   updatedAt: 0,
 };

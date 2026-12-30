@@ -16,11 +16,11 @@ export const AboutPage: React.FC = () => {
           <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={() => navigate('home')}
+              onClick={() => navigate('charts')}
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface hover:bg-surface-hover border border-border-def text-xs font-semibold text-txt-secondary hover:text-txt-primary transition-all cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4 text-accent" />
-              <span>Home</span>
+              <span>Charts</span>
             </button>
             <div className="h-4 w-px bg-border-def" />
             <div className="flex items-center gap-2">

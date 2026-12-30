@@ -187,7 +187,7 @@ export function normalizePreferences(raw: Partial<AppPreferences> | undefined): 
       typeof raw.notificationsEnabled === 'boolean'
         ? raw.notificationsEnabled
         : DEFAULT_APP_PREFERENCES.notificationsEnabled,
-    defaultLaunchView: 'home',
+    defaultLaunchView: 'charts',
     multiChartInterface: raw.multiChartInterface === 'vela_native' ? 'vela_native' : 'custom',
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
   };
