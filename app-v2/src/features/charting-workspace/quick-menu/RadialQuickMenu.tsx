@@ -33,8 +33,7 @@ import {
   clampRadialCenter,
   computeChildArcSlices,
   computeRing1Slices,
-  describeAnnularWedge,
-  describeOuterArc,
+  describeRoundedAnnularWedge,
   isAngleInArc,
   loadRadialMenuConfig,
   pointerToPolar,
@@ -169,14 +168,14 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
   }, []);
 
   const scale = config.radiusScale;
-  const R_CENTER = Math.round(58 * scale);
+  const R_CENTER = Math.round(54 * scale);
   const R1_INNER = Math.round(62 * scale);
-  const R1_OUTER = Math.round(126 * scale);
-  const R2_INNER = Math.round(132 * scale);
-  const R2_OUTER = Math.round(196 * scale);
-  const R3_INNER = Math.round(202 * scale);
-  const R3_OUTER = Math.round(266 * scale);
-  const SVG_SIZE = (R3_OUTER + 18) * 2;
+  const R1_OUTER = Math.round(130 * scale);
+  const R2_INNER = Math.round(138 * scale);
+  const R2_OUTER = Math.round(204 * scale);
+  const R3_INNER = Math.round(212 * scale);
+  const R3_OUTER = Math.round(274 * scale);
+  const SVG_SIZE = (R3_OUTER + 20) * 2;
   const SVG_MID = SVG_SIZE / 2;
 
   const clearHoldTimer = useCallback(() => {
@@ -595,11 +594,17 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
       : hoveredR2.subLabel || 'Release'
     : activeParent
     ? 'Slide out →'
-    : 'Cancel';
+    : 'Release to cancel';
 
-  const bgFill = `color-mix(in srgb, var(--bg-modal) ${Math.round(config.opacity * 100)}%, transparent)`;
-  const hoverFill = `color-mix(in srgb, var(--bg-surface-elevated) ${Math.min(100, Math.round(config.opacity * 100) + 6)}%, transparent)`;
-  const activeFill = `color-mix(in srgb, var(--accent-primary) 26%, var(--bg-modal))`;
+  const shellPct = Math.max(70, Math.min(98, Math.round(config.opacity * 100)));
+  const shellFill = `color-mix(in srgb, var(--bg-surface) ${shellPct}%, transparent)`;
+  const wedgeFill = `color-mix(in srgb, var(--bg-modal) ${Math.min(100, shellPct + 4)}%, transparent)`;
+  const wedgeActiveFill = `var(--accent-primary)`;
+  const wedgeSelectedSoft = `color-mix(in srgb, var(--accent-primary) 16%, var(--bg-modal))`;
+  const r2FanStart = ring2Slices.length > 0 ? ring2Slices[0].startDeg - 2 : 0;
+  const r2FanEnd = ring2Slices.length > 0 ? ring2Slices[ring2Slices.length - 1].endDeg + 2 : 0;
+  const r3FanStart = ring3Slices.length > 0 ? ring3Slices[0].startDeg - 2 : 0;
+  const r3FanEnd = ring3Slices.length > 0 ? ring3Slices[ring3Slices.length - 1].endDeg + 2 : 0;
 
   return createPortal(
     <div
@@ -619,8 +624,35 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
           width={SVG_SIZE}
           height={SVG_SIZE}
           viewBox={`0 0 ${SVG_SIZE} ${SVG_SIZE}`}
-          className="overflow-visible drop-shadow-[0_14px_38px_rgba(0,0,0,0.45)]"
+          className="overflow-visible"
+          style={{ filter: 'drop-shadow(0 8px 22px rgba(0, 0, 0, 0.14))' }}
         >
+          {/* Soft backing shells (like reference floating dark/light disc) */}
+          <circle
+            cx={SVG_MID}
+            cy={SVG_MID}
+            r={R1_OUTER + 6}
+            fill={shellFill}
+            stroke="var(--border-default)"
+            strokeWidth={1}
+          />
+          {ring2Items.length > 0 && (
+            <path
+              d={describeRoundedAnnularWedge(SVG_MID, SVG_MID, R2_INNER - 4, R2_OUTER + 5, r2FanStart, r2FanEnd, 0, 14)}
+              fill={shellFill}
+              stroke="var(--border-default)"
+              strokeWidth={1}
+            />
+          )}
+          {ring3Items.length > 0 && (
+            <path
+              d={describeRoundedAnnularWedge(SVG_MID, SVG_MID, R3_INNER - 4, R3_OUTER + 5, r3FanStart, r3FanEnd, 0, 14)}
+              fill={shellFill}
+              stroke="var(--border-default)"
+              strokeWidth={1}
+            />
+          )}
+
           {/* Ring 3 (Overflow symbols / 3rd layer) */}
           {ring3Items.map((item, idx) => {
             const slice = ring3Slices[idx];
@@ -630,26 +662,17 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             return (
               <g key={`r3-${item.id}`}>
                 <path
-                  d={describeAnnularWedge(SVG_MID, SVG_MID, R3_INNER, R3_OUTER, slice.startDeg, slice.endDeg)}
-                  fill={isHov ? activeFill : item.isActive ? activeFill : bgFill}
-                  stroke="var(--border-default)"
+                  d={describeRoundedAnnularWedge(SVG_MID, SVG_MID, R3_INNER, R3_OUTER, slice.startDeg, slice.endDeg, 5, 9)}
+                  fill={isHov ? wedgeActiveFill : item.isActive ? wedgeSelectedSoft : wedgeFill}
+                  stroke={isHov ? 'transparent' : item.isActive ? 'var(--accent-primary)' : 'var(--border-subdued)'}
                   strokeWidth={1}
                 />
-                {isHov && (
-                  <path
-                    d={describeOuterArc(SVG_MID, SVG_MID, R3_OUTER + 2, slice.startDeg + 1, slice.endDeg - 1)}
-                    fill="none"
-                    stroke="var(--accent-primary)"
-                    strokeWidth={3}
-                    strokeLinecap="round"
-                  />
-                )}
                 <text
                   x={midPt.x}
                   y={midPt.y}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill={isHov || item.isActive ? 'var(--text-primary)' : 'var(--text-secondary)'}
+                  fill={isHov ? 'var(--text-inverse)' : item.isActive ? 'var(--accent-primary)' : 'var(--text-primary)'}
                   fontSize={Math.max(9.5, Math.round(10.5 * scale))}
                   fontWeight={isHov || item.isActive ? 700 : 600}
                 >
@@ -669,26 +692,21 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             return (
               <g key={`r2-${item.id}`}>
                 <path
-                  d={describeAnnularWedge(SVG_MID, SVG_MID, R2_INNER, R2_OUTER, slice.startDeg, slice.endDeg)}
-                  fill={isHov ? activeFill : item.isActive ? activeFill : bgFill}
-                  stroke="var(--border-default)"
+                  d={describeRoundedAnnularWedge(SVG_MID, SVG_MID, R2_INNER, R2_OUTER, slice.startDeg, slice.endDeg, 5, 10)}
+                  fill={isHov ? wedgeActiveFill : item.isActive ? wedgeSelectedSoft : wedgeFill}
+                  stroke={isHov ? 'transparent' : item.isActive ? 'var(--accent-primary)' : 'var(--border-subdued)'}
                   strokeWidth={1}
                 />
-                {isHov && (
-                  <path
-                    d={describeOuterArc(SVG_MID, SVG_MID, R2_OUTER + 2, slice.startDeg + 1, slice.endDeg - 1)}
-                    fill="none"
-                    stroke="var(--accent-primary)"
-                    strokeWidth={3}
-                    strokeLinecap="round"
-                  />
-                )}
                 {Icon ? (
                   <foreignObject x={midPt.x - 10} y={midPt.y - 16} width={20} height={18}>
                     <div className="w-full h-full flex items-center justify-center">
                       <Icon
                         className={`w-3.5 h-3.5 ${
-                          isHov || item.isActive ? 'text-accent' : 'text-txt-secondary'
+                          isHov
+                            ? 'text-txt-inverse'
+                            : item.isActive
+                            ? 'text-accent'
+                            : 'text-txt-secondary'
                         }`}
                       />
                     </div>
@@ -699,7 +717,7 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                   y={Icon ? midPt.y + 9 : midPt.y}
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill={isHov || item.isActive ? 'var(--text-primary)' : 'var(--text-secondary)'}
+                  fill={isHov ? 'var(--text-inverse)' : item.isActive ? 'var(--accent-primary)' : 'var(--text-primary)'}
                   fontSize={Math.max(9.5, Math.round(10.5 * scale))}
                   fontWeight={isHov || item.isActive ? 700 : 600}
                 >
@@ -716,39 +734,26 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             const isHov = hoveredRing1 === idx;
             const Icon = item.Icon;
             const midPt = polarToCartesian(SVG_MID, SVG_MID, (R1_INNER + R1_OUTER) / 2, slice.midDeg);
-            const tipPt = polarToCartesian(SVG_MID, SVG_MID, R_CENTER + 6, slice.midDeg);
 
             return (
               <g key={`r1-${item.id}`}>
                 <path
-                  d={describeAnnularWedge(SVG_MID, SVG_MID, R1_INNER, R1_OUTER, slice.startDeg, slice.endDeg)}
-                  fill={isHov ? hoverFill : bgFill}
-                  stroke="var(--border-default)"
+                  d={describeRoundedAnnularWedge(SVG_MID, SVG_MID, R1_INNER, R1_OUTER, slice.startDeg, slice.endDeg, 6, 11)}
+                  fill={isHov ? wedgeActiveFill : wedgeFill}
+                  stroke={isHov ? 'transparent' : 'var(--border-subdued)'}
                   strokeWidth={1}
                 />
-                {isHov && (
-                  <>
-                    <path
-                      d={describeOuterArc(SVG_MID, SVG_MID, R1_OUTER + 2, slice.startDeg + 1, slice.endDeg - 1)}
-                      fill="none"
-                      stroke="var(--accent-primary)"
-                      strokeWidth={3.2}
-                      strokeLinecap="round"
-                    />
-                    <circle cx={tipPt.x} cy={tipPt.y} r={3} fill="var(--accent-primary)" />
-                  </>
-                )}
                 {Icon && (
                   <foreignObject
                     x={midPt.x - 14}
-                    y={config.showLabelsOnRing1 ? midPt.y - 17 : midPt.y - 12}
+                    y={config.showLabelsOnRing1 ? midPt.y - 17 : midPt.y - 11}
                     width={28}
-                    height={24}
+                    height={22}
                   >
                     <div className="w-full h-full flex items-center justify-center">
                       <Icon
-                        className={`w-5 h-5 transition-colors ${
-                          isHov ? 'text-txt-primary' : 'text-txt-muted'
+                        className={`w-[18px] h-[18px] transition-colors ${
+                          isHov ? 'text-txt-inverse' : 'text-txt-secondary'
                         }`}
                       />
                     </div>
@@ -757,12 +762,12 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
                 {config.showLabelsOnRing1 && (
                   <text
                     x={midPt.x}
-                    y={midPt.y + 13}
+                    y={midPt.y + 12}
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fill={isHov ? 'var(--text-primary)' : 'var(--text-muted)'}
+                    fill={isHov ? 'var(--text-inverse)' : 'var(--text-secondary)'}
                     fontSize={9.5}
-                    fontWeight={600}
+                    fontWeight={isHov ? 700 : 600}
                   >
                     {item.label}
                   </text>
@@ -771,37 +776,39 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
             );
           })}
 
-          {/* Center Circle */}
-          <circle
-            cx={SVG_MID}
-            cy={SVG_MID}
-            r={R_CENTER}
+          {/* Crisp center pill readout (no heavy double-ring shadow bleed) */}
+          <rect
+            x={SVG_MID - Math.round(48 * scale)}
+            y={SVG_MID - Math.round(18 * scale)}
+            width={Math.round(96 * scale)}
+            height={Math.round(36 * scale)}
+            rx={Math.round(18 * scale)}
             fill="var(--bg-modal)"
             stroke="var(--border-default)"
-            strokeWidth={1.2}
+            strokeWidth={1}
           />
           <text
             x={SVG_MID}
-            y={SVG_MID - 6}
+            y={SVG_MID - 4}
             textAnchor="middle"
             dominantBaseline="central"
             fill="var(--text-primary)"
-            fontSize={Math.max(10.5, Math.round(12 * scale))}
+            fontSize={Math.max(10, Math.round(10.5 * scale))}
             fontWeight={700}
-            letterSpacing="0.06em"
+            letterSpacing="0.04em"
           >
-            {centerTitle.toUpperCase()}
+            {centerTitle.length > 10 ? `${centerTitle.slice(0, 9)}…` : centerTitle.toUpperCase()}
           </text>
           <text
             x={SVG_MID}
-            y={SVG_MID + 13}
+            y={SVG_MID + 9}
             textAnchor="middle"
             dominantBaseline="central"
             fill="var(--text-muted)"
-            fontSize={Math.max(9.5, Math.round(10 * scale))}
+            fontSize={Math.max(8, Math.round(8.5 * scale))}
             fontWeight={500}
           >
-            {centerSub}
+            {centerSub.length > 15 ? `${centerSub.slice(0, 14)}…` : centerSub}
           </text>
         </svg>
       </div>

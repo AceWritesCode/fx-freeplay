@@ -211,6 +211,76 @@ export function describeAnnularWedge(
 }
 
 /**
+ * Generates an SVG path for a softly rounded, gapped annular wedge segment
+ * matching modern floating radial menus.
+ */
+export function describeRoundedAnnularWedge(
+  cx: number,
+  cy: number,
+  innerRadius: number,
+  outerRadius: number,
+  startDeg: number,
+  endDeg: number,
+  gapPx: number = 4,
+  cornerPx: number = 8
+): string {
+  const spanDeg = Math.min(359.99, Math.max(1, endDeg - startDeg));
+  const halfOuterGapDeg = ((gapPx / 2) / Math.max(1, outerRadius)) * (180 / Math.PI);
+  const halfInnerGapDeg = ((gapPx / 2) / Math.max(1, innerRadius)) * (180 / Math.PI);
+
+  const oStart = startDeg + halfOuterGapDeg;
+  const oEnd = startDeg + spanDeg - halfOuterGapDeg;
+  const iStart = startDeg + halfInnerGapDeg;
+  const iEnd = startDeg + spanDeg - halfInnerGapDeg;
+
+  if (oEnd <= oStart + 0.5 || iEnd <= iStart + 0.5) {
+    return describeAnnularWedge(cx, cy, innerRadius, outerRadius, startDeg, endDeg);
+  }
+
+  const maxCorner = Math.min(
+    cornerPx,
+    (outerRadius - innerRadius) * 0.4,
+    ((oEnd - oStart) * Math.PI / 180) * outerRadius * 0.3,
+    ((iEnd - iStart) * Math.PI / 180) * innerRadius * 0.3
+  );
+  const rC = Math.max(1, maxCorner);
+
+  const oCornerDeg = (rC / outerRadius) * (180 / Math.PI);
+  const iCornerDeg = (rC / innerRadius) * (180 / Math.PI);
+
+  const pOStartA = polarToCartesian(cx, cy, outerRadius - rC, oStart);
+  const pOStartQ = polarToCartesian(cx, cy, outerRadius, oStart);
+  const pOStartB = polarToCartesian(cx, cy, outerRadius, oStart + oCornerDeg);
+
+  const pOEndA = polarToCartesian(cx, cy, outerRadius, oEnd - oCornerDeg);
+  const pOEndQ = polarToCartesian(cx, cy, outerRadius, oEnd);
+  const pOEndB = polarToCartesian(cx, cy, outerRadius - rC, oEnd);
+
+  const pIEndA = polarToCartesian(cx, cy, innerRadius + rC, iEnd);
+  const pIEndQ = polarToCartesian(cx, cy, innerRadius, iEnd);
+  const pIEndB = polarToCartesian(cx, cy, innerRadius, iEnd - iCornerDeg);
+
+  const pIStartA = polarToCartesian(cx, cy, innerRadius, iStart + iCornerDeg);
+  const pIStartQ = polarToCartesian(cx, cy, innerRadius, iStart);
+  const pIStartB = polarToCartesian(cx, cy, innerRadius + rC, iStart);
+
+  const outerLargeArc = oEnd - oStart - 2 * oCornerDeg > 180 ? 1 : 0;
+  const innerLargeArc = iEnd - iStart - 2 * iCornerDeg > 180 ? 1 : 0;
+
+  return [
+    `M ${pOStartA.x.toFixed(2)} ${pOStartA.y.toFixed(2)}`,
+    `Q ${pOStartQ.x.toFixed(2)} ${pOStartQ.y.toFixed(2)} ${pOStartB.x.toFixed(2)} ${pOStartB.y.toFixed(2)}`,
+    `A ${outerRadius.toFixed(2)} ${outerRadius.toFixed(2)} 0 ${outerLargeArc} 1 ${pOEndA.x.toFixed(2)} ${pOEndA.y.toFixed(2)}`,
+    `Q ${pOEndQ.x.toFixed(2)} ${pOEndQ.y.toFixed(2)} ${pOEndB.x.toFixed(2)} ${pOEndB.y.toFixed(2)}`,
+    `L ${pIEndA.x.toFixed(2)} ${pIEndA.y.toFixed(2)}`,
+    `Q ${pIEndQ.x.toFixed(2)} ${pIEndQ.y.toFixed(2)} ${pIEndB.x.toFixed(2)} ${pIEndB.y.toFixed(2)}`,
+    `A ${innerRadius.toFixed(2)} ${innerRadius.toFixed(2)} 0 ${innerLargeArc} 0 ${pIStartA.x.toFixed(2)} ${pIStartA.y.toFixed(2)}`,
+    `Q ${pIStartQ.x.toFixed(2)} ${pIStartQ.y.toFixed(2)} ${pIStartB.x.toFixed(2)} ${pIStartB.y.toFixed(2)}`,
+    'Z',
+  ].join(' ');
+}
+
+/**
  * Generates a single SVG arc path (used for the crisp outer highlight indicator on the active slice).
  */
 export function describeOuterArc(
