@@ -27,7 +27,7 @@
       "mt5_constant": "TIMEFRAME_M2",
       "mt5_enum": 2,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["2m", "m2", "M2", "2", "2min"]
     },
     {
@@ -41,7 +41,7 @@
       "mt5_constant": "TIMEFRAME_M3",
       "mt5_enum": 3,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["3m", "m3", "M3", "3", "3min"]
     },
     {
@@ -55,7 +55,7 @@
       "mt5_constant": "TIMEFRAME_M4",
       "mt5_enum": 4,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["4m", "m4", "M4", "4", "4min"]
     },
     {
@@ -83,7 +83,7 @@
       "mt5_constant": "TIMEFRAME_M6",
       "mt5_enum": 6,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["6m", "m6", "M6", "6", "6min"]
     },
     {
@@ -97,7 +97,7 @@
       "mt5_constant": "TIMEFRAME_M10",
       "mt5_enum": 10,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["10m", "m10", "M10", "10", "10min"]
     },
     {
@@ -111,7 +111,7 @@
       "mt5_constant": "TIMEFRAME_M12",
       "mt5_enum": 12,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["12m", "m12", "M12", "12", "12min"]
     },
     {
@@ -139,7 +139,7 @@
       "mt5_constant": "TIMEFRAME_M20",
       "mt5_enum": 20,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["20m", "m20", "M20", "20", "20min"]
     },
     {
@@ -181,7 +181,7 @@
       "mt5_constant": "TIMEFRAME_H2",
       "mt5_enum": 16386,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["2h", "h2", "H2", "2H", "120", "2hr"]
     },
     {
@@ -195,7 +195,7 @@
       "mt5_constant": "TIMEFRAME_H3",
       "mt5_enum": 16387,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["3h", "h3", "H3", "3H", "180", "3hr"]
     },
     {
@@ -223,7 +223,7 @@
       "mt5_constant": "TIMEFRAME_H6",
       "mt5_enum": 16390,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["6h", "h6", "H6", "6H", "360", "6hr"]
     },
     {
@@ -237,7 +237,7 @@
       "mt5_constant": "TIMEFRAME_H8",
       "mt5_enum": 16392,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["8h", "h8", "H8", "8H", "480", "8hr"]
     },
     {
@@ -251,7 +251,7 @@
       "mt5_constant": "TIMEFRAME_H12",
       "mt5_enum": 16396,
       "chart_engine_supported": true,
-      "standard_selector": false,
+      "standard_selector": true,
       "aliases": ["12h", "h12", "H12", "12H", "720", "12hr"]
     },
     {
@@ -309,8 +309,8 @@
     "calendar_units": ["D", "W"],
     "fixed_candidate_sources": ["30m", "20m", "15m", "12m", "10m", "6m", "5m", "4m", "3m", "2m", "1m", "12h", "8h", "6h", "4h", "3h", "2h", "1h"],
     "calendar_candidate_sources": {
-      "D": ["D", "1h", "1m"],
-      "W": ["W", "D", "1h", "1m"]
+      "D": ["D", "12h", "6h", "4h", "2h", "1h", "1m"],
+      "W": ["W", "D", "12h", "6h", "4h", "1h", "1m"]
     }
   },
   "test_fixtures": [

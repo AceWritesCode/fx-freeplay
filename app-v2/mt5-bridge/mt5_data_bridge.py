@@ -963,6 +963,80 @@ def _dispatch(req: Dict[str, Any]) -> Dict[str, Any]:
         limit = int(limit_raw) if limit_raw is not None else 1000
         account_folder = _pick(req, "account_folder", "accountFolder")
 
+        resolved_tf = TimeframeService.resolve(timeframe)
+        if resolved_tf.get("is_custom"):
+            from ohlcv_aggregator import (
+                aggregate_ohlcv_candles,
+                estimate_source_multiplier,
+                select_optimal_source_timeframe,
+            )
+
+            candidates = list(resolved_tf.get("candidate_sources") or [])
+            local_available = []
+            resolved_folder = account_folder
+            if not resolved_folder:
+                try:
+                    summary = env_mgr.get_environment_summary()
+                    for acc in summary.get("accounts") or []:
+                        if str(acc.get("account_id") or "") == account_id:
+                            resolved_folder = acc.get("account_folder")
+                            break
+                except Exception:
+                    resolved_folder = None
+            if resolved_folder:
+                stored_sym = acct_mgr.get_symbol_and_metadata(
+                    account_id, symbol, account_folder=resolved_folder, raise_if_not_found=False
+                )
+                if stored_sym:
+                    sym_id = str(stored_sym["symbol_id"])
+                    for cand in candidates:
+                        try:
+                            bounds = acct_mgr.get_ohlcv_series_bounds(
+                                account_id, resolved_folder, sym_id, cand
+                            )
+                            if int(bounds.get("bar_count") or 0) > 0:
+                                local_available.append(cand)
+                        except Exception:
+                            continue
+            src_tf, is_local = select_optimal_source_timeframe(resolved_tf, local_available)
+            if not is_local or not src_tf:
+                return {
+                    "ok": True,
+                    "success": True,
+                    "candles": [],
+                    "has_more": False,
+                    "source_timeframe": src_tf,
+                    "is_custom_timeframe": True,
+                }
+            src_spec = TimeframeService.resolve(src_tf)
+            mult = estimate_source_multiplier(
+                resolved_tf, src_spec.get("duration_ms"), str(src_spec.get("unit") or "")
+            )
+            src_res = acct_mgr.query_candle_range(
+                account_id=account_id,
+                symbol_name=symbol,
+                timeframe_id=src_tf,
+                before_ms=before_ms,
+                after_ms=after_ms,
+                limit=min(50_000, limit * mult),
+                account_folder=account_folder,
+            )
+            if not src_res.get("ok"):
+                return src_res
+            agg = aggregate_ohlcv_candles(
+                src_res.get("candles") or [],
+                unit=str(resolved_tf["unit"]),
+                value=int(resolved_tf["value"]),
+                duration_ms=resolved_tf.get("duration_ms"),
+            )
+            return {
+                **src_res,
+                "candles": agg,
+                "bar_count": len(agg),
+                "source_timeframe": src_tf,
+                "is_custom_timeframe": True,
+            }
+
         return acct_mgr.query_candle_range(
             account_id=account_id,
             symbol_name=symbol,

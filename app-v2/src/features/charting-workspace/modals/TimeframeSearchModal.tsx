@@ -170,9 +170,14 @@ const TimeframeSearchDialog: React.FC<TimeframeSearchModalProps> = ({
 
           <div className="min-h-[18px] text-center text-[11px] font-medium">
             {!query.trim() ? (
-              <span className="text-txt-muted">Type a valid interval (1, 5, 15, 30, 60, 240, D, W, M)</span>
+              <span className="text-txt-muted">Type any interval (e.g. 5, 10, 45m, 5h, 8h, 2D, W)</span>
             ) : validation?.valid && validation.canonicalId ? (
-              <span className="text-accent font-semibold">→ {validation.canonicalId}</span>
+              <span className="text-accent font-semibold">
+                → {validation.canonicalId}
+                {validation.isCustom && validation.sourceTimeframe
+                  ? ` (from ${validation.sourceTimeframe})`
+                  : ''}
+              </span>
             ) : (
               <span className="text-status-error">Invalid timeframe</span>
             )}

@@ -232,6 +232,8 @@ export interface Mt5ChartDatasetHandoff {
   warnings: string[];
   chart_config: Record<string, unknown>;
   environment_state: Record<string, unknown>;
+  source_timeframe?: string | null;
+  is_custom_timeframe?: boolean;
 }
 
 export interface Mt5ImportSuccessResult {

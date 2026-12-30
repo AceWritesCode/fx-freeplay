@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { OHLCV } from '@luxalgo/vela';
 import { getZoneOffsetMs } from '../vela/velaCanvasSettings';
 import {
+  CustomBarRollupTracker,
+  resolveCustomTimeframeInfo,
+} from '../state/customTimeframes';
+import {
   SingleChartCandleState,
   type ServerBarSnapshot,
 } from './candleAggregator';
@@ -183,17 +187,55 @@ export function useSingleChartLiveStream({
       return;
     }
 
+    const customInfo = resolveCustomTimeframeInfo(timeframe);
+    const streamTimeframe =
+      customInfo.isCustom && customInfo.sourceTimeframe
+        ? customInfo.sourceTimeframe
+        : timeframe;
+    const customTracker =
+      customInfo.isCustom && customInfo.unit && customInfo.value
+        ? new CustomBarRollupTracker(
+            customInfo.unit,
+            customInfo.value,
+            customInfo.durationMs
+          )
+        : null;
+
+    const emitLiveBar = (nativeBar: OHLCV) => {
+      if (!customTracker) {
+        scheduleFormingBar(nativeBar);
+        return;
+      }
+      const rolled = customTracker.applySourceBar({
+        open_time_ms: nativeBar.time,
+        open: nativeBar.open,
+        high: nativeBar.high,
+        low: nativeBar.low,
+        close: nativeBar.close,
+        tick_volume: nativeBar.volume ?? 0,
+      });
+      scheduleFormingBar(rolled);
+    };
+
+    const streamDurationMs = customTracker
+      ? resolveCustomTimeframeInfo(streamTimeframe).durationMs
+      : durationMs;
+
     const chartState = new SingleChartCandleState(
       symbol,
-      timeframe,
-      durationMs,
-      lastHistoricalClosedMsRef.current
+      streamTimeframe,
+      streamDurationMs,
+      customTracker ? null : lastHistoricalClosedMsRef.current
     );
     stateRef.current = chartState;
     setStatus('synchronizing');
 
     const maybeTriggerGapSync = (headTs: number | undefined): boolean => {
-      const guardKey = `${symbol}::${timeframe}::${headTs ?? 'none'}`;
+      if (customTracker) {
+        setStatus('live');
+        return true;
+      }
+      const guardKey = `${symbol}::${streamTimeframe}::${headTs ?? 'none'}`;
       if (syncedHeadGuardRef.current === guardKey) {
         // Already verified/attempted sync up to this bar (e.g., weekend or market closure) -> go live
         setStatus('live');
@@ -209,7 +251,33 @@ export function useSingleChartLiveStream({
       typeof api.onLiveChartHead === 'function'
         ? api.onLiveChartHead((payload) => {
             if (genRef.current !== gen) return;
-            if (payload.symbol !== symbol || payload.timeframe !== timeframe) return;
+            if (payload.symbol !== symbol || payload.timeframe !== streamTimeframe) return;
+
+            if (customTracker) {
+              if (payload.latest_closed) {
+                emitLiveBar({
+                  time: payload.latest_closed.open_time_ms,
+                  open: payload.latest_closed.open,
+                  high: payload.latest_closed.high,
+                  low: payload.latest_closed.low,
+                  close: payload.latest_closed.close,
+                  volume: payload.latest_closed.tick_volume,
+                });
+                void persistClosedCandle(symbol, streamTimeframe, payload.latest_closed);
+              }
+              if (payload.forming) {
+                emitLiveBar({
+                  time: payload.forming.open_time_ms,
+                  open: payload.forming.open,
+                  high: payload.forming.high,
+                  low: payload.forming.low,
+                  close: payload.forming.close,
+                  volume: payload.forming.tick_volume,
+                });
+              }
+              setStatus('live');
+              return;
+            }
 
             const seeded = chartState.seedFromServerHead(
               payload.latest_closed,
@@ -230,7 +298,7 @@ export function useSingleChartLiveStream({
                 scheduleFormingBar(seeded.formingBar);
               }
               if (seeded.closedToPersist) {
-                void persistClosedCandle(symbol, timeframe, seeded.closedToPersist);
+                void persistClosedCandle(symbol, streamTimeframe, seeded.closedToPersist);
               }
               setStatus('live');
             }
@@ -241,14 +309,40 @@ export function useSingleChartLiveStream({
       typeof api.onLiveChartBar === 'function'
         ? api.onLiveChartBar((payload) => {
             if (genRef.current !== gen) return;
-            if (payload.symbol !== symbol || payload.timeframe !== timeframe) return;
+            if (payload.symbol !== symbol || payload.timeframe !== streamTimeframe) return;
+
+            if (customTracker) {
+              if (payload.closed_bar) {
+                emitLiveBar({
+                  time: payload.closed_bar.open_time_ms,
+                  open: payload.closed_bar.open,
+                  high: payload.closed_bar.high,
+                  low: payload.closed_bar.low,
+                  close: payload.closed_bar.close,
+                  volume: payload.closed_bar.tick_volume,
+                });
+                void persistClosedCandle(symbol, streamTimeframe, payload.closed_bar);
+              }
+              if (payload.forming) {
+                emitLiveBar({
+                  time: payload.forming.open_time_ms,
+                  open: payload.forming.open,
+                  high: payload.forming.high,
+                  low: payload.forming.low,
+                  close: payload.forming.close,
+                  volume: payload.forming.tick_volume,
+                });
+              }
+              setStatus('live');
+              return;
+            }
 
             const updated = chartState.applyServerBarUpdate(
               payload.forming,
               payload.closed_bar
             );
             if (updated.closedToPersist) {
-              void persistClosedCandle(symbol, timeframe, updated.closedToPersist);
+              void persistClosedCandle(symbol, streamTimeframe, updated.closedToPersist);
             }
             if (updated.formingBar) {
               scheduleFormingBar(updated.formingBar);
@@ -277,7 +371,7 @@ export function useSingleChartLiveStream({
             if (!match) return;
             const updatedBar = chartState.applyFallbackTick(match.bid, match.time_msc);
             if (updatedBar) {
-              scheduleFormingBar(updatedBar);
+              emitLiveBar(updatedBar);
             }
           })
         : () => {};
@@ -294,7 +388,7 @@ export function useSingleChartLiveStream({
           })
         : () => {};
 
-    void api.setLiveChartStream({ symbol, timeframe, exePath, forceHead: true });
+    void api.setLiveChartStream({ symbol, timeframe: streamTimeframe, exePath, forceHead: true });
 
     let lastBlurAt = 0;
     const onWindowBlur = () => {
@@ -311,7 +405,7 @@ export function useSingleChartLiveStream({
       flushPendingBar();
       if (lastBlurAt > 0 && Date.now() - lastBlurAt >= 5000) {
         lastBlurAt = 0;
-        void api.setLiveChartStream({ symbol, timeframe, exePath, forceHead: true });
+        void api.setLiveChartStream({ symbol, timeframe: streamTimeframe, exePath, forceHead: true });
       }
     };
     if (typeof document !== 'undefined') {

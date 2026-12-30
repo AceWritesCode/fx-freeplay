@@ -25,6 +25,7 @@ import {
   loadFavoriteTimeframes,
   saveFavoriteTimeframes,
 } from '../menus/TimeframePopover';
+import { loadCustomTimeframes, saveCustomTimeframes } from '../state/customTimeframes';
 import {
   IndicatorsQuickMenu,
   type IndicatorsOpenOptions,
@@ -113,6 +114,9 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   const [favoriteTimeframes, setFavoriteTimeframes] = useState<string[]>(() =>
     loadFavoriteTimeframes()
   );
+  const [customTimeframes, setCustomTimeframes] = useState<string[]>(() =>
+    loadCustomTimeframes()
+  );
   const [favoriteChartStyles, setFavoriteChartStyles] = useState<ChartStyle[]>(() =>
     loadFavoriteChartStyles()
   );
@@ -120,6 +124,29 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   const handleToggleFavoriteTimeframe = (tf: string) => {
     setFavoriteTimeframes((prev) => {
       const next = prev.includes(tf) ? prev.filter((item) => item !== tf) : [...prev, tf];
+      saveFavoriteTimeframes(next);
+      return next;
+    });
+  };
+
+  const handleAddCustomTimeframe = (tf: string) => {
+    setCustomTimeframes((prev) => {
+      if (prev.includes(tf)) return prev;
+      const next = [...prev, tf];
+      saveCustomTimeframes(next);
+      return next;
+    });
+  };
+
+  const handleRemoveCustomTimeframe = (tf: string) => {
+    setCustomTimeframes((prev) => {
+      const next = prev.filter((item) => item !== tf);
+      saveCustomTimeframes(next);
+      return next;
+    });
+    setFavoriteTimeframes((prev) => {
+      if (!prev.includes(tf)) return prev;
+      const next = prev.filter((item) => item !== tf);
       saveFavoriteTimeframes(next);
       return next;
     });
@@ -133,7 +160,11 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
     });
   };
 
-  const visibleTimeframes = PRESET_TIMEFRAMES.filter(
+  const allSelectableTimeframes = [
+    ...PRESET_TIMEFRAMES,
+    ...customTimeframes.map((tf) => ({ label: tf, value: tf, group: 'custom' as const })),
+  ];
+  const visibleTimeframes = allSelectableTimeframes.filter(
     (tf) => favoriteTimeframes.includes(tf.value) || tf.value === activeTimeframe
   );
   const visibleChartStyles = CHART_STYLES.filter(
@@ -200,8 +231,11 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             <TimeframePopover
               activeTimeframe={activeTimeframe}
               favoriteTimeframes={favoriteTimeframes}
+              customTimeframes={customTimeframes}
               onSelectTimeframe={onSelectTimeframe}
               onToggleFavorite={handleToggleFavoriteTimeframe}
+              onAddCustomTimeframe={handleAddCustomTimeframe}
+              onRemoveCustomTimeframe={handleRemoveCustomTimeframe}
               onClose={() => setOpenMenu(null)}
             />
           )}

@@ -273,6 +273,8 @@ class ChartDatasetHandoff:
     warnings: Tuple[str, ...]
     chart_config: Dict[str, Any]
     environment_state: Dict[str, Any]
+    source_timeframe: Optional[str] = None
+    is_custom_timeframe: bool = False
 
     def to_vela_ohlcv(self) -> List[Dict[str, Any]]:
         return DataManager.to_vela_ohlcv(self.candles)
@@ -314,6 +316,8 @@ class ChartDatasetHandoff:
             "warnings": list(self.warnings),
             "chart_config": self.chart_config,
             "environment_state": self.environment_state,
+            "source_timeframe": self.source_timeframe,
+            "is_custom_timeframe": self.is_custom_timeframe,
         }
 
 

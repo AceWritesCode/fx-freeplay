@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import os
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Sequence
 
 from data_manager import DataManager, NormalizedCandle
 from db.account_db import DEFAULT_CHART_WINDOW_BARS, AccountDatabaseManager
@@ -47,6 +47,11 @@ from mt5_data_handler import (
     DEFAULT_INITIAL_IMPORT_MAX_BARS,
     DEFAULT_MAX_CHUNKS,
     MAX_CHUNK_SIZE,
+)
+from ohlcv_aggregator import (
+    aggregate_ohlcv_candles,
+    estimate_source_multiplier,
+    select_optimal_source_timeframe,
 )
 from timeframes import InvalidTimeframeError, TimeframeService
 
@@ -122,20 +127,27 @@ class TimeframeSwitchRequest:
                 str(resolved.get("error_message") or f"Invalid timeframe '{self.timeframe}'."),
                 stage="validating_request",
             )
-        if (
-            not resolved.get("mt5_native")
-            or not resolved.get("chart_engine_supported")
-            or not resolved.get("selector_supported")
-        ):
+        is_native_ok = bool(
+            resolved.get("mt5_native")
+            and resolved.get("chart_engine_supported")
+            and resolved.get("selector_supported")
+        )
+        is_custom_ok = bool(
+            resolved.get("is_custom")
+            and resolved.get("chart_engine_supported")
+            and resolved.get("candidate_sources")
+        )
+        if not is_native_ok and not is_custom_ok:
             raise TimeframeSwitchError(
                 "TIMEFRAME_UNSUPPORTED",
-                f"Timeframe '{resolved.get('canonical_id') or raw_tf}' is not supported by the standard timeframe selector.",
+                f"Timeframe '{resolved.get('canonical_id') or raw_tf}' is not supported by the chart engine.",
                 stage="validating_request",
                 details={"timeframe": raw_tf},
             )
         try:
             canonical_tf = normalize_timeframe_id(str(resolved["canonical_id"]))
-            TimeframeService.to_mt5_enum(canonical_tf)
+            if is_native_ok:
+                TimeframeService.to_mt5_enum(canonical_tf)
         except (IdentityValidationError, InvalidTimeframeError) as exc:
             raise TimeframeSwitchError(
                 "INVALID_TIMEFRAME",
@@ -334,6 +346,229 @@ class TimeframeSwitchCoordinator:
         finally:
             s_conn.close()
 
+    def _list_populated_local_sources(
+        self,
+        account_id: str,
+        account_folder: str,
+        symbol_id: str,
+        candidate_sources: Sequence[str],
+    ) -> list[str]:
+        found: list[str] = []
+        for cand in candidate_sources:
+            try:
+                _, cand_path, _ = self.account_db.get_ohlcv_db_path(account_folder, cand)
+                if not os.path.isfile(cand_path):
+                    continue
+                bounds = self.account_db.get_ohlcv_series_bounds(
+                    account_id, account_folder, symbol_id, cand
+                )
+                if int(bounds.get("bar_count") or 0) > 0:
+                    found.append(cand)
+            except Exception:
+                continue
+        return found
+
+    def _load_custom_local_dataset(
+        self,
+        request: TimeframeSwitchRequest,
+        resolved_tf: Dict[str, Any],
+        ctx: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        account_id = ctx["account_id"]
+        source_id = ctx["source_id"]
+        account_folder = ctx["account_folder"]
+        terminal_id = ctx["terminal_id"]
+        login = ctx["login"]
+        server = ctx["server"]
+
+        self.account_db.reconcile_account(account_id, account_folder)
+        stored_symbol = self.account_db.get_symbol_and_metadata(
+            account_id,
+            request.symbol,
+            account_folder=account_folder,
+            source_id=source_id,
+            raise_if_not_found=False,
+        )
+        candidates = list(resolved_tf.get("candidate_sources") or [])
+        best_default, _ = select_optimal_source_timeframe(resolved_tf, [])
+        if stored_symbol is None:
+            return {
+                "ok": True,
+                "success": True,
+                "status": "needs_import",
+                "dataset_exists": False,
+                "needs_import": True,
+                "account_id": account_id,
+                "symbol": request.symbol,
+                "timeframe": request.timeframe,
+                "source_timeframe": best_default,
+                "is_custom_timeframe": True,
+                "ohlcv_exists": False,
+                "reason": "symbol_not_in_account_db",
+            }
+
+        symbol_id = str(stored_symbol["symbol_id"])
+        local_sources = self._list_populated_local_sources(
+            account_id, account_folder, symbol_id, candidates
+        )
+        selected_source, is_local = select_optimal_source_timeframe(resolved_tf, local_sources)
+        if not is_local or not selected_source:
+            return {
+                "ok": True,
+                "success": True,
+                "status": "needs_import",
+                "dataset_exists": False,
+                "needs_import": True,
+                "account_id": account_id,
+                "symbol": request.symbol,
+                "timeframe": request.timeframe,
+                "source_timeframe": selected_source,
+                "is_custom_timeframe": True,
+                "ohlcv_exists": False,
+                "reason": "custom_source_missing",
+            }
+
+        src_spec = TimeframeService.resolve(selected_source)
+        mult = estimate_source_multiplier(
+            resolved_tf,
+            src_spec.get("duration_ms"),
+            str(src_spec.get("unit") or ""),
+        )
+        read_limit = min(50_000, DEFAULT_CHART_WINDOW_BARS * mult)
+        read_back = self.account_db.read_verified_ohlcv(
+            account_id,
+            request.symbol,
+            selected_source,
+            account_folder=account_folder,
+            source_id=source_id,
+            full_integrity=False,
+            max_bars=read_limit,
+        )
+        source_bars = list(read_back.get("candles") or [])
+        if not source_bars:
+            return {
+                "ok": True,
+                "success": True,
+                "status": "needs_import",
+                "dataset_exists": False,
+                "needs_import": True,
+                "account_id": account_id,
+                "symbol": request.symbol,
+                "timeframe": request.timeframe,
+                "source_timeframe": selected_source,
+                "is_custom_timeframe": True,
+                "ohlcv_exists": True,
+                "reason": "custom_source_empty",
+            }
+
+        agg_bars = aggregate_ohlcv_candles(
+            source_bars,
+            unit=str(resolved_tf["unit"]),
+            value=int(resolved_tf["value"]),
+            duration_ms=resolved_tf.get("duration_ms"),
+        )
+        if not agg_bars:
+            return {
+                "ok": True,
+                "success": True,
+                "status": "needs_import",
+                "dataset_exists": False,
+                "needs_import": True,
+                "account_id": account_id,
+                "symbol": request.symbol,
+                "timeframe": request.timeframe,
+                "source_timeframe": selected_source,
+                "is_custom_timeframe": True,
+                "ohlcv_exists": True,
+                "reason": "custom_aggregation_empty",
+            }
+
+        sync_res = self.env_db.sync_account_from_authoritative(account_id, self.account_db)
+        if not sync_res.get("ok"):
+            raise TimeframeSwitchError(
+                "ENVIRONMENT_SYNC_FAILED",
+                "Failed to synchronize Environment DB registry before activating custom timeframe.",
+                stage="checking_databases",
+                switch_id=request.switch_id,
+                details=sync_res,
+            )
+
+        chart_config = self.env_db.save_chart_config(
+            account_id,
+            request.layout_id,
+            request.timeframe,
+            slot_index=request.slot_index,
+            symbol_id=symbol_id,
+            symbol_name=request.symbol,
+            chart_style=request.chart_style,
+            sync=request.chart_sync,
+            settings=request.chart_settings,
+        )
+        env_state = self.env_db.set_active_state(
+            active_account_id=account_id,
+            active_terminal_id=terminal_id,
+            active_layout_id=request.layout_id,
+            active_chart_id=chart_config["chart_id"],
+            active_mode=request.active_mode,
+        )
+        latest_import_id = self._resolve_latest_import_id(
+            account_folder, request.symbol, selected_source, str(chart_config["chart_id"])
+        )
+        handoff = ChartDatasetHandoff(
+            status="ready",
+            import_id=latest_import_id,
+            account_id=account_id,
+            source_id=source_id,
+            terminal_id=str(terminal_id or ""),
+            login=login,
+            server=server,
+            symbol_id=symbol_id,
+            symbol=request.symbol,
+            symbol_metadata=stored_symbol.get("metadata"),
+            timeframe=request.timeframe,
+            candles=tuple(
+                NormalizedCandle(
+                    open_time_ms=c["open_time_ms"],
+                    open=c["open"],
+                    high=c["high"],
+                    low=c["low"],
+                    close=c["close"],
+                    tick_volume=c["tick_volume"],
+                    real_volume=c["real_volume"],
+                    spread=c["spread"],
+                )
+                for c in agg_bars
+            ),
+            bar_count=len(agg_bars),
+            range_start_ms=agg_bars[0]["open_time_ms"],
+            range_end_ms=agg_bars[-1]["open_time_ms"],
+            coverage_segments=tuple(read_back.get("coverage_segments") or ()),
+            is_complete_history=bool(read_back.get("is_complete_history")),
+            safety_ceiling_reached=False,
+            is_empty=False,
+            gap_report=None,
+            warnings=(),
+            chart_config=chart_config,
+            environment_state=env_state,
+            source_timeframe=selected_source,
+            is_custom_timeframe=True,
+        )
+        return {
+            "ok": True,
+            "success": True,
+            "status": "ready",
+            "dataset_exists": True,
+            "needs_import": False,
+            "account_id": account_id,
+            "symbol": request.symbol,
+            "timeframe": request.timeframe,
+            "source_timeframe": selected_source,
+            "is_custom_timeframe": True,
+            "handoff": handoff.to_dict(),
+            "chart_config": chart_config,
+            "environment_state": env_state,
+        }
+
     def load_local_timeframe_dataset(
         self, request: TimeframeSwitchRequest
     ) -> Dict[str, Any]:
@@ -368,6 +603,27 @@ class TimeframeSwitchCoordinator:
         terminal_id = ctx["terminal_id"]
         login = ctx["login"]
         server = ctx["server"]
+
+        resolved_tf = TimeframeService.resolve(request.timeframe)
+        if resolved_tf.get("is_custom"):
+            lock_key_custom = (
+                normalize_fs_path(self.env_db.data_root),
+                account_id,
+                request.symbol,
+                request.timeframe,
+            )
+            if not self._concurrency_registry.try_acquire(lock_key_custom):
+                raise TimeframeSwitchError(
+                    "DUPLICATE_SWITCH_IN_PROGRESS",
+                    f"Another operation is active for ({request.symbol}, {request.timeframe}).",
+                    stage="checking_databases",
+                    switch_id=request.switch_id,
+                    details={"account_id": account_id, "symbol": request.symbol, "timeframe": request.timeframe},
+                )
+            try:
+                return self._load_custom_local_dataset(request, resolved_tf, ctx)
+            finally:
+                self._concurrency_registry.release(lock_key_custom)
 
         lock_key = (
             normalize_fs_path(self.env_db.data_root),
@@ -754,13 +1010,40 @@ class TimeframeSwitchCoordinator:
             op_id=request.switch_id,
         )
 
+        resolved_tf = TimeframeService.resolve(request.timeframe)
+        is_custom = bool(resolved_tf.get("is_custom"))
+        import_tf = request.timeframe
+        effective_max_bars = request.max_bars
+        if is_custom:
+            best_source, _ = select_optimal_source_timeframe(resolved_tf, [])
+            if not best_source:
+                raise TimeframeSwitchError(
+                    "TIMEFRAME_UNSUPPORTED",
+                    f"No MT5 native divisor available to build custom timeframe '{request.timeframe}'.",
+                    stage="validating_request",
+                    switch_id=request.switch_id,
+                )
+            import_tf = best_source
+            src_spec = TimeframeService.resolve(best_source)
+            mult = estimate_source_multiplier(
+                resolved_tf,
+                src_spec.get("duration_ms"),
+                str(src_spec.get("unit") or ""),
+            )
+            if effective_max_bars is not None:
+                effective_max_bars = min(50_000, int(effective_max_bars) * mult)
+
         if progress_callback is not None:
             progress_callback(
                 ImportProgressEvent(
                     import_id=str(request.switch_id),
                     stage="checking_account",
                     percentage=5,
-                    message=f"Preparing MT5 import for {request.symbol} ({request.timeframe})...",
+                    message=(
+                        f"Preparing MT5 {import_tf} data for custom {request.symbol} ({request.timeframe})..."
+                        if is_custom
+                        else f"Preparing MT5 import for {request.symbol} ({request.timeframe})..."
+                    ),
                     account_id=ctx["account_id"],
                     symbol=request.symbol,
                     timeframe=request.timeframe,
@@ -773,14 +1056,14 @@ class TimeframeSwitchCoordinator:
             login=int(ctx["login"]),
             server=str(ctx["server"]),
             symbol=request.symbol,
-            timeframe=request.timeframe,
+            timeframe=import_tf,
             terminal_id=ctx["terminal_id"],
             data_path=ctx["data_path"],
             terminal_name=ctx["terminal_name"],
             is_portable=bool(ctx["is_portable"]),
             max_chunks=request.max_chunks,
             chunk_size=request.chunk_size,
-            max_bars=request.max_bars,
+            max_bars=effective_max_bars,
             import_id=request.switch_id,
             layout_id=request.layout_id,
             slot_index=request.slot_index,
@@ -802,8 +1085,76 @@ class TimeframeSwitchCoordinator:
             mt5_factory=self._mt5_factory,
             concurrency_registry=self._concurrency_registry,
         )
-        return coordinator.run_import(
+        source_handoff = coordinator.run_import(
             import_req,
             progress_callback=progress_callback,
             cancellation_token=cancellation_token,
+        )
+        if not is_custom:
+            return source_handoff
+
+        raw_src = [
+            {
+                "open_time_ms": c.open_time_ms,
+                "open": c.open,
+                "high": c.high,
+                "low": c.low,
+                "close": c.close,
+                "tick_volume": c.tick_volume,
+                "real_volume": c.real_volume,
+                "spread": c.spread,
+            }
+            for c in source_handoff.candles
+        ]
+        agg_bars = aggregate_ohlcv_candles(
+            raw_src,
+            unit=str(resolved_tf["unit"]),
+            value=int(resolved_tf["value"]),
+            duration_ms=resolved_tf.get("duration_ms"),
+        )
+        if not agg_bars:
+            raise TimeframeSwitchError(
+                "NO_HISTORICAL_DATA",
+                f"Failed to aggregate any candles for custom timeframe '{request.timeframe}' from '{import_tf}'.",
+                stage="verifying_data",
+                switch_id=request.switch_id,
+            )
+        return ChartDatasetHandoff(
+            status=source_handoff.status,
+            import_id=source_handoff.import_id,
+            account_id=source_handoff.account_id,
+            source_id=source_handoff.source_id,
+            terminal_id=source_handoff.terminal_id,
+            login=source_handoff.login,
+            server=source_handoff.server,
+            symbol_id=source_handoff.symbol_id,
+            symbol=source_handoff.symbol,
+            symbol_metadata=source_handoff.symbol_metadata,
+            timeframe=request.timeframe,
+            candles=tuple(
+                NormalizedCandle(
+                    open_time_ms=c["open_time_ms"],
+                    open=c["open"],
+                    high=c["high"],
+                    low=c["low"],
+                    close=c["close"],
+                    tick_volume=c["tick_volume"],
+                    real_volume=c["real_volume"],
+                    spread=c["spread"],
+                )
+                for c in agg_bars
+            ),
+            bar_count=len(agg_bars),
+            range_start_ms=agg_bars[0]["open_time_ms"],
+            range_end_ms=agg_bars[-1]["open_time_ms"],
+            coverage_segments=source_handoff.coverage_segments,
+            is_complete_history=source_handoff.is_complete_history,
+            safety_ceiling_reached=source_handoff.safety_ceiling_reached,
+            is_empty=False,
+            gap_report=source_handoff.gap_report,
+            warnings=source_handoff.warnings,
+            chart_config=source_handoff.chart_config,
+            environment_state=source_handoff.environment_state,
+            source_timeframe=import_tf,
+            is_custom_timeframe=True,
         )

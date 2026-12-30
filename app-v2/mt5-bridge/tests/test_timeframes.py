@@ -70,18 +70,28 @@ class TestTimeframeService(unittest.TestCase):
         self.assertTrue(res_mn1["valid"])
         self.assertEqual(res_mn1["canonical_id"], "M")
 
-    def test_standard_selector_restricted_to_nine_timeframes(self):
+    def test_standard_selector_exposes_all_twenty_one_native_timeframes(self):
         selector_ids = [item["id"] for item in TimeframeService.get_standard_selector_timeframes()]
-        self.assertEqual(selector_ids, ["1m", "5m", "15m", "30m", "1h", "4h", "D", "W", "M"])
-        for tf in selector_ids:
+        expected_ids = [
+            "1m", "2m", "3m", "4m", "5m", "6m", "10m", "12m", "15m", "20m", "30m",
+            "1h", "2h", "3h", "4h", "6h", "8h", "12h",
+            "D", "W", "M",
+        ]
+        self.assertEqual(selector_ids, expected_ids)
+        for tf in expected_ids:
             self.assertTrue(TimeframeService.is_standard_selector_supported(tf))
-        for unexposed in ("2m", "3m", "4m", "6m", "10m", "12m", "20m", "2h", "3h", "6h", "8h", "12h", "45m"):
-            self.assertFalse(TimeframeService.is_standard_selector_supported(unexposed))
-            res = TimeframeService.resolve(unexposed)
+            res = TimeframeService.resolve(tf)
+            self.assertTrue(res["selector_supported"])
+            self.assertTrue(res["mt5_native"])
+            self.assertEqual(TimeframeService.normalize_or_raise(tf), tf)
+        # Custom timeframes remain valid via aggregate_local, not native selector
+        for custom in ("7m", "45m", "5h", "2D", "3W"):
+            self.assertFalse(TimeframeService.is_standard_selector_supported(custom))
+            res = TimeframeService.resolve(custom)
+            self.assertTrue(res["valid"])
+            self.assertTrue(res["is_custom"])
+            self.assertFalse(res["mt5_native"])
             self.assertFalse(res["selector_supported"])
-            if unexposed != "45m":
-                self.assertTrue(res["mt5_native"])
-                self.assertEqual(TimeframeService.normalize_or_raise(unexposed), unexposed)
 
 
 if __name__ == "__main__":
