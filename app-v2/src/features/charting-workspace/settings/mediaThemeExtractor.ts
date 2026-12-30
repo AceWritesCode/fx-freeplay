@@ -148,9 +148,11 @@ export async function extractThemePaletteFromMediaUrl(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Could not initialize canvas context');
 
+  const isRemoteHttp = /^https?:\/\//i.test(mediaUrl);
+
   if (kind === 'video') {
     const video = document.createElement('video');
-    video.crossOrigin = 'anonymous';
+    if (isRemoteHttp) video.crossOrigin = 'anonymous';
     video.muted = true;
     video.playsInline = true;
     video.src = mediaUrl;
@@ -163,7 +165,7 @@ export async function extractThemePaletteFromMediaUrl(
   }
 
   const img = new Image();
-  img.crossOrigin = 'anonymous';
+  if (isRemoteHttp) img.crossOrigin = 'anonymous';
   img.src = mediaUrl;
   await new Promise<void>((resolve, reject) => {
     img.onload = () => resolve();

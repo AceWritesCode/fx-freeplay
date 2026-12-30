@@ -2698,25 +2698,75 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                     },
                                     latestDraftRef.current.background
                                   );
-                                  if (latestDraftRef.current.autoMatchThemeToBackground) {
+                                  let nextAfterMedia = latestDraftRef.current;
+                                  if (nextAfterMedia.autoMatchThemeToBackground) {
                                     try {
                                       const extracted = await extractThemePaletteFromMediaUrl(
                                         saved.url,
                                         saved.kind === 'video' ? 'video' : 'image'
                                       );
-                                      setDraft((prev) => {
-                                        const next: ChartSettingsState = {
-                                          ...prev,
-                                          uiThemeMode: 'custom',
-                                          customPalette: extracted,
-                                          background: extracted.bgApp,
-                                        };
-                                        onApply(next, draftCapture);
-                                        return next;
-                                      });
+                                      nextAfterMedia = {
+                                        ...nextAfterMedia,
+                                        autoMatchThemeToBackground: true,
+                                        uiThemeMode: 'custom',
+                                        customPalette: extracted,
+                                        background: extracted.bgApp,
+                                      };
+                                      latestDraftRef.current = nextAfterMedia;
+                                      setDraft(nextAfterMedia);
                                       appCtx?.previewTheme('custom', extracted);
+                                      onLiveVelaConfig?.(
+                                        { layout: { background: extracted.bgApp } },
+                                        'all'
+                                      );
+                                      onApply(nextAfterMedia, draftCapture);
                                     } catch {
                                       /* ignore extraction failure on upload */
+                                    }
+                                  }
+                                  if (nextAfterMedia.autoMatchCandlesToBackground) {
+                                    try {
+                                      const variant = nextAfterMedia.candleMatchVariant ?? 0;
+                                      const { bullColor, bearColor } =
+                                        await extractContrastingCandleColorsFromMediaUrl(
+                                          saved.url,
+                                          saved.kind === 'video' ? 'video' : 'image',
+                                          variant
+                                        );
+                                      const candlePatch = {
+                                        candles: {
+                                          upColor: bullColor,
+                                          downColor: bearColor,
+                                          borderUpColor: bullColor,
+                                          borderDownColor: bearColor,
+                                          wickUpColor: bullColor,
+                                          wickDownColor: bearColor,
+                                        },
+                                      };
+                                      const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                        ...symbolConfig,
+                                        candles: {
+                                          ...symbolConfig.candles,
+                                          ...candlePatch.candles,
+                                        },
+                                      };
+                                      setSymbolConfig(nextSymbolConfig);
+                                      saveVelaSymbolConfig(nextSymbolConfig);
+                                      onLiveVelaConfig?.(candlePatch, 'all');
+                                      nextAfterMedia = {
+                                        ...nextAfterMedia,
+                                        bullColor,
+                                        bearColor,
+                                        bullBorderColor: bullColor,
+                                        bearBorderColor: bearColor,
+                                        bullWickColor: bullColor,
+                                        bearWickColor: bearColor,
+                                      };
+                                      latestDraftRef.current = nextAfterMedia;
+                                      setDraft(nextAfterMedia);
+                                      onApply(nextAfterMedia, draftCapture);
+                                    } catch {
+                                      /* ignore candle extraction failure on upload */
                                     }
                                   }
                                 } catch (err) {
@@ -2799,18 +2849,21 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                     bgMediaPreviewUrl,
                                     draft.backgroundImageKind === 'video' ? 'video' : 'image'
                                   );
-                                  setDraft((prev) => {
-                                    const next: ChartSettingsState = {
-                                      ...prev,
-                                      autoMatchThemeToBackground: true,
-                                      uiThemeMode: 'custom',
-                                      customPalette: extracted,
-                                      background: extracted.bgApp,
-                                    };
-                                    onApply(next, draftCapture);
-                                    return next;
-                                  });
+                                  const next: ChartSettingsState = {
+                                    ...latestDraftRef.current,
+                                    autoMatchThemeToBackground: true,
+                                    uiThemeMode: 'custom',
+                                    customPalette: extracted,
+                                    background: extracted.bgApp,
+                                  };
+                                  latestDraftRef.current = next;
+                                  setDraft(next);
                                   appCtx?.previewTheme('custom', extracted);
+                                  onLiveVelaConfig?.(
+                                    { layout: { background: extracted.bgApp } },
+                                    'all'
+                                  );
+                                  onApply(next, draftCapture);
                                 } catch (err) {
                                   setBgMediaError(
                                     err instanceof Error
