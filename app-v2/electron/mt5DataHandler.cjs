@@ -1220,14 +1220,28 @@ async function loadTimeframeDatasetBridge(params = {}, deps = {}) {
       recoverable: true,
     };
   }
-  const res = await runDataBridge(
-    {
-      ...params,
-      cmd: 'load_timeframe_dataset',
-      data_root: typeof params?.dataRoot === 'string' ? params.dataRoot : undefined,
-    },
-    { timeoutMs: 45000, ...deps }
-  );
+  const retryDelaysMs = [450, 900];
+  let res = null;
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+    res = await runDataBridge(
+      {
+        ...params,
+        cmd: 'load_timeframe_dataset',
+        data_root: typeof params?.dataRoot === 'string' ? params.dataRoot : undefined,
+      },
+      { timeoutMs: 45000, ...deps }
+    );
+    const isTransientWriteRace =
+      res?.status === 'error' && res?.error_code === 'DATABASE_INTEGRITY_FAILED';
+    if (!isTransientWriteRace || attempt === retryDelaysMs.length) {
+      break;
+    }
+    centralLogger.warn(
+      'TimeframeSwitch',
+      `Retrying load_timeframe_dataset after transient DATABASE_INTEGRITY_FAILED (attempt ${attempt + 1}/${retryDelaysMs.length})`
+    );
+    await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+  }
   centralLogger.info(
     'TimeframeSwitch',
     `load_timeframe_dataset status=${res?.status || (res?.ok ? 'ok' : 'error')} symbol=${res?.symbol || res?.handoff?.symbol || 'NONE'} tf=${res?.timeframe || res?.handoff?.timeframe || 'NONE'} code=${res?.error_code || 'NONE'}`
