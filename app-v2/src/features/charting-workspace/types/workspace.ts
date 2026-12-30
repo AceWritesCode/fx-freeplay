@@ -268,6 +268,7 @@ export interface ChartSettingsState {
   // Controls Visibility
   autoHideCornerControls?: boolean;
   autoHideResetViewButton?: boolean;
+  autoMatchThemeToBackground?: boolean;
   // Status Line
   statusLineSymbol?: boolean;
   statusLineMarketStatus?: boolean;
