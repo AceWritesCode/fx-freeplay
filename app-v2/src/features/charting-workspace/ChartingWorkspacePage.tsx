@@ -625,9 +625,50 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     );
   }, [ws.chartSettings.autoHideCornerControls]);
 
-  // Prevent Vela's broken collapsed+maximized blank chart state: if a user clicks
-  // Maximize on a currently collapsed/minimized indicator pane, un-collapse it first.
+  // Prevent Vela's broken collapsed+maximized blank chart state and inject the
+  // missing Delete indicator button into each indicator sub-pane control cluster.
   useEffect(() => {
+    const DELETE_SVG =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M18 7h5v1h-2.01l-1.33 14.64a1.5 1.5 0 0 1-1.5 1.36H9.84a1.5 1.5 0 0 1-1.49-1.36L7.01 8H5V7h5V6c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v1Zm-6-2a1 1 0 0 0-1 1v1h6V6a1 1 0 0 0-1-1h-4ZM8.02 8l1.32 14.54a.5.5 0 0 0 .5.46h8.33a.5.5 0 0 0 .5-.46L19.99 8H8.02Z"/></svg>';
+
+    const injectDeleteButtons = () => {
+      const clusters = document.querySelectorAll<HTMLElement>(
+        "div:not([style*='top: 4px']):has(> .vela-pc-btn)"
+      );
+      clusters.forEach((cluster) => {
+        if (cluster.querySelector(':scope > .fx-pane-delete-btn')) return;
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'vela-pc-btn fx-pane-delete-btn';
+        delBtn.dataset.role = 'delete';
+        delBtn.title = 'Remove indicator pane';
+        delBtn.setAttribute('aria-label', 'Remove indicator pane');
+        delBtn.innerHTML = DELETE_SVG;
+        delBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        delBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          const activeChart = isVelaNativeMode
+            ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
+            : ws.activeChartInstance;
+          const indicators = (
+            activeChart as { indicators?: () => Array<{ paneId?: string; remove?: () => void }> } | null
+          )?.indicators?.();
+          if (!Array.isArray(indicators) || indicators.length === 0) return;
+          // Remove the sub-pane indicator matching this cluster (fallback to last sub-pane indicator).
+          const subIndicators = indicators.filter((ind) => ind.paneId && ind.paneId !== 'main' && ind.paneId !== '0');
+          const target = subIndicators[subIndicators.length - 1] ?? indicators[indicators.length - 1];
+          target?.remove?.();
+        });
+        const collapseBtn = cluster.querySelector(':scope > .vela-pc-btn[data-role="collapse"]');
+        if (collapseBtn) {
+          cluster.insertBefore(delBtn, collapseBtn);
+        } else {
+          cluster.appendChild(delBtn);
+        }
+      });
+    };
+
     const onCaptureClick = (e: MouseEvent) => {
       const target = e.target as Element | null;
       const maxBtn = target?.closest?.('.vela-pc-btn[data-role="maximize"]') as HTMLButtonElement | null;
@@ -638,9 +679,16 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         collapseBtn.click();
       }
     };
+
+    injectDeleteButtons();
+    const observer = new MutationObserver(() => injectDeleteButtons());
+    observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('click', onCaptureClick, true);
-    return () => window.removeEventListener('click', onCaptureClick, true);
-  }, []);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('click', onCaptureClick, true);
+    };
+  }, [isVelaNativeMode, nativeActiveChart, ws.activeChartInstance]);
 
   // Discover stored timeframes for the active symbol and reset Step Interval when chart symbol/tf/layout changes
   useEffect(() => {
