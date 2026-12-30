@@ -67,7 +67,13 @@ export function resolveCustomTimeframeInfo(
   rawInput: string | null | undefined,
   availableLocalSources?: readonly string[]
 ): CustomTimeframeInfo {
-  const res = TimeframeService.resolve(rawInput, availableLocalSources);
+  const trimmed = rawInput === null || rawInput === undefined ? '' : String(rawInput).trim();
+  // TradingView-style: bare positive integer (e.g. "45", "90", "7") means minutes unless it's a native alias (e.g. 60->1h)
+  const direct = TimeframeService.resolve(trimmed, availableLocalSources);
+  const res =
+    !direct.valid && /^\d+$/.test(trimmed)
+      ? TimeframeService.resolve(`${trimmed}m`, availableLocalSources)
+      : direct;
   if (!res.valid || !res.canonical_id) {
     return {
       valid: false,

@@ -40,6 +40,24 @@ test('resolveCustomTimeframeInfo selects coarsest exact divisor and flags native
   assert.equal(m7.valid, true);
   assert.equal(m7.isCustom, true);
   assert.equal(m7.sourceTimeframe, '1m');
+
+  // Bare integers behave like TradingView (default to minutes unless native alias)
+  const bare45 = resolveCustomTimeframeInfo('45');
+  assert.equal(bare45.valid, true);
+  assert.equal(bare45.canonicalId, '45m');
+  assert.equal(bare45.isCustom, true);
+  assert.equal(bare45.sourceTimeframe, '15m');
+
+  const bare90 = resolveCustomTimeframeInfo('90');
+  assert.equal(bare90.valid, true);
+  assert.equal(bare90.canonicalId, '90m');
+  assert.equal(bare90.isCustom, true);
+  assert.equal(bare90.sourceTimeframe, '30m');
+
+  const bare60 = resolveCustomTimeframeInfo('60');
+  assert.equal(bare60.valid, true);
+  assert.equal(bare60.canonicalId, '1h');
+  assert.equal(bare60.isCustom, false);
 });
 
 test('computeCustomBucketStartMs anchors intraday 5h to UTC midnight and aligns 2W to Sunday', () => {

@@ -6,6 +6,7 @@ import {
   serializedTimeframeImport,
 } from '../features/charting-workspace/live/datasetSyncCoordinator.ts';
 import { resolveStepTimeframeInfo } from '../features/charting-workspace/state/replayStepInterval.ts';
+import { resolveCustomTimeframeInfo } from '../features/charting-workspace/state/customTimeframes.ts';
 import {
   mergeLiveTicksIntoWatchlist,
   type LiveTickQuote,
@@ -393,11 +394,16 @@ export function useUnifiedWorkspaceRuntime({
                   error_message: 'MT5 active accountId is unavailable for historical verification.',
                 };
               }
+              const customInfo = resolveCustomTimeframeInfo(timeframe);
+              const refreshTf =
+                customInfo.isCustom && customInfo.sourceTimeframe
+                  ? customInfo.sourceTimeframe
+                  : timeframe;
               const refreshId = `ref_u_${Date.now()}_${++refreshSeqRef.current}_${Math.random().toString(36).slice(2, 7)}`;
               trace.once(
                 `ref_start:${symbol}:${timeframe}`,
                 'info',
-                `MT5 historical verification/refresh started: ${symbol} | ${timeframe}`
+                `MT5 historical verification/refresh started: ${symbol} | ${timeframe}${customInfo.isCustom ? ` (via ${refreshTf})` : ''}`
               );
               const res = await api.refreshChartData({
                 refreshId,
@@ -405,10 +411,24 @@ export function useUnifiedWorkspaceRuntime({
                 terminalId: terminalIdRef.current ?? undefined,
                 exePath: exePathRef.current ?? undefined,
                 symbol,
-                timeframe,
+                timeframe: refreshTf,
                 overlapBars,
               });
               if (res.ok) {
+                if (customInfo.isCustom && typeof api.loadTimeframeDataset === 'function') {
+                  const reloaded = await api.loadTimeframeDataset({ symbol, timeframe });
+                  if (reloaded?.ok && reloaded.status === 'ready' && reloaded.handoff) {
+                    const lastMs =
+                      reloaded.handoff.candles?.[reloaded.handoff.candles.length - 1]?.open_time_ms ??
+                      res.result.range_end_ms;
+                    return {
+                      ok: true,
+                      status: res.result.status,
+                      handoff: reloaded.handoff,
+                      lastHistoricalClosedMs: lastMs,
+                    };
+                  }
+                }
                 trace.once(
                   `ref_ok:${symbol}:${timeframe}:${res.result.status}`,
                   'info',
@@ -450,7 +470,22 @@ export function useUnifiedWorkspaceRuntime({
       isMt5Connected: () => isConnectedRef.current,
       syncHeadStreams: async ({ streams, exePath: targetExe, forceHead }) => {
         if (!api?.setLiveChartStreams) return { ok: true };
-        return api.setLiveChartStreams({ streams, exePath: targetExe ?? exePathRef.current, forceHead });
+        // Translate custom timeframes to their coarsest native MT5 divisor for live bar streaming
+        const seen = new Set<string>();
+        const nativeStreams: Array<{ symbol: string; timeframe: string }> = [];
+        for (const s of streams) {
+          const ci = resolveCustomTimeframeInfo(s.timeframe);
+          const streamTf = ci.isCustom && ci.sourceTimeframe ? ci.sourceTimeframe : s.timeframe;
+          const k = `${s.symbol}::${streamTf}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          nativeStreams.push({ symbol: s.symbol, timeframe: streamTf });
+        }
+        return api.setLiveChartStreams({
+          streams: nativeStreams,
+          exePath: targetExe ?? exePathRef.current,
+          forceHead,
+        });
       },
       getExePath: () => exePathRef.current,
       onPairRecovered: (event) => {

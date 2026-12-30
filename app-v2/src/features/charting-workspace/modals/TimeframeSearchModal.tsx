@@ -164,13 +164,13 @@ const TimeframeSearchDialog: React.FC<TimeframeSearchModalProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="e.g. 1, 5, 15, 30, 60, 4h, D"
+            placeholder="e.g. 5, 10, 45, 5h, 8h, 2D"
             className="w-full bg-surface-elevated border border-border-def focus:border-accent text-txt-primary placeholder-txt-muted rounded-lg px-3 py-2 text-center text-lg font-semibold font-mono outline-none transition-colors"
           />
 
           <div className="min-h-[18px] text-center text-[11px] font-medium">
             {!query.trim() ? (
-              <span className="text-txt-muted">Type any interval (e.g. 5, 10, 45m, 5h, 8h, 2D, W)</span>
+              <span className="text-txt-muted">Type any interval (e.g. 5, 45, 90, 5h, 8h, 2D, W)</span>
             ) : validation?.valid && validation.canonicalId ? (
               <span className="text-accent font-semibold">
                 → {validation.canonicalId}

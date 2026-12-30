@@ -19,7 +19,13 @@ export interface StandardTimeframeValidation {
 }
 
 export function validateStandardTimeframe(rawInput: string | null | undefined): StandardTimeframeValidation {
-  const res = TimeframeService.resolve(rawInput);
+  const trimmed = rawInput === null || rawInput === undefined ? '' : String(rawInput).trim();
+  // TradingView-style: bare positive integer (e.g. "45", "90", "7") means minutes unless it's a native alias (e.g. 60->1h)
+  const direct = TimeframeService.resolve(trimmed);
+  const res =
+    !direct.valid && /^\d+$/.test(trimmed)
+      ? TimeframeService.resolve(`${trimmed}m`)
+      : direct;
   if (!res.valid || !res.canonical_id) {
     return {
       valid: false,

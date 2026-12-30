@@ -5,6 +5,10 @@ import {
   utcToBrokerServerMs,
 } from '../data-sync/CandleTimeUtility.ts';
 import {
+  CustomBarRollupTracker,
+  resolveCustomTimeframeInfo,
+} from '../../features/charting-workspace/state/customTimeframes.ts';
+import {
   makePairKey,
   SingleChartCandleState,
   type ServerBarSnapshot,
@@ -41,6 +45,8 @@ interface PairEntry {
   cachedUtcSourceTimeMs: number | null;
   cachedUtcTimeMs: number | null;
   cachedUtcTimezone: string | null;
+  sourceTimeframe: string | null;
+  customTracker: CustomBarRollupTracker | null;
 }
 
 const MAX_PERSIST_RETRY_QUEUE = 64;
@@ -103,6 +109,11 @@ export class CandleAggregatorManager implements CandleAggregatorManagerContract 
     let createdNewPair = false;
     if (!entry) {
       createdNewPair = true;
+      const customInfo = resolveCustomTimeframeInfo(timeframe);
+      const customTracker =
+        customInfo.isCustom && customInfo.unit && customInfo.value
+          ? new CustomBarRollupTracker(customInfo.unit, customInfo.value, customInfo.durationMs)
+          : null;
       entry = {
         key,
         symbol,
@@ -118,6 +129,8 @@ export class CandleAggregatorManager implements CandleAggregatorManagerContract 
         consumers: new Map(),
         status: 'synchronizing',
         recoveryEpoch: 0,
+        sourceTimeframe: customInfo.isCustom ? customInfo.sourceTimeframe : null,
+        customTracker,
         recoveryOverflowed: false,
         recoveryFailedOrOverflowed: false,
         bufferedClosedBars: new Map(),
@@ -218,7 +231,19 @@ export class CandleAggregatorManager implements CandleAggregatorManagerContract 
         }
         const updatedBar = entry.state.applyFallbackTick(tick.bid, tick.time_msc);
         if (updatedBar) {
-          this.scheduleFanOut(entry, updatedBar);
+          if (entry.customTracker) {
+            const rolled = entry.customTracker.applySourceBar({
+              open_time_ms: updatedBar.time,
+              open: updatedBar.open,
+              high: updatedBar.high,
+              low: updatedBar.low,
+              close: updatedBar.close,
+              tick_volume: updatedBar.volume ?? 0,
+            });
+            this.scheduleFanOut(entry, rolled);
+          } else {
+            this.scheduleFanOut(entry, updatedBar);
+          }
         }
       }
     }
@@ -231,9 +256,26 @@ export class CandleAggregatorManager implements CandleAggregatorManagerContract 
     forming: ServerBarSnapshot | null;
   }): void {
     if (this.disposed) return;
+    const symbolPairs = this.pairsBySymbol.get(payload.symbol);
+    if (symbolPairs) {
+      for (const entry of symbolPairs) {
+        if (!entry.customTracker || entry.sourceTimeframe !== payload.timeframe) continue;
+        if (entry.status === 'recovering' || entry.recoveryFailedOrOverflowed) continue;
+        if (payload.latest_closed) {
+          const rolled = entry.customTracker.applySourceBar(payload.latest_closed);
+          this.scheduleFanOut(entry, rolled);
+        }
+        if (payload.forming) {
+          const rolled = entry.customTracker.applySourceBar(payload.forming);
+          this.scheduleFanOut(entry, rolled);
+        }
+        this.setPairStatus(entry, 'live');
+      }
+    }
+
     const key = makePairKey(payload.symbol, payload.timeframe);
     const entry = this.pairs.get(key);
-    if (!entry) {
+    if (!entry || entry.customTracker) {
       return;
     }
 
@@ -285,9 +327,26 @@ export class CandleAggregatorManager implements CandleAggregatorManagerContract 
     closed_bar?: ServerBarSnapshot | null;
   }): void {
     if (this.disposed) return;
+    const symbolPairs = this.pairsBySymbol.get(payload.symbol);
+    if (symbolPairs) {
+      for (const entry of symbolPairs) {
+        if (!entry.customTracker || entry.sourceTimeframe !== payload.timeframe) continue;
+        if (entry.status === 'recovering' || entry.recoveryFailedOrOverflowed) continue;
+        if (payload.closed_bar) {
+          const rolled = entry.customTracker.applySourceBar(payload.closed_bar);
+          this.scheduleFanOut(entry, rolled);
+        }
+        if (payload.forming) {
+          const rolled = entry.customTracker.applySourceBar(payload.forming);
+          this.scheduleFanOut(entry, rolled);
+        }
+        this.setPairStatus(entry, 'live');
+      }
+    }
+
     const key = makePairKey(payload.symbol, payload.timeframe);
     const entry = this.pairs.get(key);
-    if (!entry) return;
+    if (!entry || entry.customTracker) return;
 
     const closedBar = payload.closed_bar ?? null;
     if (entry.status === 'recovering') {
