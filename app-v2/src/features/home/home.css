@@ -347,11 +347,12 @@
 .fx-charts-card::before {
   content: "";
   position: absolute;
-  top: -40%;
-  right: -15%;
-  width: 60%;
-  height: 180%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--w-accent) 10%, transparent), transparent 65%);
+  inset: 0;
+  background: radial-gradient(
+    ellipse 65% 90% at 82% 28%,
+    color-mix(in srgb, var(--w-accent) 10%, transparent),
+    transparent 70%
+  );
   pointer-events: none;
 }
 
