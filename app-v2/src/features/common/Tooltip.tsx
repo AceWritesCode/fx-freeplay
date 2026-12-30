@@ -11,6 +11,63 @@ export interface TooltipProps {
   className?: string;
 }
 
+interface TooltipCoords {
+  top: number;
+  left: number;
+  placement: 'top' | 'bottom' | 'left' | 'right';
+  arrowOffset: number;
+}
+
+function computeTooltipCoords(
+  triggerRect: DOMRect,
+  ttWidth: number,
+  ttHeight: number,
+  preferred: 'top' | 'bottom' | 'left' | 'right'
+): TooltipCoords {
+  let pos = preferred;
+  if (pos === 'top' && triggerRect.top - ttHeight - 8 < 8) {
+    pos = 'bottom';
+  } else if (pos === 'bottom' && triggerRect.bottom + ttHeight + 8 > window.innerHeight - 8) {
+    pos = 'top';
+  } else if (pos === 'left' && triggerRect.left - ttWidth - 8 < 8) {
+    pos = 'right';
+  } else if (pos === 'right' && triggerRect.right + ttWidth + 8 > window.innerWidth - 8) {
+    pos = 'left';
+  }
+
+  let targetTop = 0;
+  let targetLeft = 0;
+  if (pos === 'top') {
+    targetTop = triggerRect.top - ttHeight - 7;
+    targetLeft = triggerRect.left + triggerRect.width / 2 - ttWidth / 2;
+  } else if (pos === 'bottom') {
+    targetTop = triggerRect.bottom + 7;
+    targetLeft = triggerRect.left + triggerRect.width / 2 - ttWidth / 2;
+  } else if (pos === 'left') {
+    targetTop = triggerRect.top + triggerRect.height / 2 - ttHeight / 2;
+    targetLeft = triggerRect.left - ttWidth - 7;
+  } else {
+    targetTop = triggerRect.top + triggerRect.height / 2 - ttHeight / 2;
+    targetLeft = triggerRect.right + 7;
+  }
+
+  const clampedLeft = Math.max(8, Math.min(window.innerWidth - ttWidth - 8, targetLeft));
+  const clampedTop = Math.max(8, Math.min(window.innerHeight - ttHeight - 8, targetTop));
+
+  const triggerCenterX = triggerRect.left + triggerRect.width / 2;
+  const arrowX = Math.max(10, Math.min(ttWidth - 14, triggerCenterX - clampedLeft));
+
+  const triggerCenterY = triggerRect.top + triggerRect.height / 2;
+  const arrowY = Math.max(8, Math.min(ttHeight - 12, triggerCenterY - clampedTop));
+
+  return {
+    top: clampedTop,
+    left: clampedLeft,
+    placement: pos,
+    arrowOffset: pos === 'top' || pos === 'bottom' ? arrowX : arrowY,
+  };
+}
+
 export const Tooltip: React.FC<TooltipProps> = ({
   content,
   text,
@@ -20,96 +77,74 @@ export const Tooltip: React.FC<TooltipProps> = ({
   className = '',
 }) => {
   const tooltipContent = content ?? text;
-  const [isVisible, setIsVisible] = useState(false);
-  const [placement, setPlacement] = useState<'top' | 'bottom' | 'left' | 'right'>(position);
-  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
-  const [arrowOffset, setArrowOffset] = useState<number>(10);
+  const [coords, setCoords] = useState<TooltipCoords | null>(null);
 
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const updatePosition = useCallback(() => {
-    if (!triggerRef.current) return;
-    const triggerRect = triggerRef.current.getBoundingClientRect();
-    const tooltipEl = tooltipRef.current;
-    const ttWidth = tooltipEl ? tooltipEl.offsetWidth : 180;
-    const ttHeight = tooltipEl ? tooltipEl.offsetHeight : 32;
+  const measureAndSet = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
 
-    let targetTop = 0;
-    let targetLeft = 0;
-    let pos = position;
+    const ttEl = tooltipRef.current;
+    const estTextLen = typeof tooltipContent === 'string' ? tooltipContent.length : 30;
+    const ttWidth = ttEl ? ttEl.offsetWidth : Math.min(280, Math.max(100, estTextLen * 6.4 + 24));
+    const ttHeight = ttEl ? ttEl.offsetHeight : 32;
 
-    // Check viewport space for vertical placement flip
-    if (pos === 'top' && triggerRect.top - ttHeight - 8 < 8) {
-      pos = 'bottom';
-    } else if (pos === 'bottom' && triggerRect.bottom + ttHeight + 8 > window.innerHeight - 8) {
-      pos = 'top';
-    } else if (pos === 'left' && triggerRect.left - ttWidth - 8 < 8) {
-      pos = 'right';
-    } else if (pos === 'right' && triggerRect.right + ttWidth + 8 > window.innerWidth - 8) {
-      pos = 'left';
-    }
-
-    if (pos === 'top') {
-      targetTop = triggerRect.top - ttHeight - 7;
-      targetLeft = triggerRect.left + triggerRect.width / 2 - ttWidth / 2;
-    } else if (pos === 'bottom') {
-      targetTop = triggerRect.bottom + 7;
-      targetLeft = triggerRect.left + triggerRect.width / 2 - ttWidth / 2;
-    } else if (pos === 'left') {
-      targetTop = triggerRect.top + triggerRect.height / 2 - ttHeight / 2;
-      targetLeft = triggerRect.left - ttWidth - 7;
-    } else if (pos === 'right') {
-      targetTop = triggerRect.top + triggerRect.height / 2 - ttHeight / 2;
-      targetLeft = triggerRect.right + 7;
-    }
-
-    // Keep horizontally and vertically within window bounds
-    const clampedLeft = Math.max(8, Math.min(window.innerWidth - ttWidth - 8, targetLeft));
-    const clampedTop = Math.max(8, Math.min(window.innerHeight - ttHeight - 8, targetTop));
-
-    // Calculate arrow indicator offset relative to trigger center
-    const triggerCenterX = triggerRect.left + triggerRect.width / 2;
-    const arrowX = Math.max(10, Math.min(ttWidth - 14, triggerCenterX - clampedLeft));
-
-    const triggerCenterY = triggerRect.top + triggerRect.height / 2;
-    const arrowY = Math.max(8, Math.min(ttHeight - 12, triggerCenterY - clampedTop));
-
-    setPlacement(pos);
-    setCoords({ top: clampedTop, left: clampedLeft });
-    setArrowOffset(pos === 'top' || pos === 'bottom' ? arrowX : arrowY);
-  }, [position]);
+    setCoords(computeTooltipCoords(rect, ttWidth, ttHeight, position));
+  }, [position, tooltipContent]);
 
   const handleMouseEnter = () => {
     if (!tooltipContent) return;
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      setIsVisible(true);
+      measureAndSet();
     }, delay);
   };
 
   const handleMouseLeave = () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    setIsVisible(false);
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     setCoords(null);
   };
 
+  // Refine position with exact rendered tooltip dimensions before paint (zero slide/fly).
   useLayoutEffect(() => {
-    if (isVisible) {
-      updatePosition();
-      const handleScrollOrResize = () => {
-        setIsVisible(false);
-        setCoords(null);
-      };
-      window.addEventListener('scroll', handleScrollOrResize, true);
-      window.addEventListener('resize', handleScrollOrResize);
-      return () => {
-        window.removeEventListener('scroll', handleScrollOrResize, true);
-        window.removeEventListener('resize', handleScrollOrResize);
-      };
+    if (!coords) return;
+    const el = triggerRef.current;
+    const ttEl = tooltipRef.current;
+    if (!el || !ttEl) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      setCoords(null);
+      return;
     }
-  }, [isVisible, updatePosition]);
+    const next = computeTooltipCoords(rect, ttEl.offsetWidth, ttEl.offsetHeight, position);
+    if (
+      Math.abs(next.top - coords.top) > 1 ||
+      Math.abs(next.left - coords.left) > 1 ||
+      next.placement !== coords.placement ||
+      Math.abs(next.arrowOffset - coords.arrowOffset) > 1
+    ) {
+      setCoords(next);
+    }
+  }, [coords, position]);
+
+  useEffect(() => {
+    if (!coords) return;
+    const hide = () => setCoords(null);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, [coords]);
 
   useEffect(() => {
     return () => {
@@ -126,46 +161,43 @@ export const Tooltip: React.FC<TooltipProps> = ({
       ref={triggerRef}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      onFocus={handleMouseEnter}
-      onBlur={handleMouseLeave}
       className={`inline-flex items-center cursor-help ${className}`}
     >
       {children}
-      {isVisible && typeof document !== 'undefined' &&
+      {coords && typeof document !== 'undefined' &&
         createPortal(
           <div
             ref={tooltipRef}
             style={{
-              top: `${coords?.top ?? 0}px`,
-              left: `${coords?.left ?? 0}px`,
-              visibility: coords ? 'visible' : 'hidden',
+              top: `${coords.top}px`,
+              left: `${coords.left}px`,
+              transition: 'none',
             }}
-            className="fixed z-[9999] pointer-events-none px-3 py-1.5 max-w-[280px] rounded-lg bg-surface-elevated border border-border-def text-txt-primary text-[11px] font-normal leading-relaxed shadow-xl shadow-black/15 backdrop-blur-md select-none animate-in fade-in zoom-in-95 duration-100"
+            className="fixed z-[9999] pointer-events-none px-3 py-1.5 max-w-[280px] rounded-lg bg-surface-elevated border border-border-def text-txt-primary text-[11px] font-normal leading-relaxed shadow-xl shadow-black/15 backdrop-blur-md select-none fx-tooltip-pop"
             role="tooltip"
           >
             {tooltipContent}
-            {/* Arrow caret indicator */}
-            {placement === 'top' && (
+            {coords.placement === 'top' && (
               <div
-                style={{ left: `${arrowOffset}px` }}
+                style={{ left: `${coords.arrowOffset}px` }}
                 className="absolute -bottom-1 -translate-x-1/2 w-2 h-2 rotate-45 bg-surface-elevated border-r border-b border-border-def"
               />
             )}
-            {placement === 'bottom' && (
+            {coords.placement === 'bottom' && (
               <div
-                style={{ left: `${arrowOffset}px` }}
+                style={{ left: `${coords.arrowOffset}px` }}
                 className="absolute -top-1 -translate-x-1/2 w-2 h-2 rotate-45 bg-surface-elevated border-l border-t border-border-def"
               />
             )}
-            {placement === 'left' && (
+            {coords.placement === 'left' && (
               <div
-                style={{ top: `${arrowOffset}px` }}
+                style={{ top: `${coords.arrowOffset}px` }}
                 className="absolute -right-1 -translate-y-1/2 w-2 h-2 rotate-45 bg-surface-elevated border-r border-t border-border-def"
               />
             )}
-            {placement === 'right' && (
+            {coords.placement === 'right' && (
               <div
-                style={{ top: `${arrowOffset}px` }}
+                style={{ top: `${coords.arrowOffset}px` }}
                 className="absolute -left-1 -translate-y-1/2 w-2 h-2 rotate-45 bg-surface-elevated border-l border-b border-border-def"
               />
             )}
@@ -232,15 +264,14 @@ export const GlobalTooltipOverlay: React.FC<{ delay?: number }> = ({ delay = 350
 
       const estW = Math.min(280, Math.max(80, text.length * 6.5 + 24));
       const estH = 32;
-      const placement: 'top' | 'bottom' = rect.top - estH - 10 < 8 ? 'bottom' : 'top';
-      const rawTop = placement === 'top' ? rect.top - estH - 7 : rect.bottom + 7;
-      const rawLeft = rect.left + rect.width / 2 - estW / 2;
-
-      const clampedLeft = Math.max(8, Math.min(window.innerWidth - estW - 8, rawLeft));
-      const clampedTop = Math.max(8, Math.min(window.innerHeight - estH - 8, rawTop));
-      const arrowOffset = Math.max(10, Math.min(estW - 14, rect.left + rect.width / 2 - clampedLeft));
-
-      setActive({ text, placement, top: clampedTop, left: clampedLeft, arrowOffset });
+      const next = computeTooltipCoords(rect, estW, estH, 'top');
+      setActive({
+        text,
+        placement: next.placement === 'bottom' ? 'bottom' : 'top',
+        top: next.top,
+        left: next.left,
+        arrowOffset: next.arrowOffset,
+      });
     };
 
     const handleMouseOver = (e: MouseEvent) => {
@@ -295,25 +326,21 @@ export const GlobalTooltipOverlay: React.FC<{ delay?: number }> = ({ delay = 350
     };
   }, [delay, hideTooltip]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || !targetElRef.current || !tooltipRef.current) return;
     const rect = targetElRef.current.getBoundingClientRect();
     const ttW = tooltipRef.current.offsetWidth;
     const ttH = tooltipRef.current.offsetHeight;
-    const placement: 'top' | 'bottom' = rect.top - ttH - 10 < 8 ? 'bottom' : 'top';
-    const rawTop = placement === 'top' ? rect.top - ttH - 7 : rect.bottom + 7;
-    const rawLeft = rect.left + rect.width / 2 - ttW / 2;
-    const clampedLeft = Math.max(8, Math.min(window.innerWidth - ttW - 8, rawLeft));
-    const clampedTop = Math.max(8, Math.min(window.innerHeight - ttH - 8, rawTop));
-    const arrowOffset = Math.max(10, Math.min(ttW - 14, rect.left + rect.width / 2 - clampedLeft));
+    const next = computeTooltipCoords(rect, ttW, ttH, 'top');
+    const placement: 'top' | 'bottom' = next.placement === 'bottom' ? 'bottom' : 'top';
 
     if (
-      Math.abs(active.top - clampedTop) > 1 ||
-      Math.abs(active.left - clampedLeft) > 1 ||
+      Math.abs(active.top - next.top) > 1 ||
+      Math.abs(active.left - next.left) > 1 ||
       active.placement !== placement
     ) {
       setActive((prev) =>
-        prev ? { ...prev, placement, top: clampedTop, left: clampedLeft, arrowOffset } : null
+        prev ? { ...prev, placement, top: next.top, left: next.left, arrowOffset: next.arrowOffset } : null
       );
     }
   }, [active]);
@@ -323,8 +350,8 @@ export const GlobalTooltipOverlay: React.FC<{ delay?: number }> = ({ delay = 350
   return createPortal(
     <div
       ref={tooltipRef}
-      style={{ top: `${active.top}px`, left: `${active.left}px` }}
-      className="fixed z-[9999] pointer-events-none px-3 py-1.5 max-w-[280px] rounded-lg bg-surface-elevated border border-border-def text-txt-primary text-[11px] font-normal leading-relaxed shadow-xl shadow-black/15 backdrop-blur-md select-none animate-in fade-in zoom-in-95 duration-100"
+      style={{ top: `${active.top}px`, left: `${active.left}px`, transition: 'none' }}
+      className="fixed z-[9999] pointer-events-none px-3 py-1.5 max-w-[280px] rounded-lg bg-surface-elevated border border-border-def text-txt-primary text-[11px] font-normal leading-relaxed shadow-xl shadow-black/15 backdrop-blur-md select-none fx-tooltip-pop"
       role="tooltip"
     >
       {active.text}
