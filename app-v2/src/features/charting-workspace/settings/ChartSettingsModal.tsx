@@ -1105,11 +1105,28 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
     const screenH = window.innerHeight;
     const pickerW = 580;
     const pickerH = 440;
+    const gap = 14;
+    const margin = 12;
     const rect = settingsDialogRef.current?.getBoundingClientRect();
-    const rawX = rect ? rect.left + 16 : 24;
-    const rawY = rect ? rect.top + 16 : 48;
-    const initialX = Math.max(12, Math.min(screenW - pickerW - 12, Math.round(rawX)));
-    const initialY = Math.max(12, Math.min(screenH - pickerH - 12, Math.round(rawY)));
+    let rawX = 24;
+    let rawY = 48;
+    if (rect) {
+      if (screenW - rect.right >= pickerW + gap + margin) {
+        // Place outside right edge, aligned with dialog top
+        rawX = rect.right + gap;
+        rawY = rect.top;
+      } else if (rect.left >= pickerW + gap + margin) {
+        // Place outside left edge, aligned with dialog top
+        rawX = rect.left - pickerW - gap;
+        rawY = rect.top;
+      } else {
+        // Fallback inside upper-left corner when viewport has no room outside
+        rawX = rect.left + 16;
+        rawY = rect.top + 16;
+      }
+    }
+    const initialX = Math.max(margin, Math.min(screenW - pickerW - margin, Math.round(rawX)));
+    const initialY = Math.max(margin, Math.min(screenH - pickerH - margin, Math.round(rawY)));
 
     setPickerPos({ x: initialX, y: initialY });
     setActiveColorField({
