@@ -1215,6 +1215,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     onApplyWatchlistTicks: ws.applyWatchlistLiveQuotes,
     onApplyFormingBar: applyFormingBarToChartId,
     onApplyVerifiedChartDataset: async (chartId, handoff) => {
+      ws.recordVerifiedHandoff(handoff);
       if (isVelaNativeMode) {
         await nativeMultiChartRef.current?.applyCellVerifiedDataset(chartId, handoff);
       }

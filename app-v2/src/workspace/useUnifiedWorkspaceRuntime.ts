@@ -858,6 +858,12 @@ export function useUnifiedWorkspaceRuntime({
     );
     void mdm.symbolStreams.reconcile();
     if (isConnected && exePath && isActiveView && !isReplayMode && mdm.aggregators.getActivePairs().length > 0) {
+      if (!wasConnected || exeChanged) {
+        // Reconnect after offline load: backfill any missing historical bars before live candles print
+        for (const pair of mdm.aggregators.getActivePairs()) {
+          void mdm.retryRecovery(pair, 'reconnect');
+        }
+      }
       mdm.aggregators.syncHeadStreams(!wasConnected || exeChanged);
     }
   }, [enabled, isConnected, isActiveView, isReplayMode, accountId, exePath]);

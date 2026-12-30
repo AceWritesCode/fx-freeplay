@@ -2562,6 +2562,18 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     void chartOperationCoordinator.restoreWorkspace({ force: true, markRestoring: true });
   }, []);
 
+  const recordVerifiedHandoff = useCallback(
+    (handoff: Mt5ChartDatasetHandoff) => {
+      if (!validateChartDatasetHandoff(handoff)) return;
+      const key = makeDatasetKey(handoff.symbol, handoff.timeframe);
+      setImportedDatasets((prev) => {
+        if (prev[key] === handoff) return prev;
+        return { ...prev, [key]: handoff };
+      });
+    },
+    [setImportedDatasets]
+  );
+
   const handleCompleteImportHandoff = useCallback(
     (handoff: Mt5ChartDatasetHandoff): boolean => {
       if (!validateChartDatasetHandoff(handoff)) {
@@ -3373,6 +3385,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     getSlotDataset,
     retryWorkspaceRestoration,
     handleCompleteImportHandoff,
+    recordVerifiedHandoff,
     handleChartLifecycleChange,
     retryChartInitialization,
     handleDataManagementMutation,
