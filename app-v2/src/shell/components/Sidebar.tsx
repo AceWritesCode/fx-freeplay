@@ -2,6 +2,7 @@ import React from 'react';
 import { Info, RefreshCw, Sliders } from 'lucide-react';
 import { useAppContext } from '@v2/shell/useAppContext';
 import type { AppView } from '@v2/shell/types';
+import './sidebar.css';
 
 export const Sidebar: React.FC = () => {
   const { currentView, navigate, updateState, mt5Connection } = useAppContext();
