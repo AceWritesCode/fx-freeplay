@@ -341,16 +341,16 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 0px)) saturate(100%) !important;
 }
 
-/* Translucent: 35% opacity, 2px blur, 108% saturate */
-:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='translucent'] [data-app-titlebar='true'],
-:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='translucent'] header,
-:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='translucent'] [data-testid='vela-drawing-toolbar'],
-:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='translucent'] [data-workspace-sidebar='true'],
-:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='translucent'] [data-workspace-sidebar='true'] > div,
-:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='translucent'] footer,
-:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='translucent'] [data-testid='replay-toolbar-docked'] {
-  backdrop-filter: blur(var(--fx-chrome-blur, 2px)) saturate(108%) !important;
-  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 2px)) saturate(108%) !important;
+/* Blur: 24% opacity, 18px pure Gaussian blur, 100% saturate */
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-app-titlebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] header,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-testid='vela-drawing-toolbar'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-workspace-sidebar='true'],
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-workspace-sidebar='true'] > div,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] footer,
+:root[data-fx-full-media-bg='true'][data-fx-chrome-effect='blur'] [data-testid='replay-toolbar-docked'] {
+  backdrop-filter: blur(var(--fx-chrome-blur, 18px)) saturate(100%) !important;
+  -webkit-backdrop-filter: blur(var(--fx-chrome-blur, 18px)) saturate(100%) !important;
 }
 
 /* Opaque: 100% opacity, 0px blur, 100% saturate */

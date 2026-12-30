@@ -2884,7 +2884,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                         { opacity: number; blur: number }
                                       > = {
                                         transparent: { opacity: 0, blur: 0 },
-                                        translucent: { opacity: 35, blur: 2 },
+                                        blur: { opacity: 24, blur: 18 },
                                         opaque: { opacity: 100, blur: 0 },
                                         glass: { opacity: 13, blur: 18 },
                                         acrylic: { opacity: 52, blur: 28 },
@@ -2906,7 +2906,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                                     }}
                                     options={[
                                       { value: 'transparent', label: 'Transparent' },
-                                      { value: 'translucent', label: 'Translucent' },
+                                      { value: 'blur', label: 'Blur' },
                                       { value: 'opaque', label: 'Opaque' },
                                       { value: 'glass', label: 'Glass' },
                                       { value: 'acrylic', label: 'Acrylic' },
