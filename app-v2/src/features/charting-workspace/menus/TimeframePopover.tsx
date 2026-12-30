@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Star, Trash2 } from 'lucide-react';
+import { Select } from '@v2/features/common/Select';
 import type { TimeframePreset } from '../types/workspace';
 import { HEADER_TIMEFRAMES, PRESET_TIMEFRAMES } from '../state/workspaceDefaults';
 import {
@@ -211,73 +212,6 @@ export const TimeframePopover: React.FC<TimeframePopoverProps> = ({
         data-testid="timeframe-popover"
         className="fx-thin-scrollbar absolute top-full right-0 mt-1.5 z-40 w-56 max-h-[75vh] overflow-y-auto bg-surface border border-border-def rounded-xl shadow-2xl p-1.5 flex flex-col gap-2 text-left"
       >
-        {/* Custom Interval Creator */}
-        <div className="border-b border-border-sub pb-1.5">
-          {!showCustomForm ? (
-            <button
-              type="button"
-              data-testid="add-custom-timeframe-btn"
-              onClick={() => setShowCustomForm(true)}
-              className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-accent hover:bg-surface-hover transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add custom interval…</span>
-            </button>
-          ) : (
-            <div className="p-1.5 flex flex-col gap-1.5 bg-surface-elevated/60 rounded-lg border border-border-sub">
-              <div className="flex items-center gap-1">
-                <input
-                  type="number"
-                  min={1}
-                  max={1440}
-                  value={customValue}
-                  onChange={(e) => setCustomValue(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleCreateCustom();
-                    }
-                  }}
-                  aria-label="Custom interval value"
-                  className="w-16 h-7 px-2 rounded-md bg-surface border border-border-def focus:border-accent text-xs font-semibold text-txt-primary outline-none"
-                />
-                <select
-                  value={customUnit}
-                  onChange={(e) => setCustomUnit(e.target.value as TimeframeUnit)}
-                  aria-label="Custom interval unit"
-                  className="flex-1 h-7 px-1.5 rounded-md bg-surface border border-border-def focus:border-accent text-xs font-semibold text-txt-primary outline-none cursor-pointer"
-                >
-                  {CUSTOM_UNIT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  disabled={!customPreview.valid}
-                  onClick={handleCreateCustom}
-                  className="h-7 px-2.5 rounded-md bg-accent hover:bg-accent-hover disabled:opacity-45 text-txt-inverse text-[11px] font-semibold cursor-pointer disabled:cursor-not-allowed"
-                >
-                  Add
-                </button>
-              </div>
-              <div className="text-[10px] px-0.5 leading-tight">
-                {customPreview.valid ? (
-                  <span className="text-txt-muted">
-                    <span className="font-semibold text-txt-primary">{customPreview.label}</span>{' '}
-                    {customPreview.isCustom && customPreview.source
-                      ? `→ built from ${customPreview.source} data`
-                      : '→ native MT5 interval'}
-                  </span>
-                ) : (
-                  <span className="text-status-error">{customPreview.error}</span>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* Saved Custom Timeframes */}
         {customTimeframes.length > 0 && (
           <div>
@@ -310,6 +244,74 @@ export const TimeframePopover: React.FC<TimeframePopoverProps> = ({
             Days &amp; Above
           </div>
           {renderList(days)}
+        </div>
+
+        {/* Custom Interval Creator (bottom of dropdown, custom themed Select) */}
+        <div className="border-t border-border-sub pt-1.5 mt-0.5 sticky bottom-0 bg-surface">
+          {!showCustomForm ? (
+            <button
+              type="button"
+              data-testid="add-custom-timeframe-btn"
+              onClick={() => setShowCustomForm(true)}
+              className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-accent hover:bg-surface-hover transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add custom interval…</span>
+            </button>
+          ) : (
+            <div className="p-1.5 flex flex-col gap-1.5 bg-surface-elevated/60 rounded-lg border border-border-sub">
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={customValue}
+                  onChange={(e) => setCustomValue(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleCreateCustom();
+                    }
+                  }}
+                  aria-label="Custom interval value"
+                  className="w-14 h-7 px-2 rounded-md bg-surface border border-border-def focus:border-accent text-xs font-semibold text-txt-primary outline-none"
+                />
+                <div className="flex-1 min-w-0">
+                  <Select<TimeframeUnit>
+                    value={customUnit}
+                    onChange={(val) => setCustomUnit(val)}
+                    options={CUSTOM_UNIT_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                    placement="top"
+                    className="!h-7 w-full px-2 text-xs font-semibold"
+                    menuClassName="min-w-[84px]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={!customPreview.valid}
+                  onClick={handleCreateCustom}
+                  className="h-7 px-2.5 rounded-md bg-accent hover:bg-accent-hover disabled:opacity-45 text-txt-inverse text-[11px] font-semibold cursor-pointer disabled:cursor-not-allowed shrink-0"
+                >
+                  Add
+                </button>
+              </div>
+              <div className="text-[10px] px-0.5 leading-tight">
+                {customPreview.valid ? (
+                  <span className="text-txt-muted">
+                    <span className="font-semibold text-txt-primary">{customPreview.label}</span>{' '}
+                    {customPreview.isCustom && customPreview.source
+                      ? `→ built from ${customPreview.source} data`
+                      : '→ native MT5 interval'}
+                  </span>
+                ) : (
+                  <span className="text-status-error">{customPreview.error}</span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </>

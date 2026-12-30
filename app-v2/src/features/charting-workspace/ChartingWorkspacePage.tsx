@@ -1275,7 +1275,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   const isLiveStreamConnected = Boolean(appCtx?.mt5Connection?.connected) && (
     isLegacyArchitecture
       ? (isMultiChartLive ? multiStreamStatus === 'live' : singleStreamStatus === 'live')
-      : unifiedRuntime.streamStatus === 'connected'
+      : (unifiedRuntime.streamStatus === 'connected' || unifiedRuntime.streamStatus === 'live')
   );
 
   const activeIndicatorChartKey = isVelaNativeMode

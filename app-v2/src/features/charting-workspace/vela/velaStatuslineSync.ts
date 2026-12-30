@@ -1,5 +1,9 @@
+import { resolveCustomTimeframeInfo } from '../state/customTimeframes.ts';
+
 export interface VelaStatuslineLike {
   meta?: { timeframe: string; provider: string };
+  metaEl?: HTMLElement | null;
+  fit?: () => void;
   setMeta?: (timeframe: string, provider: string) => void;
   setMarketStatus?: (status: 'open' | 'closed' | 'pre' | 'post' | 'extended' | 'holiday') => void;
   marketTip?: { setContent?: (text: string) => void };
@@ -23,10 +27,27 @@ function resolveProviderLabel(rawProvider: string, brokerName: string): string {
   return rawProvider;
 }
 
+function formatCanonicalTimeframeLabel(rawTf: string): string {
+  const info = resolveCustomTimeframeInfo(rawTf);
+  return info.valid && info.canonicalId ? info.canonicalId : rawTf;
+}
+
+function applyCanonicalMetaText(
+  sl: VelaStatuslineLike,
+  timeframe: string,
+  provider: string
+): void {
+  if (!sl.metaEl) return;
+  const prov = provider ? `· ${provider.toUpperCase()} ` : '';
+  sl.metaEl.textContent = `${prov}· ${formatCanonicalTimeframeLabel(timeframe)}`;
+  sl.fit?.();
+}
+
 /**
  * Syncs a Vela ChartCell's statusline to display the real MT5 broker name instead of
- * the internal `fxfreeplay` provider id, and reflects actual live stream connectivity
- * (`open`/green "Live" only when connected, `closed`/muted "Offline" otherwise).
+ * the internal `fxfreeplay` provider id, preserves canonical lowercase/uppercase
+ * timeframe casing (e.g. `1m`, `36m`, `1h`, `D`, `W`, `M`), and reflects actual live
+ * stream connectivity (`open`/green "Live" only when connected, `closed`/muted "Offline" otherwise).
  *
  * Wraps `setMeta` and `setMarketStatus` once so Vela's async `data.ready()`,
  * `setSymbol()`, `setTimeframe()`, and `MarketStatusTracker` cannot overwrite them.
@@ -54,7 +75,9 @@ export function applyVelaStatuslineMeta(
     const origSetMeta = sl.setMeta.bind(sl);
     sl.__fxOrigSetMeta = origSetMeta;
     sl.setMeta = (timeframe: string, provider: string) => {
-      origSetMeta(timeframe, resolveProviderLabel(provider, sl.__fxBrokerName || ''));
+      const resolvedProv = resolveProviderLabel(provider, sl.__fxBrokerName || '');
+      origSetMeta(timeframe, resolvedProv);
+      applyCanonicalMetaText(sl, timeframe, resolvedProv);
     };
   }
 
@@ -71,7 +94,9 @@ export function applyVelaStatuslineMeta(
   const tf = sl.meta?.timeframe ?? cell?.timeframe ?? '';
   const currentProvider = sl.meta?.provider ?? '';
   if (tf && sl.__fxOrigSetMeta) {
-    sl.__fxOrigSetMeta(tf, resolveProviderLabel(currentProvider, cleanBroker));
+    const resolvedProv = resolveProviderLabel(currentProvider, cleanBroker);
+    sl.__fxOrigSetMeta(tf, resolvedProv);
+    applyCanonicalMetaText(sl, tf, resolvedProv);
   }
 
   if (sl.__fxOrigSetMarketStatus) {

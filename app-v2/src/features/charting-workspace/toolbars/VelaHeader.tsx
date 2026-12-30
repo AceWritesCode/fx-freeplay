@@ -25,7 +25,11 @@ import {
   loadFavoriteTimeframes,
   saveFavoriteTimeframes,
 } from '../menus/TimeframePopover';
-import { loadCustomTimeframes, saveCustomTimeframes } from '../state/customTimeframes';
+import {
+  loadCustomTimeframes,
+  resolveCustomTimeframeInfo,
+  saveCustomTimeframes,
+} from '../state/customTimeframes';
 import {
   IndicatorsQuickMenu,
   type IndicatorsOpenOptions,
@@ -160,13 +164,36 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
     });
   };
 
-  const allSelectableTimeframes = [
-    ...PRESET_TIMEFRAMES,
-    ...customTimeframes.map((tf) => ({ label: tf, value: tf, group: 'custom' as const })),
-  ];
-  const visibleTimeframes = allSelectableTimeframes.filter(
-    (tf) => favoriteTimeframes.includes(tf.value) || tf.value === activeTimeframe
-  );
+  const getTimeframeSortMs = (tf: string): number => {
+    const info = resolveCustomTimeframeInfo(tf);
+    if (info.durationMs && info.durationMs > 0) return info.durationMs;
+    const val = info.value ?? 1;
+    if (info.unit === 'm') return val * 60_000;
+    if (info.unit === 'h') return val * 3_600_000;
+    if (info.unit === 'D') return val * 86_400_000;
+    if (info.unit === 'W') return val * 7 * 86_400_000;
+    if (info.unit === 'M') return val * 30 * 86_400_000;
+    return Number.MAX_SAFE_INTEGER;
+  };
+
+  const allSelectableByValue = new Map<string, { label: string; value: string; group: 'minutes' | 'hours' | 'days' | 'custom' }>();
+  for (const tf of PRESET_TIMEFRAMES) {
+    allSelectableByValue.set(tf.value, tf);
+  }
+  for (const tf of customTimeframes) {
+    if (!allSelectableByValue.has(tf)) {
+      allSelectableByValue.set(tf, { label: tf, value: tf, group: 'custom' });
+    }
+  }
+  // Ensure the active timeframe always appears temporarily even if it's an unsaved custom interval
+  if (activeTimeframe && !allSelectableByValue.has(activeTimeframe)) {
+    const activeInfo = resolveCustomTimeframeInfo(activeTimeframe);
+    const label = activeInfo.canonicalId || activeTimeframe;
+    allSelectableByValue.set(activeTimeframe, { label, value: activeTimeframe, group: 'custom' });
+  }
+  const visibleTimeframes = Array.from(allSelectableByValue.values())
+    .filter((tf) => favoriteTimeframes.includes(tf.value) || tf.value === activeTimeframe)
+    .sort((a, b) => getTimeframeSortMs(a.value) - getTimeframeSortMs(b.value));
   const visibleChartStyles = CHART_STYLES.filter(
     (opt) => favoriteChartStyles.includes(opt.value) || opt.value === activeChartStyle
   );
