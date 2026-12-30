@@ -89,10 +89,10 @@ export const CaptureButton: React.FC<CaptureButtonProps> = ({
         aria-expanded={isOpen}
         aria-haspopup="true"
         title="Capture & Recording (Screenshot, Video, GIF)"
-        className={`p-2 rounded-lg transition-all cursor-pointer border ${
+        className={`h-8 w-8 rounded-lg flex items-center justify-center transition-all cursor-pointer border ${
           isOpen
             ? 'bg-surface-hover text-accent border-accent/40 shadow-sm'
-            : 'bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary border-border-sub'
+            : 'bg-app-bg/60 hover:bg-surface-hover text-txt-muted hover:text-txt-primary border-border-sub hover:border-border-def'
         }`}
       >
         <CameraTvIcon className="w-[18px] h-[18px]" />

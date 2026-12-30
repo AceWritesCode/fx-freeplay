@@ -318,7 +318,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             className={`h-8 px-2 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
               isReplayMode
                 ? 'bg-accent-muted border-accent text-accent'
-                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                : 'bg-app-bg/60 border-border-sub hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
             }`}
             title={isReplayMode ? 'Exit Bar Replay' : 'Bar Replay'}
           >
@@ -340,7 +340,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             className={`h-8 px-2 rounded-lg border flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer ${
               openMenu === 'layout'
                 ? 'bg-accent-muted border-accent text-accent'
-                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                : 'bg-app-bg/60 border-border-sub hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
             }`}
             title="Select Layout & Chart Sync"
           >
@@ -371,7 +371,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
         <button
           type="button"
           onClick={onOpenDataManagement}
-          className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+          className="h-8 w-8 rounded-lg border border-border-sub bg-app-bg/60 hover:border-border-def hover:bg-surface-hover text-txt-muted hover:text-txt-primary flex items-center justify-center transition-colors cursor-pointer"
           title="Storage & Data Management"
         >
           <DatabaseTvIcon className="w-[18px] h-[18px]" />
@@ -381,7 +381,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenAccountSettings}
-            className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+            className="h-8 w-8 rounded-lg border border-border-sub bg-app-bg/60 hover:border-border-def hover:bg-surface-hover text-txt-muted hover:text-txt-primary flex items-center justify-center transition-colors cursor-pointer"
             title="MT5 Account Management"
           >
             <AccountTvIcon className="w-[18px] h-[18px]" />
@@ -391,7 +391,7 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
         <button
           type="button"
           onClick={onOpenSettings}
-          className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+          className="h-8 w-8 rounded-lg border border-border-sub bg-app-bg/60 hover:border-border-def hover:bg-surface-hover text-txt-muted hover:text-txt-primary flex items-center justify-center transition-colors cursor-pointer"
           title="Chart Settings"
         >
           <SettingsTvIcon className="w-[18px] h-[18px]" />
