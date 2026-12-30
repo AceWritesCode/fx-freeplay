@@ -17,10 +17,14 @@ import {
   Pause,
   RefreshCw,
   RotateCcw,
+  Scissors,
   Search,
   Settings,
   SkipBack,
   SkipForward,
+  ChevronsLeft,
+  ChevronsRight,
+  Square,
   Star,
   TrendingUp,
   Undo2,
@@ -71,6 +75,9 @@ export interface RadialQuickMenuProps {
   onToggleReplayPlayPause: () => void;
   onReplayStepForward: () => void;
   onReplayStepBackward: () => void;
+  onReplayGoToStart: () => void;
+  onReplayGoToEnd: () => void;
+  onReplaySelectCutPoint: () => void;
   onToggleMagnet: () => void;
   onToggleStayInDrawingMode: () => void;
   onToggleLockDrawings: () => void;
@@ -314,15 +321,27 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
           };
 
         case 'replay':
+          if (!props.isReplayMode) {
+            return {
+              id: cat.id,
+              label: 'Replay',
+              subLabel: 'Start Bar Replay',
+              Icon: Play,
+              onSelect: () => propsRef.current.onToggleReplayMode(),
+            };
+          }
           return {
             id: cat.id,
             label: 'Replay',
             Icon: props.isReplayPlaying ? Pause : Play,
             children: [
-              { id: 'rep_toggle', label: props.isReplayMode ? 'Exit' : 'Start', subLabel: props.isReplayMode ? 'Exit Replay Mode' : 'Enter Replay Mode', Icon: Play, isActive: props.isReplayMode, onSelect: () => propsRef.current.onToggleReplayMode() },
-              { id: 'rep_play', label: props.isReplayPlaying ? 'Pause' : 'Play', subLabel: 'Play / Pause Replay', Icon: props.isReplayPlaying ? Pause : Play, isActive: props.isReplayPlaying, onSelect: () => propsRef.current.onToggleReplayPlayPause() },
+              { id: 'rep_start', label: 'Start', subLabel: 'Go to Start', Icon: ChevronsLeft, onSelect: () => propsRef.current.onReplayGoToStart() },
               { id: 'rep_back', label: 'Back', subLabel: 'Step Backward', Icon: SkipBack, onSelect: () => propsRef.current.onReplayStepBackward() },
+              { id: 'rep_play', label: props.isReplayPlaying ? 'Pause' : 'Play', subLabel: props.isReplayPlaying ? 'Pause Replay' : 'Play Replay', Icon: props.isReplayPlaying ? Pause : Play, isActive: props.isReplayPlaying, onSelect: () => propsRef.current.onToggleReplayPlayPause() },
               { id: 'rep_fwd', label: 'Next', subLabel: 'Step Forward', Icon: SkipForward, onSelect: () => propsRef.current.onReplayStepForward() },
+              { id: 'rep_end', label: 'End', subLabel: 'Go to End (Live)', Icon: ChevronsRight, onSelect: () => propsRef.current.onReplayGoToEnd() },
+              { id: 'rep_cut', label: 'Cut', subLabel: 'Select Cut Point', Icon: Scissors, onSelect: () => propsRef.current.onReplaySelectCutPoint() },
+              { id: 'rep_exit', label: 'Exit', subLabel: 'Exit Replay Mode', Icon: Square, onSelect: () => propsRef.current.onToggleReplayMode() },
             ],
           };
 
@@ -593,7 +612,9 @@ export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
       ? 'Slide out →'
       : hoveredR2.subLabel || 'Release'
     : activeParent
-    ? 'Slide out →'
+    ? activeParent.children
+      ? 'Slide out →'
+      : activeParent.subLabel || 'Release'
     : 'Release to cancel';
 
   const shellPct = Math.max(70, Math.min(98, Math.round(config.opacity * 100)));

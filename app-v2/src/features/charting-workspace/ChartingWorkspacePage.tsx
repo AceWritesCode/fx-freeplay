@@ -2232,6 +2232,18 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
           if (!ws.isReplayMode) return;
           void handleReplayStepBackward();
         }}
+        onReplayGoToStart={() => {
+          if (!ws.isReplayMode || replayMinTimestamp === null) return;
+          void handleReplayStart(replayMinTimestamp);
+        }}
+        onReplayGoToEnd={() => {
+          if (!ws.isReplayMode) return;
+          void handleReplayStop();
+        }}
+        onReplaySelectCutPoint={() => {
+          if (!ws.isReplayMode) return;
+          ws.setIsSelectingCutPoint(true);
+        }}
         onToggleMagnet={() => {
           ws.setMagnetMode((prev) =>
             prev === 'normal' ? 'weak' : prev === 'weak' ? 'strong' : 'normal'
