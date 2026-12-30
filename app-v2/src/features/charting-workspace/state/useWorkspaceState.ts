@@ -2512,12 +2512,14 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
+        e.stopPropagation();
         openSymbolSearch('chart', e.key.toUpperCase());
         return;
       }
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[0-9]$/.test(e.key)) {
         e.preventDefault();
+        e.stopPropagation();
         openTimeframeSearch(e.key);
         return;
       }
