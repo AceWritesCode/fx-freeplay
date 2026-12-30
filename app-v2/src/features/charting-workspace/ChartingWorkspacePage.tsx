@@ -699,6 +699,21 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         hexToLum(getComputedStyle(root).getPropertyValue('--bg-surface')) ??
         (isDarkMode ? 0.12 : 0.96);
 
+      // Keep solid popovers/dropdowns nested inside glass chrome using the panel surface's true contrast
+      const panelIsDark = surfaceLum < 0.5;
+      root.style.setProperty(
+        '--fx-panel-fg',
+        ws.chartSettings.customPalette?.textPrimary ?? (panelIsDark ? '#f8fafc' : '#0f172a')
+      );
+      root.style.setProperty(
+        '--fx-panel-secondary',
+        ws.chartSettings.customPalette?.textSecondary ?? (panelIsDark ? '#cbd5e1' : '#334155')
+      );
+      root.style.setProperty(
+        '--fx-panel-muted',
+        ws.chartSettings.customPalette?.textMuted ?? (panelIsDark ? '#94a3b8' : '#64748b')
+      );
+
       const fallbackLum = isDarkMode ? 0.2 : 0.9;
       const edges = fullAppBgMedia.edges ?? {
         top: fallbackLum,
@@ -728,6 +743,9 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       delete root.dataset.fxChromeEffect;
       root.style.removeProperty('--fx-chrome-opacity');
       root.style.removeProperty('--fx-chrome-blur');
+      root.style.removeProperty('--fx-panel-fg');
+      root.style.removeProperty('--fx-panel-secondary');
+      root.style.removeProperty('--fx-panel-muted');
       for (const name of ['top', 'left', 'right', 'bottom'] as const) {
         root.style.removeProperty(`--fx-edge-fg-${name}`);
         root.style.removeProperty(`--fx-edge-muted-${name}`);

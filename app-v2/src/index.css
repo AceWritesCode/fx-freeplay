@@ -398,6 +398,21 @@ div:has(> .vela-pc-btn[data-role='collapse'].vela-pc-on):hover {
   filter: var(--fx-edge-shadow-bottom, none);
 }
 
+/* Restore solid panel text/icon contrast inside popovers, dropdowns, menus, and solid pills
+   nested within translucent glass chrome so text is never white-on-white or dark-on-dark. */
+:root[data-fx-full-media-bg='true'] :is([data-app-titlebar='true'], header, footer, [data-testid='vela-drawing-toolbar'], [data-workspace-sidebar='true'], [data-testid='replay-toolbar-docked']) :is(.bg-surface, .bg-modal-bg, .bg-surface-elevated, [role='menu'], [role='listbox'], [role='dialog']) {
+  --text-primary: var(--fx-panel-fg, #0f172a);
+  --text-secondary: var(--fx-panel-secondary, #334155);
+  --text-muted: var(--fx-panel-muted, #64748b);
+  --color-txt-primary: var(--fx-panel-fg, #0f172a);
+  --color-txt-secondary: var(--fx-panel-secondary, #334155);
+  --color-txt-muted: var(--fx-panel-muted, #64748b);
+  color: var(--fx-panel-fg, #0f172a) !important;
+}
+:root[data-fx-full-media-bg='true'] :is([data-app-titlebar='true'], header, footer, [data-testid='vela-drawing-toolbar'], [data-workspace-sidebar='true'], [data-testid='replay-toolbar-docked']) :is(.bg-surface, .bg-modal-bg, .bg-surface-elevated, [role='menu'], [role='listbox'], [role='dialog']) svg {
+  filter: none;
+}
+
 /* Suppress browser focus ring on chart canvases and chart viewport hosts so holding modifier
    keys (e.g. Ctrl for snapping during drawing) does not produce focus-visible outline artifacts.
    Scoped strictly to charting surfaces to preserve keyboard accessibility indicators across the app. */
