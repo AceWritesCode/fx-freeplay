@@ -311,18 +311,21 @@ export const ReplayToolbar: React.FC<ReplayToolbarProps> = ({
         const nextX = Math.max(8, Math.min(maxX, origin.origX + dx));
         const nextY = Math.max(8, Math.min(maxY, origin.origY + dy));
 
-        // Snap zone: stable viewport threshold near bottom footer (no layout-shift flicker)
-        const footerTopApprox = window.innerHeight - 36;
-        const dockThresholdY = footerTopApprox - 38;
+        // Snap zone: matches the bottom edge of the chart viewport container
+        const dockThresholdY = pRect ? pRect.bottom - 38 : window.innerHeight - 74;
         const shouldDock = mv.clientY >= dockThresholdY;
         origin.docking = shouldDock;
         onDockPreviewChange?.(shouldDock);
         onChangePosition({ x: nextX, y: nextY });
       };
 
+      const prevCursor = document.body.style.cursor;
+      document.body.style.cursor = 'grabbing';
+
       const handleUp = () => {
         const origin = dragOriginRef.current;
         dragOriginRef.current = null;
+        document.body.style.cursor = prevCursor;
         onDockPreviewChange?.(false);
         window.removeEventListener('mousemove', handleMove);
         window.removeEventListener('mouseup', handleUp);
@@ -337,45 +340,69 @@ export const ReplayToolbar: React.FC<ReplayToolbarProps> = ({
     [containerEl, onChangePosition, onDockChange, onDockPreviewChange, position.x, position.y]
   );
 
-  // Docked drag upward to undock into floating toolbar seamlessly
+  // Docked drag upward to undock into floating toolbar while keeping it attached to cursor until released
   const handleDockedGripDown = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       e.preventDefault();
       e.stopPropagation();
-      const startX = e.clientX;
       const startY = e.clientY;
+      const gripRect = e.currentTarget.getBoundingClientRect();
+      const grabOffsetX = Math.max(4, Math.min(22, e.clientX - gripRect.left));
+      const grabOffsetY = 19;
       let undocked = false;
+      let shouldDockOnRelease = false;
+      const prevCursor = document.body.style.cursor;
+      document.body.style.cursor = 'grabbing';
+
+      const computeFloatingPos = (clientX: number, clientY: number) => {
+        const pRect = containerEl?.getBoundingClientRect();
+        const floatingEl = document.querySelector<HTMLElement>('[data-testid="replay-toolbar-floating"]');
+        const eRect = floatingEl?.getBoundingClientRect();
+        const tbWidth = eRect && eRect.width > 0 ? eRect.width : Math.min(680, pRect ? pRect.width - 16 : 680);
+        const tbHeight = eRect && eRect.height > 0 ? eRect.height : 40;
+        const maxX = pRect ? Math.max(8, pRect.width - tbWidth - 8) : 9999;
+        const maxY = pRect ? Math.max(8, pRect.height - tbHeight - 8) : 9999;
+        const nextX = pRect
+          ? Math.max(8, Math.min(maxX, clientX - pRect.left - (grabOffsetX + 4)))
+          : Math.max(8, clientX - (grabOffsetX + 4));
+        const nextY = pRect
+          ? Math.max(8, Math.min(maxY, clientY - pRect.top - grabOffsetY))
+          : Math.max(8, clientY - grabOffsetY);
+        const dockThresholdY = pRect ? pRect.bottom - 38 : window.innerHeight - 74;
+        return { nextX, nextY, shouldDock: clientY >= dockThresholdY };
+      };
 
       const handleMove = (mv: MouseEvent) => {
-        const dy = startY - mv.clientY;
-        if (!undocked && dy >= 20) {
+        if (!undocked) {
+          const dy = startY - mv.clientY;
+          if (dy < 20) return;
           undocked = true;
-          const pRect = containerEl?.getBoundingClientRect();
-          const estWidth = Math.min(680, pRect ? pRect.width - 16 : 680);
-          const nextX = pRect
-            ? Math.max(8, Math.min(pRect.width - estWidth - 8, mv.clientX - pRect.left - 24))
-            : Math.max(8, mv.clientX - 24);
-          const nextY = pRect
-            ? Math.max(8, Math.min(pRect.height - 46, mv.clientY - pRect.top - 18))
-            : Math.max(8, mv.clientY - 18);
+          const { nextX, nextY } = computeFloatingPos(mv.clientX, mv.clientY);
+          shouldDockOnRelease = false;
           onDockChange(false, { x: nextX, y: nextY });
-          window.removeEventListener('mousemove', handleMove);
-          window.removeEventListener('mouseup', handleUp);
-        } else if (Math.abs(mv.clientX - startX) > 400) {
-          window.removeEventListener('mousemove', handleMove);
-          window.removeEventListener('mouseup', handleUp);
+          onDockPreviewChange?.(false);
+          return;
         }
+        const { nextX, nextY, shouldDock } = computeFloatingPos(mv.clientX, mv.clientY);
+        shouldDockOnRelease = shouldDock;
+        onDockPreviewChange?.(shouldDock);
+        onChangePosition({ x: nextX, y: nextY });
       };
 
       const handleUp = () => {
+        document.body.style.cursor = prevCursor;
+        onDockPreviewChange?.(false);
         window.removeEventListener('mousemove', handleMove);
         window.removeEventListener('mouseup', handleUp);
+        if (undocked && shouldDockOnRelease) {
+          onDockChange(true);
+        }
       };
 
       window.addEventListener('mousemove', handleMove);
       window.addEventListener('mouseup', handleUp);
     },
-    [containerEl, onDockChange]
+    [containerEl, onChangePosition, onDockChange, onDockPreviewChange]
   );
 
   const isDocked = variant === 'docked';
