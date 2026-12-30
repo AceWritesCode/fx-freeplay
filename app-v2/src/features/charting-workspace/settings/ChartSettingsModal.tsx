@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Compass,
   Crosshair,
   GripHorizontal,
   HelpCircle,
@@ -28,6 +29,7 @@ import {
 } from 'lucide-react';
 import { AccountSettingsTab } from './AccountSettingsTab';
 import { ShortcutsSettingsTab } from './ShortcutsSettingsTab';
+import { QuickMenuSettingsTab } from './QuickMenuSettingsTab';
 import { SETTINGS_SEARCH_INDEX } from './settingsSearchIndex';
 import type { ChartConfig } from '@luxalgo/vela';
 import { Select } from '@v2/features/common/Select';
@@ -151,6 +153,7 @@ const TABS: Array<{
   { id: 'Timezone', label: 'Timezone', Icon: Clock },
   { id: 'Replay', label: 'Replay', Icon: Play },
   { id: 'Shortcuts', label: 'Shortcuts', Icon: Keyboard },
+  { id: 'QuickMenu', label: 'Quick Menu', Icon: Compass },
   { id: 'Capture', label: 'Capture & Recording', Icon: Camera },
   { id: 'Account', label: 'Account', Icon: UserCog },
   { id: 'Advanced', label: 'Advanced', Icon: Settings2 },
@@ -4283,6 +4286,8 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
               )}
 
               {activeTab === 'Shortcuts' && <ShortcutsSettingsTab favoriteTools={favoriteTools} />}
+
+              {activeTab === 'QuickMenu' && <QuickMenuSettingsTab />}
 
               {activeTab === 'Capture' && (
                 <CaptureSettingsTab

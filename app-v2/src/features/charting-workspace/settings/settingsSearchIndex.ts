@@ -73,6 +73,9 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // Shortcuts
   { tab: 'Shortcuts', tabLabel: 'Shortcuts', section: 'Shortcuts', label: 'Keyboard Shortcuts', keywords: 'hotkeys keybindings undo redo trendline symbol search' },
 
+  // Quick Menu
+  { tab: 'QuickMenu', tabLabel: 'Quick Menu', section: 'Quick Menu', label: 'Radial Quick Navigation Menu', keywords: 'radial pie wheel hold left click navigate timeframe tools symbols' },
+
   // Capture
   { tab: 'Capture', tabLabel: 'Capture & Recording', section: 'Capture', label: 'Screenshot & Video Recording', keywords: 'gif countdown directory folder' },
 

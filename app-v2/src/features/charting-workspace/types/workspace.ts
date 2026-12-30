@@ -191,6 +191,7 @@ export type ChartSettingsTab =
   | 'Timezone'
   | 'Replay'
   | 'Shortcuts'
+  | 'QuickMenu'
   | 'Capture'
   | 'Account'
   | 'Advanced';

@@ -30,6 +30,7 @@ import {
 } from './modals/AccountMismatchModal';
 import { SymbolSearchModal } from './modals/SymbolSearchModal';
 import { TimeframeSearchModal } from './modals/TimeframeSearchModal';
+import { RadialQuickMenu } from './quick-menu/RadialQuickMenu';
 import type { IndicatorHandle } from '@luxalgo/vela';
 import { IndicatorsModal, type IndicatorsModalTab } from '../pine-script/IndicatorsModal';
 import { IndicatorSettingsModal } from '../pine-script/IndicatorSettingsModal';
@@ -2155,6 +2156,95 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
           });
         }}
         onClose={() => ws.setActiveModal(null)}
+      />
+
+      <RadialQuickMenu
+        disabled={Boolean(
+          ws.activeModal ||
+            isIndicatorsOpen ||
+            ws.isSelectingCutPoint ||
+            ws.activeTool
+        )}
+        activeSymbol={
+          isVelaNativeMode && nativeActiveCell?.symbol
+            ? nativeActiveCell.symbol
+            : ws.activeSlot.symbol
+        }
+        activeTimeframe={
+          isVelaNativeMode && nativeActiveCell?.timeframe
+            ? nativeActiveCell.timeframe
+            : ws.activeSlot.timeframe
+        }
+        favoriteTools={ws.favoriteTools}
+        allTools={VELA_DRAWING_TOOLS}
+        watchlistSymbols={ws.watchlistSymbols}
+        isReplayMode={ws.isReplayMode}
+        isReplayPlaying={ws.isReplayPlaying}
+        drawingsLocked={ws.drawingsLocked}
+        drawingsHidden={ws.drawingsHidden}
+        stayInDrawingMode={ws.stayInDrawingMode}
+        magnetMode={ws.magnetMode}
+        showFavoritesBar={ws.showFavoritesBar}
+        onSelectTimeframe={(tf) => {
+          void ws.handleSelectTimeframe(tf);
+        }}
+        onSelectTool={(group, toolId) => {
+          ws.handleSelectTool(group, toolId);
+        }}
+        onSelectCursor={() => {
+          ws.handleSelectCursor('cross');
+        }}
+        onSelectSymbol={(sym) => {
+          void ws.handleSelectWatchlistSymbol(sym);
+        }}
+        onOpenSymbolSearch={() => ws.openSymbolSearch('chart', '')}
+        onToggleWatchlist={() => ws.handleToggleRightTab('watchlist')}
+        onToggleObjectTree={() => ws.handleToggleRightTab('objectTree')}
+        onToggleFavoritesBar={() => ws.setShowFavoritesBar((prev) => !prev)}
+        onOpenIndicators={() => {
+          setIndicatorsInitialTab('builtin');
+          setIndicatorsShowSaveTemplate(false);
+          setIsIndicatorsOpen(true);
+        }}
+        onOpenSettings={() => ws.setActiveModal('settings')}
+        onToggleReplayMode={() => {
+          if (ws.isReplayMode) {
+            void handleReplayStop();
+          } else {
+            ws.setIsReplayMode(true);
+            ws.setIsSelectingCutPoint(true);
+            ws.setReplayAutoShift(true);
+          }
+        }}
+        onToggleReplayPlayPause={() => {
+          if (!ws.isReplayMode) return;
+          if (ws.isReplayPlaying) {
+            handleReplayPause();
+          } else {
+            handleReplayPlay(ws.replaySpeed);
+          }
+        }}
+        onReplayStepForward={() => {
+          if (!ws.isReplayMode) return;
+          handleReplayStep();
+        }}
+        onReplayStepBackward={() => {
+          if (!ws.isReplayMode) return;
+          void handleReplayStepBackward();
+        }}
+        onToggleMagnet={() => {
+          ws.setMagnetMode((prev) =>
+            prev === 'normal' ? 'weak' : prev === 'weak' ? 'strong' : 'normal'
+          );
+        }}
+        onToggleStayInDrawingMode={() => ws.setStayInDrawingMode((prev) => !prev)}
+        onToggleLockDrawings={ws.handleToggleLockDrawings}
+        onToggleHideDrawings={ws.handleToggleHideDrawings}
+        onUndo={() => ws.handleUndo()}
+        onRedo={() => ws.handleRedo()}
+        onResetView={() => ws.resetAllChartsView(undefined, false)}
+        onRefreshChart={() => void ws.handleRefreshChart()}
+        onTakeScreenshot={() => void screenshotCoordinator.executeScreenshot()}
       />
 
       <DataManagementModal

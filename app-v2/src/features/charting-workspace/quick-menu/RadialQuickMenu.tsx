@@ -1,0 +1,811 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Camera,
+  ChevronRight,
+  Clock,
+  Crosshair,
+  Eye,
+  EyeOff,
+  FolderTree,
+  Layers,
+  List,
+  Lock,
+  Magnet,
+  PenTool,
+  Play,
+  Pause,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings,
+  SkipBack,
+  SkipForward,
+  Star,
+  TrendingUp,
+  Undo2,
+  Redo2,
+  Unlock,
+  Zap,
+  Pin,
+} from 'lucide-react';
+import {
+  clampRadialCenter,
+  computeChildArcSlices,
+  computeRing1Slices,
+  describeAnnularWedge,
+  describeOuterArc,
+  isAngleInArc,
+  loadRadialMenuConfig,
+  pointerToPolar,
+  polarToCartesian,
+  subscribeRadialMenuConfig,
+  type RadialCategoryId,
+  type RadialMenuConfig,
+} from './radialMenuConfig';
+
+export interface RadialQuickMenuProps {
+  disabled?: boolean;
+  activeSymbol: string | null;
+  activeTimeframe: string | null;
+  favoriteTools: readonly string[];
+  allTools: readonly { readonly id: string; readonly name: string; readonly group: string }[];
+  watchlistSymbols: readonly { readonly symbol: string }[];
+  isReplayMode: boolean;
+  isReplayPlaying: boolean;
+  drawingsLocked: boolean;
+  drawingsHidden: boolean;
+  stayInDrawingMode: boolean;
+  magnetMode: 'normal' | 'weak' | 'strong';
+  showFavoritesBar: boolean;
+  onSelectTimeframe: (tf: string) => void;
+  onSelectTool: (group: string, toolId: string) => void;
+  onSelectCursor: () => void;
+  onSelectSymbol: (symbol: string) => void;
+  onOpenSymbolSearch: () => void;
+  onToggleWatchlist: () => void;
+  onToggleObjectTree: () => void;
+  onToggleFavoritesBar: () => void;
+  onOpenIndicators: () => void;
+  onOpenSettings: () => void;
+  onToggleReplayMode: () => void;
+  onToggleReplayPlayPause: () => void;
+  onReplayStepForward: () => void;
+  onReplayStepBackward: () => void;
+  onToggleMagnet: () => void;
+  onToggleStayInDrawingMode: () => void;
+  onToggleLockDrawings: () => void;
+  onToggleHideDrawings: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onResetView: () => void;
+  onRefreshChart: () => void;
+  onTakeScreenshot: () => void;
+}
+
+interface RadialActionItem {
+  readonly id: string;
+  readonly label: string;
+  readonly subLabel?: string;
+  readonly isActive?: boolean;
+  readonly Icon?: React.FC<{ className?: string }>;
+  readonly children?: readonly RadialActionItem[];
+  readonly onSelect?: () => void;
+}
+
+const STANDARD_TIMEFRAMES = ['1m', '5m', '15m', '30m', '1h', '4h', 'D', 'W', 'M'] as const;
+const MAX_RING2_SYMBOLS = 8;
+const MAX_RING3_SYMBOLS = 12;
+const MOVE_CANCEL_PX = 8;
+
+const CATEGORY_ICONS: Record<RadialCategoryId, React.FC<{ className?: string }>> = {
+  timeframes: Clock,
+  favTools: PenTool,
+  symbols: TrendingUp,
+  panels: Layers,
+  replay: Play,
+  drawings: Magnet,
+  actions: Zap,
+};
+
+function shortToolLabel(name: string): string {
+  const map: Record<string, string> = {
+    'Horizontal Line': 'H-Line',
+    'Horizontal Ray': 'H-Ray',
+    'Vertical Line': 'V-Line',
+    'Trend Line': 'Trend',
+    'Fib Retracement': 'Fib',
+    'Parallel Channel': 'Channel',
+    'Long Position': 'Long',
+    'Short Position': 'Short',
+    'Rectangle': 'Box',
+  };
+  return map[name] ?? (name.length > 9 ? `${name.slice(0, 8)}…` : name);
+}
+
+function isChartCanvasTarget(target: EventTarget | null): boolean {
+  if (!target || !(target instanceof Element)) return false;
+  if (target.closest('button, input, textarea, select, [role="dialog"], [role="menu"], .vela-floating-toolbar__widget-wrapper')) {
+    return false;
+  }
+  return Boolean(
+    target.closest(
+      '[data-testid="vela-chart-container"], [data-testid="vela-native-multichart-viewport"], [data-chart-slot], .vela-cell'
+    )
+  );
+}
+
+export const RadialQuickMenu: React.FC<RadialQuickMenuProps> = (props) => {
+  const [config, setConfig] = useState<RadialMenuConfig>(() => loadRadialMenuConfig());
+  const [openState, setOpenState] = useState<{
+    cx: number;
+    cy: number;
+  } | null>(null);
+  const [hoveredRing1, setHoveredRing1] = useState<number | null>(null);
+  const [hoveredRing2, setHoveredRing2] = useState<number | null>(null);
+  const [hoveredRing3, setHoveredRing3] = useState<number | null>(null);
+
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const configRef = useRef(config);
+  configRef.current = config;
+
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number; button: number } | null>(null);
+  const suppressContextMenuRef = useRef(false);
+  const openStateRef = useRef<{ cx: number; cy: number } | null>(null);
+  openStateRef.current = openState;
+
+  const activeHoverRef = useRef<{
+    ring1: number | null;
+    ring2: number | null;
+    ring3: number | null;
+  }>({ ring1: null, ring2: null, ring3: null });
+
+  useEffect(() => {
+    return subscribeRadialMenuConfig(() => {
+      setConfig(loadRadialMenuConfig());
+    });
+  }, []);
+
+  const scale = config.radiusScale;
+  const R_CENTER = Math.round(58 * scale);
+  const R1_INNER = Math.round(62 * scale);
+  const R1_OUTER = Math.round(126 * scale);
+  const R2_INNER = Math.round(132 * scale);
+  const R2_OUTER = Math.round(196 * scale);
+  const R3_INNER = Math.round(202 * scale);
+  const R3_OUTER = Math.round(266 * scale);
+  const SVG_SIZE = (R3_OUTER + 18) * 2;
+  const SVG_MID = SVG_SIZE / 2;
+
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }, []);
+
+  const closeMenu = useCallback(() => {
+    clearHoldTimer();
+    pressOriginRef.current = null;
+    setOpenState(null);
+    setHoveredRing1(null);
+    setHoveredRing2(null);
+    setHoveredRing3(null);
+    activeHoverRef.current = { ring1: null, ring2: null, ring3: null };
+  }, [clearHoldTimer]);
+
+  // Build dynamic Ring 1 categories & Ring 2 / Ring 3 items from current workspace state.
+  const menuItems = useMemo(() => {
+    const enabledCats = config.categories.filter((c) => c.enabled);
+    const toolById = new Map(props.allTools.map((t) => [t.id, t]));
+
+    return enabledCats.map((cat): RadialActionItem => {
+      switch (cat.id) {
+        case 'timeframes':
+          return {
+            id: cat.id,
+            label: 'Timeframes',
+            Icon: CATEGORY_ICONS.timeframes,
+            children: STANDARD_TIMEFRAMES.map((tf) => ({
+              id: `tf_${tf}`,
+              label: tf,
+              subLabel: `Switch to ${tf}`,
+              isActive: props.activeTimeframe === tf,
+              onSelect: () => propsRef.current.onSelectTimeframe(tf),
+            })),
+          };
+
+        case 'favTools': {
+          const favItems: RadialActionItem[] = [
+            {
+              id: 'tool_cursor',
+              label: 'Cursor',
+              subLabel: 'Crosshair / Select',
+              Icon: Crosshair,
+              onSelect: () => propsRef.current.onSelectCursor(),
+            },
+          ];
+          for (const id of props.favoriteTools.slice(0, 10)) {
+            const meta = toolById.get(id);
+            if (!meta) continue;
+            favItems.push({
+              id: `tool_${meta.id}`,
+              label: shortToolLabel(meta.name),
+              subLabel: meta.name,
+              Icon: Star,
+              onSelect: () => propsRef.current.onSelectTool(meta.group, meta.id),
+            });
+          }
+          return {
+            id: cat.id,
+            label: 'Fav Tools',
+            Icon: CATEGORY_ICONS.favTools,
+            children: favItems,
+          };
+        }
+
+        case 'symbols': {
+          const wl = props.watchlistSymbols.map((w) => w.symbol).filter(Boolean);
+          const primary = wl.slice(0, MAX_RING2_SYMBOLS);
+          const overflow = wl.slice(MAX_RING2_SYMBOLS, MAX_RING2_SYMBOLS + MAX_RING3_SYMBOLS);
+
+          const symItems: RadialActionItem[] = primary.map((sym) => ({
+            id: `sym_${sym}`,
+            label: sym.length > 8 ? sym.slice(0, 7) + '…' : sym,
+            subLabel: sym,
+            isActive: props.activeSymbol === sym,
+            onSelect: () => propsRef.current.onSelectSymbol(sym),
+          }));
+
+          if (overflow.length > 0) {
+            symItems.push({
+              id: 'sym_more',
+              label: 'More',
+              subLabel: `${overflow.length} more symbols`,
+              Icon: ChevronRight,
+              children: [
+                ...overflow.map((sym) => ({
+                  id: `sym_${sym}`,
+                  label: sym.length > 8 ? sym.slice(0, 7) + '…' : sym,
+                  subLabel: sym,
+                  isActive: props.activeSymbol === sym,
+                  onSelect: () => propsRef.current.onSelectSymbol(sym),
+                })),
+                {
+                  id: 'sym_search',
+                  label: 'Search',
+                  subLabel: 'Open Symbol Search',
+                  Icon: Search,
+                  onSelect: () => propsRef.current.onOpenSymbolSearch(),
+                },
+              ],
+            });
+          } else {
+            symItems.push({
+              id: 'sym_search',
+              label: 'Search',
+              subLabel: 'Open Symbol Search',
+              Icon: Search,
+              onSelect: () => propsRef.current.onOpenSymbolSearch(),
+            });
+          }
+
+          return {
+            id: cat.id,
+            label: 'Symbols',
+            Icon: CATEGORY_ICONS.symbols,
+            children: symItems,
+          };
+        }
+
+        case 'panels':
+          return {
+            id: cat.id,
+            label: 'Panels',
+            Icon: CATEGORY_ICONS.panels,
+            children: [
+              { id: 'panel_watchlist', label: 'Watch', subLabel: 'Toggle Watchlist', Icon: List, onSelect: () => propsRef.current.onToggleWatchlist() },
+              { id: 'panel_objects', label: 'Objects', subLabel: 'Toggle Object Tree', Icon: FolderTree, onSelect: () => propsRef.current.onToggleObjectTree() },
+              { id: 'panel_favbar', label: 'Fav Bar', subLabel: 'Toggle Favorites Bar', Icon: Star, isActive: props.showFavoritesBar, onSelect: () => propsRef.current.onToggleFavoritesBar() },
+              { id: 'panel_ind', label: 'Indicators', subLabel: 'Open Indicators', Icon: TrendingUp, onSelect: () => propsRef.current.onOpenIndicators() },
+              { id: 'panel_settings', label: 'Settings', subLabel: 'Open Chart Settings', Icon: Settings, onSelect: () => propsRef.current.onOpenSettings() },
+            ],
+          };
+
+        case 'replay':
+          return {
+            id: cat.id,
+            label: 'Replay',
+            Icon: props.isReplayPlaying ? Pause : Play,
+            children: [
+              { id: 'rep_toggle', label: props.isReplayMode ? 'Exit' : 'Start', subLabel: props.isReplayMode ? 'Exit Replay Mode' : 'Enter Replay Mode', Icon: Play, isActive: props.isReplayMode, onSelect: () => propsRef.current.onToggleReplayMode() },
+              { id: 'rep_play', label: props.isReplayPlaying ? 'Pause' : 'Play', subLabel: 'Play / Pause Replay', Icon: props.isReplayPlaying ? Pause : Play, isActive: props.isReplayPlaying, onSelect: () => propsRef.current.onToggleReplayPlayPause() },
+              { id: 'rep_back', label: 'Back', subLabel: 'Step Backward', Icon: SkipBack, onSelect: () => propsRef.current.onReplayStepBackward() },
+              { id: 'rep_fwd', label: 'Next', subLabel: 'Step Forward', Icon: SkipForward, onSelect: () => propsRef.current.onReplayStepForward() },
+            ],
+          };
+
+        case 'drawings':
+          return {
+            id: cat.id,
+            label: 'Drawings',
+            Icon: CATEGORY_ICONS.drawings,
+            children: [
+              { id: 'drw_magnet', label: 'Magnet', subLabel: `Magnet: ${props.magnetMode}`, Icon: Magnet, isActive: props.magnetMode !== 'normal', onSelect: () => propsRef.current.onToggleMagnet() },
+              { id: 'drw_stay', label: 'Stay', subLabel: 'Stay in Drawing Mode', Icon: Pin, isActive: props.stayInDrawingMode, onSelect: () => propsRef.current.onToggleStayInDrawingMode() },
+              { id: 'drw_lock', label: props.drawingsLocked ? 'Unlock' : 'Lock', subLabel: props.drawingsLocked ? 'Unlock All Drawings' : 'Lock All Drawings', Icon: props.drawingsLocked ? Unlock : Lock, isActive: props.drawingsLocked, onSelect: () => propsRef.current.onToggleLockDrawings() },
+              { id: 'drw_hide', label: props.drawingsHidden ? 'Show' : 'Hide', subLabel: props.drawingsHidden ? 'Show All Drawings' : 'Hide All Drawings', Icon: props.drawingsHidden ? Eye : EyeOff, isActive: props.drawingsHidden, onSelect: () => propsRef.current.onToggleHideDrawings() },
+              { id: 'drw_undo', label: 'Undo', subLabel: 'Undo Action', Icon: Undo2, onSelect: () => propsRef.current.onUndo() },
+              { id: 'drw_redo', label: 'Redo', subLabel: 'Redo Action', Icon: Redo2, onSelect: () => propsRef.current.onRedo() },
+            ],
+          };
+
+        case 'actions':
+        default:
+          return {
+            id: cat.id,
+            label: 'Actions',
+            Icon: CATEGORY_ICONS.actions,
+            children: [
+              { id: 'act_reset', label: 'Reset', subLabel: 'Reset Chart View', Icon: RotateCcw, onSelect: () => propsRef.current.onResetView() },
+              { id: 'act_refresh', label: 'Refresh', subLabel: 'Refresh MT5 Data', Icon: RefreshCw, onSelect: () => propsRef.current.onRefreshChart() },
+              { id: 'act_shot', label: 'Capture', subLabel: 'Take Screenshot', Icon: Camera, onSelect: () => propsRef.current.onTakeScreenshot() },
+            ],
+          };
+      }
+    });
+  }, [
+    config.categories,
+    props.activeSymbol,
+    props.activeTimeframe,
+    props.allTools,
+    props.drawingsHidden,
+    props.drawingsLocked,
+    props.favoriteTools,
+    props.isReplayMode,
+    props.isReplayPlaying,
+    props.magnetMode,
+    props.showFavoritesBar,
+    props.stayInDrawingMode,
+    props.watchlistSymbols,
+  ]);
+
+  const menuItemsRef = useRef(menuItems);
+  menuItemsRef.current = menuItems;
+
+  const ring1Slices = useMemo(() => computeRing1Slices(menuItems.length), [menuItems.length]);
+  const ring1SlicesRef = useRef(ring1Slices);
+  ring1SlicesRef.current = ring1Slices;
+
+  const activeParent = hoveredRing1 !== null ? menuItems[hoveredRing1] ?? null : null;
+  const activeParentSlice = hoveredRing1 !== null ? ring1Slices[hoveredRing1] ?? null : null;
+  const ring2Items = activeParent?.children ?? [];
+  const ring2Slices = useMemo(
+    () =>
+      activeParentSlice && ring2Items.length > 0
+        ? computeChildArcSlices(ring2Items.length, activeParentSlice.midDeg, 26, 210)
+        : [],
+    [activeParentSlice, ring2Items.length]
+  );
+
+  const activeRing2Parent = hoveredRing2 !== null ? ring2Items[hoveredRing2] ?? null : null;
+  const activeRing2Slice = hoveredRing2 !== null ? ring2Slices[hoveredRing2] ?? null : null;
+  const ring3Items = activeRing2Parent?.children ?? [];
+  const ring3Slices = useMemo(
+    () =>
+      activeRing2Slice && ring3Items.length > 0
+        ? computeChildArcSlices(ring3Items.length, activeRing2Slice.midDeg, 22, 180)
+        : [],
+    [activeRing2Slice, ring3Items.length]
+  );
+
+  // Keep refs updated for pointer move/up hit-testing inside global listener.
+  const hitStateRef = useRef({
+    ring2Items,
+    ring2Slices,
+    ring3Items,
+    ring3Slices,
+  });
+  hitStateRef.current = { ring2Items, ring2Slices, ring3Items, ring3Slices };
+
+  const radiiRef = useRef({ R_CENTER, R1_INNER, R1_OUTER, R2_INNER, R2_OUTER, R3_INNER, R3_OUTER });
+  radiiRef.current = { R_CENTER, R1_INNER, R1_OUTER, R2_INNER, R2_OUTER, R3_INNER, R3_OUTER };
+
+  // Global stationary-hold gesture detection + active menu drag-selection.
+  useEffect(() => {
+    const getTargetButton = (trigger: RadialMenuConfig['trigger']) =>
+      trigger === 'middle_hold' ? 1 : trigger === 'right_hold' ? 2 : 0;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const cfg = configRef.current;
+      if (!cfg.enabled || propsRef.current.disabled) return;
+      if (openStateRef.current) return;
+      if (e.button !== getTargetButton(cfg.trigger)) return;
+      if (!isChartCanvasTarget(e.target)) return;
+
+      clearHoldTimer();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      pressOriginRef.current = { x: startX, y: startY, button: e.button };
+
+      holdTimerRef.current = setTimeout(() => {
+        holdTimerRef.current = null;
+        if (!pressOriginRef.current) return;
+        const clamped = clampRadialCenter(
+          startX,
+          startY,
+          radiiRef.current.R2_OUTER + 24,
+          window.innerWidth,
+          window.innerHeight
+        );
+        if (e.button === 2) {
+          suppressContextMenuRef.current = true;
+        }
+        setOpenState({ cx: clamped.x, cy: clamped.y });
+        setHoveredRing1(null);
+        setHoveredRing2(null);
+        setHoveredRing3(null);
+        activeHoverRef.current = { ring1: null, ring2: null, ring3: null };
+      }, cfg.holdDelayMs);
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const origin = pressOriginRef.current;
+      const open = openStateRef.current;
+
+      if (!open && origin) {
+        if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > MOVE_CANCEL_PX) {
+          clearHoldTimer();
+          pressOriginRef.current = null;
+        }
+        return;
+      }
+
+      if (!open) return;
+
+      const { distance, angleDeg } = pointerToPolar(e.clientX, e.clientY, open.cx, open.cy);
+      const r = radiiRef.current;
+      const cur = activeHoverRef.current;
+
+      if (distance < r.R_CENTER) {
+        if (cur.ring1 !== null || cur.ring2 !== null || cur.ring3 !== null) {
+          activeHoverRef.current = { ring1: null, ring2: null, ring3: null };
+          setHoveredRing1(null);
+          setHoveredRing2(null);
+          setHoveredRing3(null);
+        }
+        return;
+      }
+
+      if (distance <= r.R1_OUTER) {
+        const slices = ring1SlicesRef.current;
+        const idx = slices.findIndex((s) => isAngleInArc(angleDeg, s.startDeg, s.endDeg));
+        const nextR1 = idx >= 0 ? idx : null;
+        if (nextR1 !== cur.ring1 || cur.ring2 !== null || cur.ring3 !== null) {
+          activeHoverRef.current = { ring1: nextR1, ring2: null, ring3: null };
+          setHoveredRing1(nextR1);
+          setHoveredRing2(null);
+          setHoveredRing3(null);
+        }
+        return;
+      }
+
+      if (distance <= r.R2_OUTER && cur.ring1 !== null) {
+        const { ring2Slices: r2Slices } = hitStateRef.current;
+        const idx = r2Slices.findIndex((s) => isAngleInArc(angleDeg, s.startDeg, s.endDeg));
+        if (idx >= 0) {
+          if (idx !== cur.ring2 || cur.ring3 !== null) {
+            activeHoverRef.current = { ring1: cur.ring1, ring2: idx, ring3: null };
+            setHoveredRing2(idx);
+            setHoveredRing3(null);
+          }
+          return;
+        }
+      }
+
+      if (distance <= r.R3_OUTER && cur.ring1 !== null && cur.ring2 !== null) {
+        const { ring3Slices: r3Slices } = hitStateRef.current;
+        const idx = r3Slices.findIndex((s) => isAngleInArc(angleDeg, s.startDeg, s.endDeg));
+        if (idx >= 0) {
+          if (idx !== cur.ring3) {
+            activeHoverRef.current = { ring1: cur.ring1, ring2: cur.ring2, ring3: idx };
+            setHoveredRing3(idx);
+          }
+          return;
+        }
+      }
+    };
+
+    const handlePointerUp = () => {
+      const open = openStateRef.current;
+      clearHoldTimer();
+      pressOriginRef.current = null;
+      if (!open) return;
+
+      const cur = activeHoverRef.current;
+      const { ring2Items: r2Items, ring3Items: r3Items } = hitStateRef.current;
+      let actionToRun: (() => void) | undefined;
+
+      if (cur.ring3 !== null && r3Items[cur.ring3]?.onSelect) {
+        actionToRun = r3Items[cur.ring3].onSelect;
+      } else if (cur.ring2 !== null && r2Items[cur.ring2]?.onSelect) {
+        actionToRun = r2Items[cur.ring2].onSelect;
+      } else if (cur.ring1 !== null && menuItemsRef.current[cur.ring1]?.onSelect) {
+        actionToRun = menuItemsRef.current[cur.ring1].onSelect;
+      }
+
+      closeMenu();
+      actionToRun?.();
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      if (suppressContextMenuRef.current) {
+        suppressContextMenuRef.current = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && openStateRef.current) {
+        e.preventDefault();
+        closeMenu();
+      }
+    };
+
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('pointermove', handlePointerMove, true);
+    window.addEventListener('pointerup', handlePointerUp, true);
+    window.addEventListener('pointercancel', handlePointerUp, true);
+    window.addEventListener('contextmenu', handleContextMenu, true);
+    window.addEventListener('keydown', handleKeyDown, true);
+
+    return () => {
+      clearHoldTimer();
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('pointermove', handlePointerMove, true);
+      window.removeEventListener('pointerup', handlePointerUp, true);
+      window.removeEventListener('pointercancel', handlePointerUp, true);
+      window.removeEventListener('contextmenu', handleContextMenu, true);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [clearHoldTimer, closeMenu]);
+
+  if (!openState || menuItems.length === 0 || typeof document === 'undefined') {
+    return null;
+  }
+
+  // Center readout reflects deepest hovered item
+  const hoveredR3 = hoveredRing3 !== null ? ring3Items[hoveredRing3] : null;
+  const hoveredR2 = hoveredRing2 !== null ? ring2Items[hoveredRing2] : null;
+  const centerTitle = hoveredR3
+    ? hoveredR3.label
+    : hoveredR2
+    ? hoveredR2.label
+    : activeParent
+    ? activeParent.label
+    : 'NAVIGATOR';
+  const centerSub = hoveredR3
+    ? hoveredR3.subLabel || 'Release'
+    : hoveredR2
+    ? hoveredR2.children
+      ? 'Slide out →'
+      : hoveredR2.subLabel || 'Release'
+    : activeParent
+    ? 'Slide out →'
+    : 'Cancel';
+
+  const bgFill = `color-mix(in srgb, var(--bg-modal) ${Math.round(config.opacity * 100)}%, transparent)`;
+  const hoverFill = `color-mix(in srgb, var(--bg-surface-elevated) ${Math.min(100, Math.round(config.opacity * 100) + 6)}%, transparent)`;
+  const activeFill = `color-mix(in srgb, var(--accent-primary) 26%, var(--bg-modal))`;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9990] pointer-events-none select-none"
+      style={{ animation: 'fx-tooltip-fade 90ms ease-out forwards' }}
+    >
+      <div
+        className="absolute"
+        style={{
+          left: `${openState.cx - SVG_MID}px`,
+          top: `${openState.cy - SVG_MID}px`,
+          width: `${SVG_SIZE}px`,
+          height: `${SVG_SIZE}px`,
+        }}
+      >
+        <svg
+          width={SVG_SIZE}
+          height={SVG_SIZE}
+          viewBox={`0 0 ${SVG_SIZE} ${SVG_SIZE}`}
+          className="overflow-visible drop-shadow-[0_14px_38px_rgba(0,0,0,0.45)]"
+        >
+          {/* Ring 3 (Overflow symbols / 3rd layer) */}
+          {ring3Items.map((item, idx) => {
+            const slice = ring3Slices[idx];
+            if (!slice) return null;
+            const isHov = hoveredRing3 === idx;
+            const midPt = polarToCartesian(SVG_MID, SVG_MID, (R3_INNER + R3_OUTER) / 2, slice.midDeg);
+            return (
+              <g key={`r3-${item.id}`}>
+                <path
+                  d={describeAnnularWedge(SVG_MID, SVG_MID, R3_INNER, R3_OUTER, slice.startDeg, slice.endDeg)}
+                  fill={isHov ? activeFill : item.isActive ? activeFill : bgFill}
+                  stroke="var(--border-default)"
+                  strokeWidth={1}
+                />
+                {isHov && (
+                  <path
+                    d={describeOuterArc(SVG_MID, SVG_MID, R3_OUTER + 2, slice.startDeg + 1, slice.endDeg - 1)}
+                    fill="none"
+                    stroke="var(--accent-primary)"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                  />
+                )}
+                <text
+                  x={midPt.x}
+                  y={midPt.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={isHov || item.isActive ? 'var(--text-primary)' : 'var(--text-secondary)'}
+                  fontSize={Math.max(9.5, Math.round(10.5 * scale))}
+                  fontWeight={isHov || item.isActive ? 700 : 600}
+                >
+                  {item.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Ring 2 (Contextual sub-menu fan) */}
+          {ring2Items.map((item, idx) => {
+            const slice = ring2Slices[idx];
+            if (!slice) return null;
+            const isHov = hoveredRing2 === idx;
+            const midPt = polarToCartesian(SVG_MID, SVG_MID, (R2_INNER + R2_OUTER) / 2, slice.midDeg);
+            const Icon = item.Icon;
+            return (
+              <g key={`r2-${item.id}`}>
+                <path
+                  d={describeAnnularWedge(SVG_MID, SVG_MID, R2_INNER, R2_OUTER, slice.startDeg, slice.endDeg)}
+                  fill={isHov ? activeFill : item.isActive ? activeFill : bgFill}
+                  stroke="var(--border-default)"
+                  strokeWidth={1}
+                />
+                {isHov && (
+                  <path
+                    d={describeOuterArc(SVG_MID, SVG_MID, R2_OUTER + 2, slice.startDeg + 1, slice.endDeg - 1)}
+                    fill="none"
+                    stroke="var(--accent-primary)"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                  />
+                )}
+                {Icon ? (
+                  <foreignObject x={midPt.x - 10} y={midPt.y - 16} width={20} height={18}>
+                    <div className="w-full h-full flex items-center justify-center">
+                      <Icon
+                        className={`w-3.5 h-3.5 ${
+                          isHov || item.isActive ? 'text-accent' : 'text-txt-secondary'
+                        }`}
+                      />
+                    </div>
+                  </foreignObject>
+                ) : null}
+                <text
+                  x={midPt.x}
+                  y={Icon ? midPt.y + 9 : midPt.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fill={isHov || item.isActive ? 'var(--text-primary)' : 'var(--text-secondary)'}
+                  fontSize={Math.max(9.5, Math.round(10.5 * scale))}
+                  fontWeight={isHov || item.isActive ? 700 : 600}
+                >
+                  {item.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Ring 1 (Main Hub) */}
+          {menuItems.map((item, idx) => {
+            const slice = ring1Slices[idx];
+            if (!slice) return null;
+            const isHov = hoveredRing1 === idx;
+            const Icon = item.Icon;
+            const midPt = polarToCartesian(SVG_MID, SVG_MID, (R1_INNER + R1_OUTER) / 2, slice.midDeg);
+            const tipPt = polarToCartesian(SVG_MID, SVG_MID, R_CENTER + 6, slice.midDeg);
+
+            return (
+              <g key={`r1-${item.id}`}>
+                <path
+                  d={describeAnnularWedge(SVG_MID, SVG_MID, R1_INNER, R1_OUTER, slice.startDeg, slice.endDeg)}
+                  fill={isHov ? hoverFill : bgFill}
+                  stroke="var(--border-default)"
+                  strokeWidth={1}
+                />
+                {isHov && (
+                  <>
+                    <path
+                      d={describeOuterArc(SVG_MID, SVG_MID, R1_OUTER + 2, slice.startDeg + 1, slice.endDeg - 1)}
+                      fill="none"
+                      stroke="var(--accent-primary)"
+                      strokeWidth={3.2}
+                      strokeLinecap="round"
+                    />
+                    <circle cx={tipPt.x} cy={tipPt.y} r={3} fill="var(--accent-primary)" />
+                  </>
+                )}
+                {Icon && (
+                  <foreignObject
+                    x={midPt.x - 14}
+                    y={config.showLabelsOnRing1 ? midPt.y - 17 : midPt.y - 12}
+                    width={28}
+                    height={24}
+                  >
+                    <div className="w-full h-full flex items-center justify-center">
+                      <Icon
+                        className={`w-5 h-5 transition-colors ${
+                          isHov ? 'text-txt-primary' : 'text-txt-muted'
+                        }`}
+                      />
+                    </div>
+                  </foreignObject>
+                )}
+                {config.showLabelsOnRing1 && (
+                  <text
+                    x={midPt.x}
+                    y={midPt.y + 13}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fill={isHov ? 'var(--text-primary)' : 'var(--text-muted)'}
+                    fontSize={9.5}
+                    fontWeight={600}
+                  >
+                    {item.label}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Center Circle */}
+          <circle
+            cx={SVG_MID}
+            cy={SVG_MID}
+            r={R_CENTER}
+            fill="var(--bg-modal)"
+            stroke="var(--border-default)"
+            strokeWidth={1.2}
+          />
+          <text
+            x={SVG_MID}
+            y={SVG_MID - 6}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="var(--text-primary)"
+            fontSize={Math.max(10.5, Math.round(12 * scale))}
+            fontWeight={700}
+            letterSpacing="0.06em"
+          >
+            {centerTitle.toUpperCase()}
+          </text>
+          <text
+            x={SVG_MID}
+            y={SVG_MID + 13}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill="var(--text-muted)"
+            fontSize={Math.max(9.5, Math.round(10 * scale))}
+            fontWeight={500}
+          >
+            {centerSub}
+          </text>
+        </svg>
+      </div>
+    </div>,
+    document.body
+  );
+};
