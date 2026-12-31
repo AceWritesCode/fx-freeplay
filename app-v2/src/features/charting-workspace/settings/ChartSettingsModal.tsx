@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   AlignLeft,
@@ -7,30 +8,45 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Compass,
+  Crosshair,
+  Eye,
   GripHorizontal,
   HelpCircle,
+  ImagePlus,
   Info,
+  Keyboard,
+  Move,
   Paintbrush,
   Palette,
   Play,
   RefreshCw,
+  Ruler,
   RotateCcw,
+  Search,
   Settings2,
+  Shuffle,
   Sliders,
   Trash2,
   UserCog,
   X,
 } from 'lucide-react';
 import { AccountSettingsTab } from './AccountSettingsTab';
+import { ShortcutsSettingsTab } from './ShortcutsSettingsTab';
+import { QuickMenuSettingsTab } from './QuickMenuSettingsTab';
+import { SETTINGS_SEARCH_INDEX } from './settingsSearchIndex';
 import type { ChartConfig } from '@luxalgo/vela';
 import { Select } from '@v2/features/common/Select';
 import { Tooltip } from '@v2/features/common/Tooltip';
 import { NumberInput } from '@v2/features/common/NumberInput';
-import { DEFAULT_APP_PREFERENCES } from '@v2/persistence/schema';
 import { AppContext } from '@v2/shell/useAppContext';
 import { colorWithAlpha } from '@v2/theme/tokens';
 import { formatTimestampInTimezone, findTimezoneOption } from '../state/timezones';
 import { CaptureSettingsTab } from '../capture/CaptureSettingsViews';
+import {
+  extractContrastingCandleColorsFromMediaUrl,
+  extractThemePaletteFromMediaUrl,
+} from './mediaThemeExtractor';
 import { VelaCheckbox } from '../components/VelaCheckbox';
 import { VelaColorPicker } from '../components/VelaColorPicker';
 import {
@@ -81,6 +97,7 @@ interface ChartSettingsModalProps {
   captureSettings: CaptureSettingsState;
   recentColors: string[];
   customPresets: Record<string, ChartSettingsState>;
+  favoriteTools?: readonly string[];
   activeVelaConfig?: ChartConfig | null;
   onSaveRecentColor: (color: string) => void;
   onUpdateCustomPresets: (next: Record<string, ChartSettingsState>) => void;
@@ -139,8 +156,12 @@ const TABS: Array<{
   },
   { id: 'StatusLine', label: 'Status line', Icon: AlignLeft },
   { id: 'Canvas', label: 'Canvas', Icon: Paintbrush },
+  { id: 'CrosshairGrid', label: 'Crosshair & Grid', Icon: Crosshair },
+  { id: 'Scales', label: 'Scales', Icon: Ruler },
   { id: 'Timezone', label: 'Timezone', Icon: Clock },
   { id: 'Replay', label: 'Replay', Icon: Play },
+  { id: 'Shortcuts', label: 'Shortcuts', Icon: Keyboard },
+  { id: 'QuickMenu', label: 'Quick Menu', Icon: Compass },
   { id: 'Capture', label: 'Capture & Recording', Icon: Camera },
   { id: 'Account', label: 'Account', Icon: UserCog },
   { id: 'Advanced', label: 'Advanced', Icon: Settings2 },
@@ -242,6 +263,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
   captureSettings,
   recentColors,
   customPresets,
+  favoriteTools = [],
   activeVelaConfig,
   onSaveRecentColor,
   onUpdateCustomPresets,
@@ -256,9 +278,132 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
   onClose,
 }) => {
   const appCtx = React.useContext(AppContext);
-  const preferences = appCtx?.preferences ?? DEFAULT_APP_PREFERENCES;
-  const updatePreferences = appCtx?.updatePreferences ?? (async () => {});
   const [activeTab, setActiveTab] = useState<ChartSettingsTab>(initialTab ?? 'General');
+  const [settingsSearch, setSettingsSearch] = useState('');
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const SETTINGS_WINDOW_SIZE_KEY = 'fx_v2_settings_window_size_v1';
+  const [isWindowMode, setIsWindowMode] = useState(false);
+  const [windowSize, setWindowSize] = useState<{ width: number; height: number }>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(SETTINGS_WINDOW_SIZE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { width?: number; height?: number };
+          if (
+            typeof parsed.width === 'number' &&
+            typeof parsed.height === 'number' &&
+            Number.isFinite(parsed.width) &&
+            Number.isFinite(parsed.height)
+          ) {
+            return {
+              width: Math.max(580, Math.min(window.innerWidth - 32, Math.round(parsed.width))),
+              height: Math.max(420, Math.min(window.innerHeight - 64, Math.round(parsed.height))),
+            };
+          }
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return { width: 740, height: 560 };
+  });
+  const [windowOffset, setWindowOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragStateRef = useRef<{
+    kind: 'move' | 'resize-e' | 'resize-s' | 'resize-se';
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
+
+  // Always reset position to screen center whenever the modal opens (size stays persistent).
+  useEffect(() => {
+    if (isOpen) {
+      setWindowOffset({ x: 0, y: 0 });
+      setSettingsSearch('');
+      setIsSearchOpen(false);
+    }
+  }, [isOpen]);
+
+  // Close search popover when clicking outside.
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setIsSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    return () => document.removeEventListener('mousedown', onOutside);
+  }, [isSearchOpen]);
+
+  // Window move / resize pointer tracking.
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const ds = dragStateRef.current;
+      if (!ds) return;
+      const dx = e.clientX - ds.startX;
+      const dy = e.clientY - ds.startY;
+      if (ds.kind === 'move') {
+        const maxX = Math.max(0, Math.floor((window.innerWidth - ds.origW) / 2) + ds.origW - 140);
+        const maxY = Math.max(0, Math.floor((window.innerHeight - 32 - ds.origH) / 2) + ds.origH - 80);
+        setWindowOffset({
+          x: Math.max(-maxX, Math.min(maxX, ds.origX + dx)),
+          y: Math.max(-maxY, Math.min(maxY, ds.origY + dy)),
+        });
+      } else {
+        const nextW =
+          ds.kind === 'resize-e' || ds.kind === 'resize-se'
+            ? Math.max(580, Math.min(window.innerWidth - 32, Math.round(ds.origW + dx)))
+            : ds.origW;
+        const nextH =
+          ds.kind === 'resize-s' || ds.kind === 'resize-se'
+            ? Math.max(420, Math.min(window.innerHeight - 64, Math.round(ds.origH + dy)))
+            : ds.origH;
+        setWindowSize({ width: nextW, height: nextH });
+      }
+    };
+    const onPointerUp = () => {
+      const ds = dragStateRef.current;
+      if (!ds) return;
+      dragStateRef.current = null;
+      if (ds.kind !== 'move') {
+        setWindowSize((cur) => {
+          try {
+            if (typeof window !== 'undefined' && window.localStorage) {
+              window.localStorage.setItem(SETTINGS_WINDOW_SIZE_KEY, JSON.stringify(cur));
+            }
+          } catch {
+            /* ignore */
+          }
+          return cur;
+        });
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+    };
+  }, []);
+
+  const searchResults = React.useMemo(() => {
+    const q = settingsSearch.trim().toLowerCase();
+    if (!q) return [];
+    return SETTINGS_SEARCH_INDEX.filter(
+      (entry) =>
+        entry.label.toLowerCase().includes(q) ||
+        entry.section.toLowerCase().includes(q) ||
+        entry.tabLabel.toLowerCase().includes(q) ||
+        (entry.keywords ?? '').toLowerCase().includes(q)
+    );
+  }, [settingsSearch]);
+
   useEffect(() => {
     if (isOpen && initialTab) {
       setActiveTab(initialTab);
@@ -500,6 +645,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
   } | null>(null);
   const [pickerPos, setPickerPos] = useState<{ x: number; y: number }>({ x: 80, y: 80 });
   const colorPickerPanelRef = useRef<HTMLDivElement>(null);
+  const settingsDialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!activeColorField) return;
@@ -959,13 +1105,28 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
     const screenH = window.innerHeight;
     const pickerW = 580;
     const pickerH = 440;
-    const modalW = Math.min(720, screenW * 0.92);
-    const modalRight = (screenW + modalW) / 2;
-    const initialX =
-      screenW - modalRight >= pickerW + 16
-        ? Math.min(screenW - pickerW - 12, modalRight + 14)
-        : Math.max(12, Math.floor((screenW - pickerW) / 2));
-    const initialY = Math.max(12, Math.min(screenH - pickerH - 12, Math.floor((screenH - pickerH) / 2)));
+    const gap = 14;
+    const margin = 12;
+    const rect = settingsDialogRef.current?.getBoundingClientRect();
+    let rawX = 24;
+    let rawY = 48;
+    if (rect) {
+      if (screenW - rect.right >= pickerW + gap + margin) {
+        // Place outside right edge, aligned with dialog top
+        rawX = rect.right + gap;
+        rawY = rect.top;
+      } else if (rect.left >= pickerW + gap + margin) {
+        // Place outside left edge, aligned with dialog top
+        rawX = rect.left - pickerW - gap;
+        rawY = rect.top;
+      } else {
+        // Fallback inside upper-left corner when viewport has no room outside
+        rawX = rect.left + 16;
+        rawY = rect.top + 16;
+      }
+    }
+    const initialX = Math.max(margin, Math.min(screenW - pickerW - margin, Math.round(rawX)));
+    const initialY = Math.max(margin, Math.min(screenH - pickerH - margin, Math.round(rawY)));
 
     setPickerPos({ x: initialX, y: initialY });
     setActiveColorField({
@@ -1189,39 +1350,155 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
 
   return (
     <div
-      className="fixed top-8 inset-x-0 bottom-0 z-50 flex items-center justify-center bg-transparent font-sans p-4 overflow-auto"
+      className="fixed top-8 inset-x-0 bottom-0 z-50 flex items-center justify-center bg-transparent font-sans p-4 overflow-hidden"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !isWindowMode) {
           handleOk();
         }
       }}
     >
-      <div className="relative flex-shrink-0">
+      <div
+        className="relative flex-shrink-0"
+        style={{
+          transform: `translate(${windowOffset.x}px, ${windowOffset.y}px)`,
+        }}
+      >
         <div
+          ref={settingsDialogRef}
           role="dialog"
           aria-modal="true"
           aria-label="Settings"
-          className="w-[720px] max-w-[92vw] h-[560px] max-h-[88vh] bg-modal-bg border border-border-def rounded-xl shadow-2xl overflow-hidden flex flex-col"
+          style={{
+            width: `${windowSize.width}px`,
+            height: `${windowSize.height}px`,
+            maxWidth: '96vw',
+            maxHeight: 'calc(100vh - 56px)',
+          }}
+          className="relative bg-modal-bg border border-border-def rounded-xl shadow-2xl overflow-hidden flex flex-col"
         >
-          {/* Modal Header matching Vela uppercase style */}
-          <div className="flex items-center justify-between px-5 py-4 border-b border-border-sub">
-            <h2 className="text-sm font-semibold text-txt-primary tracking-wide uppercase">
+          {/* Modal Header matching Vela uppercase style (draggable in Window Mode) */}
+          <div
+            onPointerDown={(e) => {
+              if (!isWindowMode) return;
+              if ((e.target as HTMLElement).closest('button, input')) return;
+              dragStateRef.current = {
+                kind: 'move',
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: windowOffset.x,
+                origY: windowOffset.y,
+                origW: windowSize.width,
+                origH: windowSize.height,
+              };
+            }}
+            className={`flex items-center justify-between gap-3 px-5 py-3 border-b border-border-sub shrink-0 ${
+              isWindowMode ? 'cursor-move select-none' : ''
+            }`}
+          >
+            <h2 className="text-sm font-semibold text-txt-primary tracking-wide uppercase shrink-0">
               Settings
             </h2>
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="text-txt-muted hover:text-txt-primary transition-colors duration-150 p-1 hover:bg-surface-hover rounded-lg cursor-pointer"
-              title="Cancel"
-            >
-              <X className="w-4 h-4" />
-            </button>
+
+            {/* Settings Search */}
+            <div ref={searchContainerRef} className="relative flex-1 max-w-[280px]">
+              <Search className="w-3.5 h-3.5 text-txt-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={settingsSearch}
+                onFocus={() => setIsSearchOpen(true)}
+                onChange={(e) => {
+                  setSettingsSearch(e.target.value);
+                  setIsSearchOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSettingsSearch('');
+                    setIsSearchOpen(false);
+                  }
+                }}
+                placeholder="Search settings..."
+                className="w-full h-7 bg-surface border border-border-def focus:border-accent rounded-lg pl-8 pr-7 text-[11.5px] text-txt-primary placeholder-txt-muted outline-none transition-colors"
+              />
+              {settingsSearch && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsSearch('');
+                    setIsSearchOpen(false);
+                  }}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-txt-muted hover:text-txt-primary cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+
+              {isSearchOpen && settingsSearch.trim() && (
+                <div className="absolute left-0 right-0 top-full mt-1.5 max-h-64 overflow-y-auto fx-thin-scrollbar rounded-xl bg-modal-bg border border-border-def shadow-2xl py-1 z-[100]">
+                  {searchResults.length === 0 ? (
+                    <div className="px-3 py-4 text-center text-[11px] text-txt-muted">
+                      No matching settings found
+                    </div>
+                  ) : (
+                    searchResults.map((entry, idx) => (
+                      <button
+                        key={`${entry.tab}-${entry.label}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(entry.tab);
+                          setActiveColorField(null);
+                          setSettingsSearch('');
+                          setIsSearchOpen(false);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-surface-hover flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-semibold text-txt-primary truncate">
+                            {entry.label}
+                          </div>
+                          <div className="text-[10px] text-txt-muted truncate">
+                            {entry.section}
+                          </div>
+                        </div>
+                        <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-border-sub text-[9.5px] font-semibold text-txt-secondary shrink-0">
+                          {entry.tabLabel}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWindowMode((prev) => !prev);
+                }}
+                title={isWindowMode ? 'Disable movable / resizable window' : 'Enable movable & resizable window'}
+                className={`p-1.5 rounded-lg transition-colors duration-150 cursor-pointer ${
+                  isWindowMode
+                    ? 'bg-accent text-txt-inverse'
+                    : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                }`}
+              >
+                <Move className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="text-txt-muted hover:text-txt-primary transition-colors duration-150 p-1.5 hover:bg-surface-hover rounded-lg cursor-pointer"
+                title="Cancel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Modal Body */}
-          <div className="flex flex-1 overflow-hidden">
-            {/* Left Sidebar (w-44 matching Vela) */}
-            <div className="w-44 bg-surface border-r border-border-sub py-3 flex flex-col gap-1 select-none shrink-0">
+          <div className="flex flex-1 min-h-0 overflow-hidden">
+            {/* Left Sidebar (scrollable so all tabs stay reachable) */}
+            <div className="w-44 bg-surface border-r border-border-sub py-2 flex flex-col gap-0.5 select-none shrink-0 overflow-y-auto min-h-0 fx-thin-scrollbar">
               {TABS.map(({ id, label, Icon }) => {
                 const isSelected = activeTab === id;
                 return (
@@ -1232,64 +1509,199 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                       setActiveTab(id);
                       setActiveColorField(null);
                     }}
-                    className={`flex items-center px-4 py-2.5 text-xs font-semibold text-left transition-all cursor-pointer ${
+                    className={`flex items-center px-4 py-2 text-xs font-semibold text-left transition-all cursor-pointer shrink-0 ${
                       isSelected
                         ? 'bg-modal-bg text-txt-primary border-l-2 border-accent'
-                        : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                        : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover border-l-2 border-transparent'
                     }`}
                   >
                     <Icon className="w-4 h-4 mr-2.5 shrink-0" />
-                    <span>{label}</span>
+                    <span className="truncate">{label}</span>
                   </button>
                 );
               })}
             </div>
 
             {/* Right Content Pane */}
-            <div className="flex-1 p-6 overflow-y-auto bg-modal-bg text-xs text-txt-secondary">
+            <div className="flex-1 min-h-0 p-6 overflow-y-auto fx-thin-scrollbar bg-modal-bg text-xs text-txt-secondary">
               {activeTab === 'General' && (
-                <div className="flex flex-col gap-5 select-none">
-                  <div>
-                    <h3 className="text-sm font-semibold text-txt-primary">
-                      Multi-Chart Interface Mode
-                    </h3>
-                    <p className="text-[11px] text-txt-muted mt-0.5">
-                      Configure the workspace layout engine and multi-chart user interface.
-                    </p>
+                <div className="flex flex-col gap-3 select-none">
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Animation
                   </div>
 
-                  <div className="p-4 rounded-xl bg-surface border border-border-def flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-4">
-                      <div>
-                        <div className="text-xs font-semibold text-txt-primary">Multi-Chart Interface</div>
-                        <div className="text-[11px] text-txt-muted mt-0.5">
-                          Select between the custom multi-chart implementation and Vela's native workspace
-                        </div>
-                      </div>
-                      <Select
-                        value={preferences.multiChartInterface || 'custom'}
-                        onChange={(val) => {
-                          void updatePreferences({
-                            multiChartInterface: (val as 'custom' | 'vela_native') || 'custom',
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.animateZoom ?? true}
+                        onChange={(e) => updateField('animateZoom', e.target.checked)}
+                        label="Animate zoom"
+                      />
+                      <Tooltip text="Glide the chart to each zoom step instead of jumping">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.panMomentum ?? true}
+                        onChange={(e) => updateField('panMomentum', e.target.checked)}
+                        label="Pan momentum"
+                      />
+                      <Tooltip text="Keep gliding briefly after a drag release, and ease scroll-to-latest and keyboard pans">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.animatePriceScale ?? true}
+                        onChange={(e) => updateField('animatePriceScale', e.target.checked)}
+                        label="Animate price scale"
+                      />
+                      <Tooltip text="Glide the price scale to its new range while zooming or panning">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.animatePriceChanges ?? false}
+                        onChange={(e) => updateField('animatePriceChanges', e.target.checked)}
+                        label="Animate price changes"
+                      />
+                      <Tooltip text="Glide the live bar to each new price instead of snapping">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.revealOnLoad ?? false}
+                        onChange={(e) => updateField('revealOnLoad', e.target.checked)}
+                        label="Reveal on load"
+                      />
+                      <Tooltip text="Draw the candles in when a chart first loads. Takes effect on the next load">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Watermark
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Display a subtle watermark overlay indicating bar replay mode during simulated sessions">
+                      <VelaCheckbox
+                        checked={draft.replayWatermark ?? true}
+                        onChange={(e) => updateField('replayWatermark', e.target.checked)}
+                        label="Replay watermark"
+                      />
+                    </Tooltip>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Display the ticker symbol and current timeframe in large faint text on the chart canvas">
+                      <VelaCheckbox
+                        checked={Boolean(draft.symbolWatermark ?? draft.showWatermark)}
+                        onChange={(e) => {
+                          const val = e.target.checked;
+                          setDraft((prev) => {
+                            const next = { ...prev, symbolWatermark: val, showWatermark: val };
+                            onApply(next, draftCapture);
+                            return next;
                           });
                         }}
-                        options={[
-                          { value: 'custom', label: 'Custom UI' },
-                          { value: 'vela_native', label: 'Vela Native UI (Experimental)' },
-                        ]}
-                        className="w-64 bg-surface-elevated shrink-0"
-                        menuClassName="w-64"
+                        label="Symbol watermark"
                       />
-                    </div>
+                    </Tooltip>
+                    <ColorPickerButton
+                      color={draft.watermarkColor}
+                      disabled={!Boolean(draft.symbolWatermark ?? draft.showWatermark)}
+                      title="Watermark Color & Opacity"
+                      fieldKey="watermarkColor"
+                      activeKey={activeColorField?.fieldKey ?? null}
+                      onToggle={handleToggleColorField}
+                    />
+                  </div>
 
-                    <div className="text-[11px] text-txt-muted/90 leading-relaxed border-t border-border-sub pt-3 space-y-1.5">
-                      <div>
-                        <strong className="text-txt-primary">Custom UI (Current):</strong> Uses FX Freeplay's custom layout selector popup with disabled synchronization options.
-                      </div>
-                      <div>
-                        <strong className="text-txt-primary">Vela Native UI (Experimental):</strong> Uses Vela's native 4×4 grid layout picker popup with active multi-chart synchronization controls.
-                      </div>
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Controls
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={Boolean(draft.autoHideCornerControls)}
+                        onChange={(e) => updateField('autoHideCornerControls', e.target.checked)}
+                        label="Auto-hide fullscreen & pane controls"
+                      />
+                      <Tooltip text="Hide the chart fullscreen and indicator pane maximize buttons until you hover near the corner">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
                     </div>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <VelaCheckbox
+                        checked={draft.autoHideResetViewButton ?? true}
+                        onChange={(e) => updateField('autoHideResetViewButton', e.target.checked)}
+                        label="Auto-hide reset view controls"
+                      />
+                      <Tooltip text="Hide the bottom zoom, pan, and reset view pill until you hover near the bottom edge of the chart">
+                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
+                          <Info className="w-3.5 h-3.5" />
+                        </span>
+                      </Tooltip>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-border-sub my-1" />
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Interaction
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Choose whether mouse-wheel zooming keeps the last visible candle stationary or zooms around the cursor (hold Ctrl/Cmd to zoom at cursor)">
+                      <span>Scroll Zoom Mode</span>
+                    </Tooltip>
+                    <Select
+                      value={canvasExtras.zoomMode ?? draft.zoomMode ?? 'last_candle'}
+                      onChange={(val) => {
+                        const mode = val as 'last_candle' | 'cursor';
+                        updateField('zoomMode', mode);
+                        updateCanvasConfig((prev) => prev, {}, { zoomMode: mode });
+                      }}
+                      options={[
+                        { value: 'last_candle', label: 'Anchor Last Candle' },
+                        { value: 'cursor', label: 'Zoom at Cursor' },
+                      ]}
+                      className="w-40"
+                    />
                   </div>
                 </div>
               )}
@@ -2017,127 +2429,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     );
                   })()}
 
-                  {/* Animation Section */}
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Animation
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.animateZoom ?? true}
-                        onChange={(e) => updateField('animateZoom', e.target.checked)}
-                        label="Animate zoom"
-                      />
-                      <Tooltip text="Glide the chart to each zoom step instead of jumping">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.panMomentum ?? true}
-                        onChange={(e) => updateField('panMomentum', e.target.checked)}
-                        label="Pan momentum"
-                      />
-                      <Tooltip text="Keep gliding briefly after a drag release, and ease scroll-to-latest and keyboard pans">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.animatePriceScale ?? true}
-                        onChange={(e) => updateField('animatePriceScale', e.target.checked)}
-                        label="Animate price scale"
-                      />
-                      <Tooltip text="Glide the price scale to its new range while zooming or panning">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.animatePriceChanges ?? false}
-                        onChange={(e) => updateField('animatePriceChanges', e.target.checked)}
-                        label="Animate price changes"
-                      />
-                      <Tooltip text="Glide the live bar to each new price instead of snapping">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <VelaCheckbox
-                        checked={draft.revealOnLoad ?? false}
-                        onChange={(e) => updateField('revealOnLoad', e.target.checked)}
-                        label="Reveal on load"
-                      />
-                      <Tooltip text="Draw the candles in when a chart first loads. Takes effect on the next load">
-                        <span className="cursor-help text-txt-muted hover:text-txt-primary">
-                          <Info className="w-3.5 h-3.5" />
-                        </span>
-                      </Tooltip>
-                    </div>
-                  </div>
-
-                  {/* Watermark Section */}
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Watermark
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Display the ticker symbol and current timeframe in large faint text on the chart canvas">
-                      <VelaCheckbox
-                        checked={Boolean(draft.symbolWatermark ?? draft.showWatermark)}
-                        onChange={(e) => {
-                          const val = e.target.checked;
-                          setDraft((prev) => {
-                            const next = { ...prev, symbolWatermark: val, showWatermark: val };
-                            onApply(next, draftCapture);
-                            return next;
-                          });
-                        }}
-                        label="Symbol watermark"
-                      />
-                    </Tooltip>
-                    <ColorPickerButton
-                      color={draft.watermarkColor}
-                      disabled={!Boolean(draft.symbolWatermark ?? draft.showWatermark)}
-                      title="Watermark Color & Opacity"
-                      fieldKey="watermarkColor"
-                      activeKey={activeColorField?.fieldKey ?? null}
-                      onToggle={handleToggleColorField}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Display a subtle watermark overlay indicating bar replay mode during simulated sessions">
-                      <VelaCheckbox
-                        checked={draft.replayWatermark ?? true}
-                        onChange={(e) => updateField('replayWatermark', e.target.checked)}
-                        label="Replay watermark"
-                      />
-                    </Tooltip>
-                  </div>
                 </div>
               )}
 
@@ -2221,308 +2512,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <Tooltip text="Choose Solid, Gradient, or Transparent background for the chart canvas">
-                      <span>Background</span>
-                    </Tooltip>
-                    <div className="flex items-center gap-2.5">
-                      <Select
-                        value={draft.backgroundType}
-                        onChange={(val) => {
-                          const bgType = val as ChartSettingsState['backgroundType'];
-                          const current = latestDraftRef.current;
-                          const stop = current.backgroundGradientStop || '#1e222d';
-                          const layoutBg = bgType === 'None' ? '#131722' : current.background;
-                          applyCustomBgUpdate(
-                            { backgroundType: bgType },
-                            {
-                              backgroundType: bgType,
-                              backgroundGradientStop: stop,
-                              backgroundImageId: current.backgroundImageId ?? '',
-                              backgroundImageName: current.backgroundImageName ?? '',
-                              backgroundImageKind: current.backgroundImageKind ?? 'image',
-                              backgroundImageOpacity: current.backgroundImageOpacity ?? 100,
-                              backgroundImageBlur: current.backgroundImageBlur ?? 0,
-                              backgroundImageTintColor: current.backgroundImageTintColor ?? '#000000',
-                              backgroundImageTintOpacity: current.backgroundImageTintOpacity ?? 0,
-                            },
-                            layoutBg
-                          );
-                        }}
-                        options={['Solid', 'Gradient', 'Custom Image', 'None']}
-                        className="w-32"
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <ColorPickerButton
-                          color={draft.background}
-                          disabled={draft.backgroundType === 'None'}
-                          title={
-                            draft.backgroundType === 'Gradient'
-                              ? 'Top Gradient Color'
-                              : 'Canvas Background Color'
-                          }
-                          fieldKey="background"
-                          activeKey={activeColorField?.fieldKey ?? null}
-                          onToggle={handleToggleColorField}
-                        />
-                        {draft.backgroundType === 'Gradient' && (
-                          <ColorPickerButton
-                            color={draft.backgroundGradientStop}
-                            title="Bottom Gradient Color"
-                            fieldKey="backgroundGradientStop"
-                            activeKey={activeColorField?.fieldKey ?? null}
-                            onToggle={handleToggleColorField}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {draft.backgroundType === 'Custom Image' && (
-                    <div className="p-3.5 rounded-xl bg-surface-elevated border border-border-sub flex flex-col gap-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-txt-primary">
-                            Custom Background Media
-                          </div>
-                          <div className="text-[11px] text-txt-muted truncate">
-                            {draft.backgroundImageId && draft.backgroundImageName
-                              ? draft.backgroundImageName
-                              : 'Image, GIF, or short video animation (max 30 seconds).'}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <input
-                            ref={bgMediaInputRef}
-                            type="file"
-                            accept="image/*,video/mp4,video/webm"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (!file) return;
-                              setBgMediaError(null);
-                              const validation = await validateBackgroundMediaFile(file);
-                              if (!validation.ok) {
-                                setBgMediaError(validation.error);
-                                return;
-                              }
-                              try {
-                                const saved = await saveCustomBackground(
-                                  file,
-                                  validation.kind,
-                                  file.name
-                                );
-                                sessionUploadedBgIdsRef.current.push(saved.id);
-                                setBgMediaPreviewUrl(saved.url);
-                                applyCustomBgUpdate(
-                                  {
-                                    backgroundType: 'Custom Image',
-                                    backgroundImageId: saved.id,
-                                    backgroundImageName: file.name,
-                                    backgroundImageKind: saved.kind,
-                                    backgroundImageUrl: '',
-                                  },
-                                  {
-                                    backgroundType: 'Custom Image',
-                                    backgroundImageId: saved.id,
-                                    backgroundImageName: file.name,
-                                    backgroundImageKind: saved.kind,
-                                    backgroundImageUrl: '',
-                                  },
-                                  latestDraftRef.current.background
-                                );
-                              } catch (err) {
-                                setBgMediaError(
-                                  err instanceof Error
-                                    ? err.message
-                                    : 'Failed to store background media.'
-                                );
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => bgMediaInputRef.current?.click()}
-                            className="px-3 py-1.5 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            {draft.backgroundImageId ? 'Change Media' : 'Choose Media'}
-                          </button>
-                          {draft.backgroundImageId && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBgMediaError(null);
-                                setBgMediaPreviewUrl('');
-                                applyCustomBgUpdate(
-                                  {
-                                    backgroundImageId: '',
-                                    backgroundImageName: '',
-                                    backgroundImageUrl: '',
-                                  },
-                                  {
-                                    backgroundImageId: '',
-                                    backgroundImageName: '',
-                                    backgroundImageUrl: '',
-                                  },
-                                  latestDraftRef.current.background
-                                );
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg border border-border-def bg-surface hover:bg-surface-hover text-txt-secondary text-xs cursor-pointer"
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
-                      </div>
-
-                      {bgMediaPreviewUrl && draft.backgroundImageId && (
-                        <div
-                          className="relative h-20 w-full rounded-lg overflow-hidden border border-border-def"
-                          style={{ backgroundColor: draft.background || '#131722' }}
-                        >
-                          {draft.backgroundImageKind === 'video' ? (
-                            <video
-                              src={bgMediaPreviewUrl}
-                              autoPlay
-                              loop
-                              muted
-                              playsInline
-                              className="w-full h-full object-cover"
-                              style={{
-                                opacity: (draft.backgroundImageOpacity ?? 100) / 100,
-                                filter:
-                                  (draft.backgroundImageBlur ?? 0) > 0
-                                    ? `blur(${draft.backgroundImageBlur}px)`
-                                    : 'none',
-                              }}
-                            />
-                          ) : (
-                            <img
-                              src={bgMediaPreviewUrl}
-                              alt="Custom background preview"
-                              className="w-full h-full object-cover"
-                              style={{
-                                opacity: (draft.backgroundImageOpacity ?? 100) / 100,
-                                filter:
-                                  (draft.backgroundImageBlur ?? 0) > 0
-                                    ? `blur(${draft.backgroundImageBlur}px)`
-                                    : 'none',
-                              }}
-                            />
-                          )}
-                          {(draft.backgroundImageTintOpacity ?? 0) > 0 && (
-                            <div
-                              className="absolute inset-0 pointer-events-none"
-                              style={{
-                                backgroundColor: draft.backgroundImageTintColor || '#000000',
-                                opacity: (draft.backgroundImageTintOpacity ?? 0) / 100,
-                              }}
-                            />
-                          )}
-                        </div>
-                      )}
-
-                      {bgMediaError && (
-                        <div className="px-2.5 py-1.5 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-[11px]">
-                          {bgMediaError}
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-txt-secondary">Background Color</span>
-                        <ColorPickerButton
-                          color={draft.background}
-                          title="Base Background Color"
-                          fieldKey="background"
-                          activeKey={activeColorField?.fieldKey ?? null}
-                          onToggle={handleToggleColorField}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-xs text-txt-secondary">Blur</span>
-                        <div className="flex items-center gap-2.5 w-48">
-                          <input
-                            type="range"
-                            min={0}
-                            max={24}
-                            step={1}
-                            value={draft.backgroundImageBlur ?? 0}
-                            onChange={(e) => {
-                              const blur = Number(e.target.value);
-                              applyCustomBgUpdate(
-                                { backgroundImageBlur: blur },
-                                { backgroundImageBlur: blur }
-                              );
-                            }}
-                            className="flex-1 h-1.5 bg-surface rounded-lg appearance-none cursor-pointer accent-accent"
-                          />
-                          <span className="text-[11px] font-mono text-txt-muted w-9 text-right">
-                            {draft.backgroundImageBlur ?? 0}px
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-xs text-txt-secondary">Tint</span>
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex items-center gap-2 w-40">
-                            <input
-                              type="range"
-                              min={0}
-                              max={100}
-                              step={1}
-                              value={draft.backgroundImageTintOpacity ?? 0}
-                              onChange={(e) => {
-                                const tintOpacity = Number(e.target.value);
-                                applyCustomBgUpdate(
-                                  { backgroundImageTintOpacity: tintOpacity },
-                                  { backgroundImageTintOpacity: tintOpacity }
-                                );
-                              }}
-                              className="flex-1 h-1.5 bg-surface rounded-lg appearance-none cursor-pointer accent-accent"
-                            />
-                            <span className="text-[11px] font-mono text-txt-muted w-8 text-right">
-                              {draft.backgroundImageTintOpacity ?? 0}%
-                            </span>
-                          </div>
-                          <ColorPickerButton
-                            color={draft.backgroundImageTintColor ?? '#000000'}
-                            title="Background Tint Color"
-                            fieldKey="backgroundImageTintColor"
-                            activeKey={activeColorField?.fieldKey ?? null}
-                            onToggle={handleToggleColorField}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4">
-                        <span className="text-xs text-txt-secondary">Opacity</span>
-                        <div className="flex items-center gap-2.5 w-48">
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            step={1}
-                            value={draft.backgroundImageOpacity ?? 100}
-                            onChange={(e) => {
-                              const opacity = Number(e.target.value);
-                              applyCustomBgUpdate(
-                                { backgroundImageOpacity: opacity },
-                                { backgroundImageOpacity: opacity }
-                              );
-                            }}
-                            className="flex-1 h-1.5 bg-surface rounded-lg appearance-none cursor-pointer accent-accent"
-                          />
-                          <span className="text-[11px] font-mono text-txt-muted w-9 text-right">
-                            {draft.backgroundImageOpacity ?? 100}%
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between">
                     <Tooltip text="Global font color for scales, watermark, and canvas coordinates">
                       <span>Text Color</span>
                     </Tooltip>
@@ -2534,6 +2523,23 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                       }
                       title="Canvas Text Color"
                       fieldKey="canvasTextColor"
+                      activeKey={activeColorField?.fieldKey ?? null}
+                      onToggle={handleToggleColorField}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Color of the horizontal splitter dividers between chart and indicator panes">
+                      <span>Panel Separator Color</span>
+                    </Tooltip>
+                    <ColorPickerButton
+                      color={
+                        (canvasConfig.panes?.separatorColor as string) ||
+                        draft.paneSeparatorColor ||
+                        '#262b3d'
+                      }
+                      title="Panel Separator Color"
+                      fieldKey="paneSeparatorColor"
                       activeKey={activeColorField?.fieldKey ?? null}
                       onToggle={handleToggleColorField}
                     />
@@ -2564,22 +2570,871 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Color of the horizontal splitter dividers between chart and indicator panes">
-                      <span>Panel Separator Color</span>
-                    </Tooltip>
-                    <ColorPickerButton
-                      color={
-                        (canvasConfig.panes?.separatorColor as string) ||
-                        draft.paneSeparatorColor ||
-                        '#262b3d'
-                      }
-                      title="Panel Separator Color"
-                      fieldKey="paneSeparatorColor"
-                      activeKey={activeColorField?.fieldKey ?? null}
-                      onToggle={handleToggleColorField}
-                    />
+                  <div className="rounded-2xl border border-border-def bg-surface p-4 flex flex-col gap-3.5">
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-txt-primary">Background</div>
+                        <div className="text-[11px] text-txt-muted mt-0.5">
+                          Select the backdrop style for your workspace.
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <Select
+                          value={draft.backgroundType}
+                          onChange={(val) => {
+                            const bgType = val as ChartSettingsState['backgroundType'];
+                            const current = latestDraftRef.current;
+                            const stop = current.backgroundGradientStop || '#1e222d';
+                            const layoutBg = bgType === 'None' ? '#131722' : current.background;
+                            applyCustomBgUpdate(
+                              { backgroundType: bgType },
+                              {
+                                backgroundType: bgType,
+                                backgroundGradientStop: stop,
+                                backgroundImageId: current.backgroundImageId ?? '',
+                                backgroundImageName: current.backgroundImageName ?? '',
+                                backgroundImageKind: current.backgroundImageKind ?? 'image',
+                                backgroundImageOpacity: current.backgroundImageOpacity ?? 100,
+                                backgroundImageBlur: current.backgroundImageBlur ?? 0,
+                                backgroundImageTintColor: current.backgroundImageTintColor ?? '#000000',
+                                backgroundImageTintOpacity: current.backgroundImageTintOpacity ?? 0,
+                              },
+                              layoutBg
+                            );
+                          }}
+                          options={['Solid', 'Gradient', 'Custom Image', 'None']}
+                          className="w-36"
+                        />
+                        {draft.backgroundType !== 'Custom Image' && (
+                          <div className="flex items-center gap-1.5">
+                            <ColorPickerButton
+                              color={draft.background}
+                              disabled={draft.backgroundType === 'None'}
+                              title={
+                                draft.backgroundType === 'Gradient'
+                                  ? 'Top Gradient Color'
+                                  : 'Canvas Background Color'
+                              }
+                              fieldKey="background"
+                              activeKey={activeColorField?.fieldKey ?? null}
+                              onToggle={handleToggleColorField}
+                            />
+                            {draft.backgroundType === 'Gradient' && (
+                              <ColorPickerButton
+                                color={draft.backgroundGradientStop}
+                                title="Bottom Gradient Color"
+                                fieldKey="backgroundGradientStop"
+                                activeKey={activeColorField?.fieldKey ?? null}
+                                onToggle={handleToggleColorField}
+                              />
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {draft.backgroundType === 'Custom Image' && (
+                      <>
+                        {/* Media Picker Card Row */}
+                        <div className="rounded-xl border border-border-sub bg-app-bg/45 p-3 flex items-center gap-3">
+                          <div
+                            className="w-16 h-11 rounded-lg overflow-hidden border border-border-def shrink-0 flex items-center justify-center bg-surface-elevated"
+                            style={{ backgroundColor: draft.background || '#131722' }}
+                          >
+                            {bgMediaPreviewUrl && draft.backgroundImageId ? (
+                              draft.backgroundImageKind === 'video' ? (
+                                <video
+                                  src={bgMediaPreviewUrl}
+                                  muted
+                                  playsInline
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <img
+                                  src={bgMediaPreviewUrl}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                />
+                              )
+                            ) : (
+                              <ImagePlus className="w-4 h-4 text-txt-muted" />
+                            )}
+                          </div>
+
+                          <div className="flex-1 min-w-0">
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Custom Background Media
+                            </div>
+                            <div className="text-[11px] text-txt-muted truncate">
+                              Image, GIF, or short video animation (max 30 seconds).
+                            </div>
+                            {draft.backgroundImageId && draft.backgroundImageName && (
+                              <div className="text-[10.5px] font-mono text-txt-secondary truncate mt-0.5">
+                                {draft.backgroundImageName}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <input
+                              ref={bgMediaInputRef}
+                              type="file"
+                              accept="image/*,video/mp4,video/webm"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                setBgMediaError(null);
+                                const validation = await validateBackgroundMediaFile(file);
+                                if (!validation.ok) {
+                                  setBgMediaError(validation.error);
+                                  return;
+                                }
+                                try {
+                                  const saved = await saveCustomBackground(
+                                    file,
+                                    validation.kind,
+                                    file.name
+                                  );
+                                  sessionUploadedBgIdsRef.current.push(saved.id);
+                                  setBgMediaPreviewUrl(saved.url);
+                                  applyCustomBgUpdate(
+                                    {
+                                      backgroundType: 'Custom Image',
+                                      backgroundImageId: saved.id,
+                                      backgroundImageName: file.name,
+                                      backgroundImageKind: saved.kind,
+                                      backgroundImageUrl: '',
+                                    },
+                                    {
+                                      backgroundType: 'Custom Image',
+                                      backgroundImageId: saved.id,
+                                      backgroundImageName: file.name,
+                                      backgroundImageKind: saved.kind,
+                                      backgroundImageUrl: '',
+                                    },
+                                    latestDraftRef.current.background
+                                  );
+                                  let nextAfterMedia = latestDraftRef.current;
+                                  if (nextAfterMedia.autoMatchThemeToBackground) {
+                                    try {
+                                      const extracted = await extractThemePaletteFromMediaUrl(
+                                        saved.url,
+                                        saved.kind === 'video' ? 'video' : 'image'
+                                      );
+                                      nextAfterMedia = {
+                                        ...nextAfterMedia,
+                                        autoMatchThemeToBackground: true,
+                                        uiThemeMode: 'custom',
+                                        customPalette: extracted,
+                                        background: extracted.bgApp,
+                                      };
+                                      latestDraftRef.current = nextAfterMedia;
+                                      setDraft(nextAfterMedia);
+                                      appCtx?.previewTheme('custom', extracted);
+                                      onLiveVelaConfig?.(
+                                        { layout: { background: extracted.bgApp } },
+                                        'all'
+                                      );
+                                      onApply(nextAfterMedia, draftCapture);
+                                    } catch {
+                                      /* ignore extraction failure on upload */
+                                    }
+                                  }
+                                  if (nextAfterMedia.autoMatchCandlesToBackground) {
+                                    try {
+                                      const variant = nextAfterMedia.candleMatchVariant ?? 0;
+                                      const { bullColor, bearColor } =
+                                        await extractContrastingCandleColorsFromMediaUrl(
+                                          saved.url,
+                                          saved.kind === 'video' ? 'video' : 'image',
+                                          variant
+                                        );
+                                      const candlePatch = {
+                                        candles: {
+                                          upColor: bullColor,
+                                          downColor: bearColor,
+                                          borderUpColor: bullColor,
+                                          borderDownColor: bearColor,
+                                          wickUpColor: bullColor,
+                                          wickDownColor: bearColor,
+                                        },
+                                      };
+                                      const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                        ...symbolConfig,
+                                        candles: {
+                                          ...symbolConfig.candles,
+                                          ...candlePatch.candles,
+                                        },
+                                      };
+                                      setSymbolConfig(nextSymbolConfig);
+                                      saveVelaSymbolConfig(nextSymbolConfig);
+                                      onLiveVelaConfig?.(candlePatch, 'all');
+                                      nextAfterMedia = {
+                                        ...nextAfterMedia,
+                                        bullColor,
+                                        bearColor,
+                                        bullBorderColor: bullColor,
+                                        bearBorderColor: bearColor,
+                                        bullWickColor: bullColor,
+                                        bearWickColor: bearColor,
+                                      };
+                                      latestDraftRef.current = nextAfterMedia;
+                                      setDraft(nextAfterMedia);
+                                      onApply(nextAfterMedia, draftCapture);
+                                    } catch {
+                                      /* ignore candle extraction failure on upload */
+                                    }
+                                  }
+                                } catch (err) {
+                                  setBgMediaError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Failed to store background media.'
+                                  );
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => bgMediaInputRef.current?.click()}
+                              className="h-8 px-3 rounded-lg bg-accent hover:bg-accent/90 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+                            >
+                              <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                              <span>{draft.backgroundImageId ? 'Change Media' : 'Choose Media'}</span>
+                            </button>
+                            {draft.backgroundImageId && (
+                              <button
+                                type="button"
+                                title="Remove background media"
+                                aria-label="Remove background media"
+                                onClick={() => {
+                                  setBgMediaError(null);
+                                  setBgMediaPreviewUrl('');
+                                  applyCustomBgUpdate(
+                                    {
+                                      backgroundImageId: '',
+                                      backgroundImageName: '',
+                                      backgroundImageUrl: '',
+                                    },
+                                    {
+                                      backgroundImageId: '',
+                                      backgroundImageName: '',
+                                      backgroundImageUrl: '',
+                                    },
+                                    latestDraftRef.current.background
+                                  );
+                                }}
+                                className="h-8 w-8 rounded-lg border border-border-def bg-surface hover:bg-status-error/10 hover:border-status-error/40 hover:text-status-error text-txt-muted flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {bgMediaError && (
+                          <div className="px-3 py-2 rounded-lg bg-status-error/10 border border-status-error/30 text-status-error text-[11px]">
+                            {bgMediaError}
+                          </div>
+                        )}
+
+                        <div className="border-t border-border-sub" />
+
+                        {/* Auto-match toggle switch */}
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Auto-match app theme to media
+                            </div>
+                            <div className="text-[11px] text-txt-muted mt-0.5">
+                              Automatically derive accent colors and surface contrast from your selected media.
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={Boolean(draft.autoMatchThemeToBackground)}
+                            aria-label="Auto-match app theme to media"
+                            onClick={async () => {
+                              const enabled = !Boolean(draft.autoMatchThemeToBackground);
+                              updateField('autoMatchThemeToBackground', enabled);
+                              if (enabled && bgMediaPreviewUrl) {
+                                setBgMediaError(null);
+                                try {
+                                  const extracted = await extractThemePaletteFromMediaUrl(
+                                    bgMediaPreviewUrl,
+                                    draft.backgroundImageKind === 'video' ? 'video' : 'image'
+                                  );
+                                  const next: ChartSettingsState = {
+                                    ...latestDraftRef.current,
+                                    autoMatchThemeToBackground: true,
+                                    uiThemeMode: 'custom',
+                                    customPalette: extracted,
+                                    background: extracted.bgApp,
+                                  };
+                                  latestDraftRef.current = next;
+                                  setDraft(next);
+                                  appCtx?.previewTheme('custom', extracted);
+                                  onLiveVelaConfig?.(
+                                    { layout: { background: extracted.bgApp } },
+                                    'all'
+                                  );
+                                  onApply(next, draftCapture);
+                                } catch (err) {
+                                  setBgMediaError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not extract theme colors from media.'
+                                  );
+                                }
+                              }
+                            }}
+                            className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                              draft.autoMatchThemeToBackground ? 'bg-accent' : 'bg-border-def'
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                                draft.autoMatchThemeToBackground ? 'translate-x-4' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        {/* Match Candle Colors toggle + Shuffle button + live color swatches */}
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Match candle colors to media
+                            </div>
+                            <div className="text-[11px] text-txt-muted mt-0.5">
+                              Pick two high-contrast bullish &amp; bearish colors that stand out from your background.
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="inline-flex items-center gap-1" title="Current bull / bear colors">
+                              <span
+                                className="w-3 h-3 rounded-sm border border-black/15"
+                                style={{ backgroundColor: draft.bullColor }}
+                              />
+                              <span
+                                className="w-3 h-3 rounded-sm border border-black/15"
+                                style={{ backgroundColor: draft.bearColor }}
+                              />
+                            </span>
+                            {draft.autoMatchCandlesToBackground && (
+                              <button
+                                type="button"
+                                disabled={!bgMediaPreviewUrl}
+                                title="Shuffle to next high-contrast candle color pair"
+                                aria-label="Shuffle candle colors"
+                                onClick={async () => {
+                                  if (!bgMediaPreviewUrl) return;
+                                  setBgMediaError(null);
+                                  const nextVariant = (latestDraftRef.current.candleMatchVariant ?? 0) + 1;
+                                  try {
+                                    const { bullColor, bearColor } =
+                                      await extractContrastingCandleColorsFromMediaUrl(
+                                        bgMediaPreviewUrl,
+                                        draft.backgroundImageKind === 'video' ? 'video' : 'image',
+                                        nextVariant
+                                      );
+                                    const candlePatch = {
+                                      candles: {
+                                        upColor: bullColor,
+                                        downColor: bearColor,
+                                        borderUpColor: bullColor,
+                                        borderDownColor: bearColor,
+                                        wickUpColor: bullColor,
+                                        wickDownColor: bearColor,
+                                      },
+                                    };
+                                    const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                      ...symbolConfig,
+                                      candles: {
+                                        ...symbolConfig.candles,
+                                        ...candlePatch.candles,
+                                      },
+                                    };
+                                    setSymbolConfig(nextSymbolConfig);
+                                    saveVelaSymbolConfig(nextSymbolConfig);
+                                    onLiveVelaConfig?.(candlePatch, 'all');
+                                    const next: ChartSettingsState = {
+                                      ...latestDraftRef.current,
+                                      candleMatchVariant: nextVariant,
+                                      bullColor,
+                                      bearColor,
+                                      bullBorderColor: bullColor,
+                                      bearBorderColor: bearColor,
+                                      bullWickColor: bullColor,
+                                      bearWickColor: bearColor,
+                                    };
+                                    latestDraftRef.current = next;
+                                    setDraft(next);
+                                    onApply(next, draftCapture);
+                                  } catch (err) {
+                                    setBgMediaError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Could not shuffle candle colors.'
+                                    );
+                                  }
+                                }}
+                                className="h-7 w-7 rounded-lg border border-border-def bg-surface hover:bg-surface-hover disabled:opacity-45 disabled:cursor-not-allowed text-txt-primary flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <Shuffle className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={Boolean(draft.autoMatchCandlesToBackground)}
+                              aria-label="Match candle colors to media"
+                              disabled={!draft.autoMatchCandlesToBackground && !bgMediaPreviewUrl}
+                              onClick={async () => {
+                                const cur = latestDraftRef.current;
+                                const enabling = !Boolean(cur.autoMatchCandlesToBackground);
+                                if (!enabling) {
+                                  // Restore original candle colors saved before toggling ON
+                                  const saved = cur.savedCandleColorsBeforeMatch;
+                                  const restoredBull = saved?.bullColor ?? cur.bullColor;
+                                  const restoredBear = saved?.bearColor ?? cur.bearColor;
+                                  const restoredBorderUp = saved?.bullBorderColor ?? restoredBull;
+                                  const restoredBorderDown = saved?.bearBorderColor ?? restoredBear;
+                                  const restoredWickUp = saved?.bullWickColor ?? restoredBull;
+                                  const restoredWickDown = saved?.bearWickColor ?? restoredBear;
+                                  const candlePatch = {
+                                    candles: {
+                                      upColor: restoredBull,
+                                      downColor: restoredBear,
+                                      borderUpColor: restoredBorderUp,
+                                      borderDownColor: restoredBorderDown,
+                                      wickUpColor: restoredWickUp,
+                                      wickDownColor: restoredWickDown,
+                                    },
+                                  };
+                                  const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                    ...symbolConfig,
+                                    candles: {
+                                      ...symbolConfig.candles,
+                                      ...candlePatch.candles,
+                                    },
+                                  };
+                                  setSymbolConfig(nextSymbolConfig);
+                                  saveVelaSymbolConfig(nextSymbolConfig);
+                                  onLiveVelaConfig?.(candlePatch, 'all');
+                                  const next: ChartSettingsState = {
+                                    ...cur,
+                                    autoMatchCandlesToBackground: false,
+                                    ...(saved ?? {}),
+                                  };
+                                  latestDraftRef.current = next;
+                                  setDraft(next);
+                                  onApply(next, draftCapture);
+                                  return;
+                                }
+                                if (!bgMediaPreviewUrl) return;
+                                setBgMediaError(null);
+                                const snapshot = {
+                                  bullColor: symbolConfig.candles?.upColor ?? cur.bullColor,
+                                  bearColor: symbolConfig.candles?.downColor ?? cur.bearColor,
+                                  bullBorderColor: symbolConfig.candles?.borderUpColor ?? cur.bullBorderColor,
+                                  bearBorderColor: symbolConfig.candles?.borderDownColor ?? cur.bearBorderColor,
+                                  bullWickColor: symbolConfig.candles?.wickUpColor ?? cur.bullWickColor,
+                                  bearWickColor: symbolConfig.candles?.wickDownColor ?? cur.bearWickColor,
+                                };
+                                try {
+                                  const variant = cur.candleMatchVariant ?? 0;
+                                  const { bullColor, bearColor } =
+                                    await extractContrastingCandleColorsFromMediaUrl(
+                                      bgMediaPreviewUrl,
+                                      cur.backgroundImageKind === 'video' ? 'video' : 'image',
+                                      variant
+                                    );
+                                  const candlePatch = {
+                                    candles: {
+                                      upColor: bullColor,
+                                      downColor: bearColor,
+                                      borderUpColor: bullColor,
+                                      borderDownColor: bearColor,
+                                      wickUpColor: bullColor,
+                                      wickDownColor: bearColor,
+                                    },
+                                  };
+                                  const nextSymbolConfig: DeepPartial<ChartConfig> = {
+                                    ...symbolConfig,
+                                    candles: {
+                                      ...symbolConfig.candles,
+                                      ...candlePatch.candles,
+                                    },
+                                  };
+                                  setSymbolConfig(nextSymbolConfig);
+                                  saveVelaSymbolConfig(nextSymbolConfig);
+                                  onLiveVelaConfig?.(candlePatch, 'all');
+                                  const next: ChartSettingsState = {
+                                    ...latestDraftRef.current,
+                                    autoMatchCandlesToBackground: true,
+                                    savedCandleColorsBeforeMatch: snapshot,
+                                    bullColor,
+                                    bearColor,
+                                    bullBorderColor: bullColor,
+                                    bearBorderColor: bearColor,
+                                    bullWickColor: bullColor,
+                                    bearWickColor: bearColor,
+                                  };
+                                  latestDraftRef.current = next;
+                                  setDraft(next);
+                                  onApply(next, draftCapture);
+                                } catch (err) {
+                                  setBgMediaError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Could not extract candle colors from media.'
+                                  );
+                                }
+                              }}
+                              className={`relative inline-flex h-5 w-9 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                draft.autoMatchCandlesToBackground ? 'bg-accent' : 'bg-border-def'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                                  draft.autoMatchCandlesToBackground ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-border-sub" />
+
+                        {/* App Backdrop Mode: Color Theme vs Full App Glass */}
+                        <div className="flex flex-col gap-3">
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-txt-primary">
+                                App Backdrop Style
+                              </div>
+                              <div className="text-[11px] text-txt-muted mt-0.5">
+                                Choose tinted solid chrome or extend this media across the whole app with frosted glass bars.
+                              </div>
+                            </div>
+                            <div className="flex items-center p-0.5 rounded-lg border border-border-def bg-app-bg/60 shrink-0">
+                              {([
+                                { id: 'color', label: 'Color Theme' },
+                                { id: 'full_media', label: 'Full App Glass' },
+                              ] as const).map((opt) => {
+                                const active = (draft.appThemeMatchMode ?? 'color') === opt.id;
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => updateField('appThemeMatchMode', opt.id)}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                      active
+                                        ? 'bg-accent text-white shadow-xs'
+                                        : 'text-txt-muted hover:text-txt-primary'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {(draft.appThemeMatchMode ?? 'color') === 'full_media' && (() => {
+                            const glassEffect = draft.chromeGlassEffect ?? 'glass';
+                            const glassOpacity = draft.chromeGlassOpacity ?? 13;
+                            const glassOpPct = Math.round(glassOpacity);
+                            const glassBlur = draft.chromeGlassBlur ?? 18;
+                            const glassBlurPct = Math.round((glassBlur / 40) * 100);
+                            return (
+                              <div className="flex flex-col gap-3 pt-1">
+                                <div className="flex items-center justify-between gap-4">
+                                  <span className="text-xs font-medium text-txt-primary">Background Material</span>
+                                  <Select
+                                    value={glassEffect}
+                                    onChange={(val) => {
+                                      const eff = val as NonNullable<ChartSettingsState['chromeGlassEffect']>;
+                                      const PRESETS: Record<
+                                        NonNullable<ChartSettingsState['chromeGlassEffect']>,
+                                        { opacity: number; blur: number }
+                                      > = {
+                                        transparent: { opacity: 0, blur: 0 },
+                                        blur: { opacity: 24, blur: 18 },
+                                        opaque: { opacity: 100, blur: 0 },
+                                        glass: { opacity: 13, blur: 18 },
+                                        acrylic: { opacity: 52, blur: 28 },
+                                        mica: { opacity: 88, blur: 3 },
+                                        matte: { opacity: 88, blur: 22 },
+                                        liquid: { opacity: 16, blur: 16 },
+                                      };
+                                      const preset = PRESETS[eff];
+                                      setDraft((prev) => {
+                                        const next: ChartSettingsState = {
+                                          ...prev,
+                                          chromeGlassEffect: eff,
+                                          chromeGlassOpacity: preset.opacity,
+                                          chromeGlassBlur: preset.blur,
+                                        };
+                                        onApply(next, draftCapture);
+                                        return next;
+                                      });
+                                    }}
+                                    options={[
+                                      { value: 'transparent', label: 'Transparent' },
+                                      { value: 'blur', label: 'Blur' },
+                                      { value: 'opaque', label: 'Opaque' },
+                                      { value: 'glass', label: 'Glass' },
+                                      { value: 'acrylic', label: 'Acrylic' },
+                                      { value: 'mica', label: 'Mica' },
+                                      { value: 'matte', label: 'Matte / Frosted' },
+                                      { value: 'liquid', label: 'Liquid Glass' },
+                                    ]}
+                                    className="w-40"
+                                  />
+                                </div>
+
+                                <div className="grid grid-cols-[96px_1fr_44px] items-center gap-x-3 gap-y-3">
+                                  <span className="text-xs font-medium text-txt-primary">Opacity</span>
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={100}
+                                    step={1}
+                                    value={glassOpacity}
+                                    onChange={(e) => updateField('chromeGlassOpacity', Number(e.target.value))}
+                                    style={{
+                                      background: `linear-gradient(to right, var(--accent-primary) ${glassOpPct}%, var(--border-default) ${glassOpPct}%)`,
+                                    }}
+                                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                                  />
+                                  <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                                    {glassOpacity}%
+                                  </span>
+
+                                  <span className="text-xs font-medium text-txt-primary">Blur</span>
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={40}
+                                    step={1}
+                                    value={glassBlur}
+                                    onChange={(e) => updateField('chromeGlassBlur', Number(e.target.value))}
+                                    style={{
+                                      background: `linear-gradient(to right, var(--accent-primary) ${glassBlurPct}%, var(--border-default) ${glassBlurPct}%)`,
+                                    }}
+                                    className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                                  />
+                                  <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                                    {glassBlur}px
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })()}
+                        </div>
+                      </>
+                    )}
                   </div>
+
+                  {draft.backgroundType === 'Custom Image' && (() => {
+                    const blurVal = draft.backgroundImageBlur ?? 0;
+                    const blurPct = Math.round((blurVal / 24) * 100);
+                    const tintVal = draft.backgroundImageTintOpacity ?? 0;
+                    const opacityVal = draft.backgroundImageOpacity ?? 100;
+                    return (
+                      <>
+                        {/* Live Preview Card */}
+                        <div className="rounded-2xl border border-border-def bg-surface p-3.5 flex flex-col gap-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-txt-primary">
+                              <Eye className="w-3.5 h-3.5 text-accent" />
+                              <span>Live Preview</span>
+                            </div>
+                            <div className="text-[11px] font-mono text-txt-muted tabular-nums">
+                              Blur {blurVal}px · Tint {tintVal}% · Opacity {opacityVal}%
+                            </div>
+                          </div>
+                          <div
+                            className="relative h-28 w-full rounded-xl overflow-hidden border border-border-sub flex items-center justify-center"
+                            style={{ backgroundColor: draft.background || '#131722' }}
+                          >
+                            {bgMediaPreviewUrl && draft.backgroundImageId && (
+                              draft.backgroundImageKind === 'video' ? (
+                                <video
+                                  src={bgMediaPreviewUrl}
+                                  autoPlay
+                                  loop
+                                  muted
+                                  playsInline
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                  style={{
+                                    opacity: opacityVal / 100,
+                                    filter: blurVal > 0 ? `blur(${blurVal}px)` : 'none',
+                                  }}
+                                />
+                              ) : (
+                                <img
+                                  src={bgMediaPreviewUrl}
+                                  alt="Custom background preview"
+                                  className="absolute inset-0 w-full h-full object-cover"
+                                  style={{
+                                    opacity: opacityVal / 100,
+                                    filter: blurVal > 0 ? `blur(${blurVal}px)` : 'none',
+                                  }}
+                                />
+                              )
+                            )}
+                            {tintVal > 0 && (
+                              <div
+                                className="absolute inset-0 pointer-events-none"
+                                style={{
+                                  backgroundColor: draft.backgroundImageTintColor || '#000000',
+                                  opacity: tintVal / 100,
+                                }}
+                              />
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Color & Surface Adjustments Card */}
+                        <div className="rounded-2xl border border-border-def bg-surface p-4 flex flex-col gap-4">
+                          <div>
+                            <div className="text-xs font-semibold text-txt-primary">
+                              Color &amp; Surface Adjustments
+                            </div>
+                            <div className="text-[11px] text-txt-muted mt-0.5">
+                              Control the fallback background fill and fine-tune blur, tint, and opacity.
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-txt-primary">
+                                Background Color
+                              </div>
+                              <div className="text-[11px] text-txt-muted mt-0.5">
+                                Visible when media opacity is below 100% or in Solid Color mode.
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 px-2 py-1 rounded-lg border border-border-def bg-app-bg/40 shrink-0">
+                              <ColorPickerButton
+                                color={draft.background}
+                                title="Base Background Color"
+                                fieldKey="background"
+                                activeKey={activeColorField?.fieldKey ?? null}
+                                onToggle={handleToggleColorField}
+                              />
+                              <span className="text-[11px] font-mono text-txt-primary uppercase">
+                                {(draft.background || '#131722').slice(0, 7)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-4">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-txt-primary">
+                                Tint Color
+                              </div>
+                              <div className="text-[11px] text-txt-muted mt-0.5">
+                                Color overlay blended over your background media.
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 px-2 py-1 rounded-lg border border-border-def bg-app-bg/40 shrink-0">
+                              <ColorPickerButton
+                                color={draft.backgroundImageTintColor ?? '#000000'}
+                                title="Background Tint Color"
+                                fieldKey="backgroundImageTintColor"
+                                activeKey={activeColorField?.fieldKey ?? null}
+                                onToggle={handleToggleColorField}
+                              />
+                              <span className="text-[11px] font-mono text-txt-primary uppercase">
+                                {(draft.backgroundImageTintColor || '#000000').slice(0, 7)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-[96px_1fr_44px] items-center gap-x-3 gap-y-3.5">
+                            {/* Tint */}
+                            <span className="text-xs font-medium text-txt-primary">Tint</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={tintVal}
+                              onChange={(e) => {
+                                const tintOpacity = Number(e.target.value);
+                                applyCustomBgUpdate(
+                                  { backgroundImageTintOpacity: tintOpacity },
+                                  { backgroundImageTintOpacity: tintOpacity }
+                                );
+                              }}
+                              style={{
+                                background: `linear-gradient(to right, var(--accent-primary) ${tintVal}%, var(--border-default) ${tintVal}%)`,
+                              }}
+                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                            />
+                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                              {tintVal}%
+                            </span>
+
+                            {/* Blur */}
+                            <span className="text-xs font-medium text-txt-primary">Blur</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={24}
+                              step={1}
+                              value={blurVal}
+                              onChange={(e) => {
+                                const blur = Number(e.target.value);
+                                applyCustomBgUpdate(
+                                  { backgroundImageBlur: blur },
+                                  { backgroundImageBlur: blur }
+                                );
+                              }}
+                              style={{
+                                background: `linear-gradient(to right, var(--accent-primary) ${blurPct}%, var(--border-default) ${blurPct}%)`,
+                              }}
+                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                            />
+                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                              {blurVal}px
+                            </span>
+
+                            {/* Opacity */}
+                            <span className="text-xs font-medium text-txt-primary">Opacity</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              value={opacityVal}
+                              onChange={(e) => {
+                                const opacity = Number(e.target.value);
+                                applyCustomBgUpdate(
+                                  { backgroundImageOpacity: opacity },
+                                  { backgroundImageOpacity: opacity }
+                                );
+                              }}
+                              style={{
+                                background: `linear-gradient(to right, var(--accent-primary) ${opacityVal}%, var(--border-default) ${opacityVal}%)`,
+                              }}
+                              className="w-full h-1.5 rounded-full appearance-none cursor-pointer accent-accent"
+                            />
+                            <span className="text-[11px] font-mono text-txt-primary text-right tabular-nums">
+                              {opacityVal}%
+                            </span>
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
 
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
@@ -2672,61 +3527,157 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     </div>
                   </div>
 
+
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Crosshair
+                    Margins
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <Tooltip text="Line pattern and width for crosshair cursor guidelines">
-                      <span>Crosshair Line</span>
+                    <Tooltip text="Top margin padding space above the highest bar on the chart canvas (0-40%)">
+                      <span>Top Margin</span>
+                    </Tooltip>
+                    <NumberInput
+                      min={0}
+                      max={40}
+                      step={1}
+                      unit="%"
+                      value={canvasConfig.margins?.top ?? draft.marginTop ?? 10}
+                      onChange={(val) => {
+                        updateField('marginTop', val);
+                        updateCanvasConfig(
+                          (prev) => ({
+                            ...prev,
+                            margins: { ...prev.margins, top: val },
+                          }),
+                          { margins: { top: val } }
+                        );
+                      }}
+                      className="w-20"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Bottom margin padding space below the lowest bar on the chart canvas (0-40%)">
+                      <span>Bottom Margin</span>
+                    </Tooltip>
+                    <NumberInput
+                      min={0}
+                      max={40}
+                      step={1}
+                      unit="%"
+                      value={canvasConfig.margins?.bottom ?? draft.marginBottom ?? 8}
+                      onChange={(val) => {
+                        updateField('marginBottom', val);
+                        updateCanvasConfig(
+                          (prev) => ({
+                            ...prev,
+                            margins: { ...prev.margins, bottom: val },
+                          }),
+                          { margins: { bottom: val } }
+                        );
+                      }}
+                      className="w-20"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Horizontal position of the latest candle along the chart canvas (1% = far left, 100% = far right, default 75%)">
+                      <span>Right Margin</span>
                     </Tooltip>
                     <div className="flex items-center gap-2">
-                      <Select
+                      <input
+                        type="range"
+                        min="1"
+                        max="100"
+                        step="1"
                         value={
-                          (canvasConfig.crosshair?.style as string) ||
-                          draft.crosshairStyle ||
-                          'dashed'
+                          Math.min(
+                            100,
+                            Math.max(
+                              1,
+                              Math.round(
+                                draft.resetViewOffsetRatio !== undefined
+                                  ? (draft.resetViewOffsetRatio > 1
+                                      ? draft.resetViewOffsetRatio
+                                      : draft.resetViewOffsetRatio * 100)
+                                  : (draft.marginRight && draft.marginRight > 1
+                                      ? draft.marginRight
+                                      : 75)
+                              )
+                            )
+                          )
+                        }
+                        onChange={(e) => {
+                          const val = Math.min(100, Math.max(1, Number(e.target.value)));
+                          const ratio = Math.round((val / 100) * 1000) / 1000;
+                          updateField('resetViewOffsetRatio', ratio);
+                          updateField('marginRight', val);
+                          updateCanvasConfig(
+                            (prev) => {
+                              const nextMargins = { ...prev.margins };
+                              delete (nextMargins as Record<string, unknown>).right;
+                              return {
+                                ...prev,
+                                margins: nextMargins,
+                              };
+                            },
+                            {}
+                          );
+                        }}
+                        className="w-24 h-1.5 bg-surface-elevated rounded-lg appearance-none cursor-pointer accent-accent"
+                      />
+                      <NumberInput
+                        min={1}
+                        max={100}
+                        step={1}
+                        unit="%"
+                        value={
+                          Math.min(
+                            100,
+                            Math.max(
+                              1,
+                              Math.round(
+                                draft.resetViewOffsetRatio !== undefined
+                                  ? (draft.resetViewOffsetRatio > 1
+                                      ? draft.resetViewOffsetRatio
+                                      : draft.resetViewOffsetRatio * 100)
+                                  : (draft.marginRight && draft.marginRight > 1
+                                      ? draft.marginRight
+                                      : 75)
+                              )
+                            )
+                          )
                         }
                         onChange={(val) => {
-                          const style = val as ChartSettingsState['crosshairStyle'];
-                          updateField('crosshairStyle', style);
+                          const clamped = Math.min(100, Math.max(1, Math.round(val)));
+                          const ratio = Math.round((clamped / 100) * 1000) / 1000;
+                          updateField('resetViewOffsetRatio', ratio);
+                          updateField('marginRight', clamped);
                           updateCanvasConfig(
-                            (prev) => ({
-                              ...prev,
-                              crosshair: { ...prev.crosshair, style },
-                            }),
-                            { crosshair: { style } }
+                            (prev) => {
+                              const nextMargins = { ...prev.margins };
+                              delete (nextMargins as Record<string, unknown>).right;
+                              return {
+                                ...prev,
+                                margins: nextMargins,
+                              };
+                            },
+                            {}
                           );
                         }}
-                        options={[
-                          { value: 'solid', label: 'Solid' },
-                          { value: 'dashed', label: 'Dashed' },
-                          { value: 'dotted', label: 'Dotted' },
-                        ]}
-                        className="w-24"
-                      />
-                      <Select
-                        value={canvasConfig.crosshair?.width ?? draft.crosshairSize ?? 1}
-                        onChange={(val) => {
-                          const size = Number(val) as 1 | 2 | 3;
-                          updateField('crosshairSize', size);
-                          updateCanvasConfig(
-                            (prev) => ({
-                              ...prev,
-                              crosshair: { ...prev.crosshair, width: size },
-                            }),
-                            { crosshair: { width: size } }
-                          );
-                        }}
-                        options={[
-                          { value: 1, label: '1 px' },
-                          { value: 2, label: '2 px' },
-                          { value: 3, label: '3 px' },
-                        ]}
                         className="w-20"
                       />
                     </div>
+                  </div>
+
+                </div>
+              )}
+
+              {activeTab === 'CrosshairGrid' && (
+                <div className="flex flex-col gap-3 select-none">
+                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
+                    Crosshair
                   </div>
 
                   <div className="flex items-center justify-between">
@@ -2889,6 +3840,58 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     </div>
                   </div>
 
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Line pattern and width for crosshair cursor guidelines">
+                      <span>Crosshair Line</span>
+                    </Tooltip>
+                    <div className="flex items-center gap-2">
+                      <Select
+                        value={
+                          (canvasConfig.crosshair?.style as string) ||
+                          draft.crosshairStyle ||
+                          'dashed'
+                        }
+                        onChange={(val) => {
+                          const style = val as ChartSettingsState['crosshairStyle'];
+                          updateField('crosshairStyle', style);
+                          updateCanvasConfig(
+                            (prev) => ({
+                              ...prev,
+                              crosshair: { ...prev.crosshair, style },
+                            }),
+                            { crosshair: { style } }
+                          );
+                        }}
+                        options={[
+                          { value: 'solid', label: 'Solid' },
+                          { value: 'dashed', label: 'Dashed' },
+                          { value: 'dotted', label: 'Dotted' },
+                        ]}
+                        className="w-24"
+                      />
+                      <Select
+                        value={canvasConfig.crosshair?.width ?? draft.crosshairSize ?? 1}
+                        onChange={(val) => {
+                          const size = Number(val) as 1 | 2 | 3;
+                          updateField('crosshairSize', size);
+                          updateCanvasConfig(
+                            (prev) => ({
+                              ...prev,
+                              crosshair: { ...prev.crosshair, width: size },
+                            }),
+                            { crosshair: { width: size } }
+                          );
+                        }}
+                        options={[
+                          { value: 1, label: '1 px' },
+                          { value: 2, label: '2 px' },
+                          { value: 3, label: '3 px' },
+                        ]}
+                        className="w-20"
+                      />
+                    </div>
+                  </div>
+
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
                     Grid Lines
@@ -2980,302 +3983,115 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                     />
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Show or hide vertical session break lines at daily boundaries">
-                      <VelaCheckbox
-                        checked={Boolean(
-                          canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
-                        )}
-                        onChange={(e) => {
-                          const visible = e.target.checked;
-                          updateField('showSessionBreaks', visible);
-                          updateCanvasConfig((prev) => prev, {}, {
-                            showSessionBreaks: visible,
-                          });
-                        }}
-                        label="Session Breaks"
-                      />
-                    </Tooltip>
-                    <div className="flex items-center gap-2">
-                      <Select
-                        value={
-                          canvasExtras.sessionBreakStyle ??
-                          draft.sessionBreakStyle ??
-                          'dashed'
-                        }
-                        disabled={
-                          !Boolean(
-                            canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
-                          )
-                        }
-                        onChange={(val) => {
-                          const style = val as 'solid' | 'dashed' | 'dotted';
-                          updateField('sessionBreakStyle', style);
-                          updateCanvasConfig((prev) => prev, {}, {
-                            sessionBreakStyle: style,
-                          });
-                        }}
-                        options={[
-                          { label: 'Solid', value: 'solid' },
-                          { label: 'Dashed', value: 'dashed' },
-                          { label: 'Dotted', value: 'dotted' },
-                        ]}
-                        className="w-24"
-                      />
-                      <ColorPickerButton
-                        color={
-                          canvasExtras.sessionBreakColor ||
-                          draft.sessionBreakColor ||
-                          '#363c4e'
-                        }
-                        disabled={
-                          !Boolean(
-                            canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
-                          )
-                        }
-                        title="Session Break Line Color & Opacity"
-                        fieldKey="sessionBreakColor"
-                        activeKey={activeColorField?.fieldKey ?? null}
-                        onToggle={handleToggleColorField}
-                      />
-                    </div>
-                  </div>
-
                   <div className="border-t border-border-sub my-1" />
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Margins
+                    Session Breaks
                   </div>
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Top margin padding space above the highest bar on the chart canvas (0-40%)">
-                      <span>Top Margin</span>
-                    </Tooltip>
-                    <NumberInput
-                      min={0}
-                      max={40}
-                      step={1}
-                      unit="%"
-                      value={canvasConfig.margins?.top ?? draft.marginTop ?? 10}
-                      onChange={(val) => {
-                        updateField('marginTop', val);
-                        updateCanvasConfig(
-                          (prev) => ({
-                            ...prev,
-                            margins: { ...prev.margins, top: val },
-                          }),
-                          { margins: { top: val } }
-                        );
-                      }}
-                      className="w-20"
-                    />
-                  </div>
+                  {(() => {
+                    const sessionBreaksOn = Boolean(
+                      canvasExtras.showSessionBreaks ?? draft.showSessionBreaks ?? false
+                    );
+                    return (
+                      <>
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Show or hide vertical session break lines at daily boundaries">
+                            <VelaCheckbox
+                              checked={sessionBreaksOn}
+                              onChange={(e) => {
+                                const visible = e.target.checked;
+                                updateField('showSessionBreaks', visible);
+                                updateCanvasConfig((prev) => prev, {}, {
+                                  showSessionBreaks: visible,
+                                });
+                              }}
+                              label="Show Session Breaks"
+                            />
+                          </Tooltip>
+                        </div>
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Bottom margin padding space below the lowest bar on the chart canvas (0-40%)">
-                      <span>Bottom Margin</span>
-                    </Tooltip>
-                    <NumberInput
-                      min={0}
-                      max={40}
-                      step={1}
-                      unit="%"
-                      value={canvasConfig.margins?.bottom ?? draft.marginBottom ?? 8}
-                      onChange={(val) => {
-                        updateField('marginBottom', val);
-                        updateCanvasConfig(
-                          (prev) => ({
-                            ...prev,
-                            margins: { ...prev.margins, bottom: val },
-                          }),
-                          { margins: { bottom: val } }
-                        );
-                      }}
-                      className="w-20"
-                    />
-                  </div>
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Color and opacity of vertical session break lines">
+                            <span>Color</span>
+                          </Tooltip>
+                          <ColorPickerButton
+                            color={
+                              canvasExtras.sessionBreakColor ||
+                              draft.sessionBreakColor ||
+                              '#363c4e'
+                            }
+                            disabled={!sessionBreaksOn}
+                            title="Session Break Line Color & Opacity"
+                            fieldKey="sessionBreakColor"
+                            activeKey={activeColorField?.fieldKey ?? null}
+                            onToggle={handleToggleColorField}
+                          />
+                        </div>
 
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Horizontal position of the latest candle along the chart canvas (1% = far left, 100% = far right, default 75%)">
-                      <span>Right Margin</span>
-                    </Tooltip>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="range"
-                        min="1"
-                        max="100"
-                        step="1"
-                        value={
-                          Math.min(
-                            100,
-                            Math.max(
-                              1,
-                              Math.round(
-                                draft.resetViewOffsetRatio !== undefined
-                                  ? (draft.resetViewOffsetRatio > 1
-                                      ? draft.resetViewOffsetRatio
-                                      : draft.resetViewOffsetRatio * 100)
-                                  : (draft.marginRight && draft.marginRight > 1
-                                      ? draft.marginRight
-                                      : 75)
-                              )
-                            )
-                          )
-                        }
-                        onChange={(e) => {
-                          const val = Math.min(100, Math.max(1, Number(e.target.value)));
-                          const ratio = Math.round((val / 100) * 1000) / 1000;
-                          updateField('resetViewOffsetRatio', ratio);
-                          updateField('marginRight', val);
-                          updateCanvasConfig(
-                            (prev) => {
-                              const nextMargins = { ...prev.margins };
-                              delete (nextMargins as Record<string, unknown>).right;
-                              return {
-                                ...prev,
-                                margins: nextMargins,
-                              };
-                            },
-                            {}
-                          );
-                        }}
-                        className="w-24 h-1.5 bg-surface-elevated rounded-lg appearance-none cursor-pointer accent-accent"
-                      />
-                      <NumberInput
-                        min={1}
-                        max={100}
-                        step={1}
-                        unit="%"
-                        value={
-                          Math.min(
-                            100,
-                            Math.max(
-                              1,
-                              Math.round(
-                                draft.resetViewOffsetRatio !== undefined
-                                  ? (draft.resetViewOffsetRatio > 1
-                                      ? draft.resetViewOffsetRatio
-                                      : draft.resetViewOffsetRatio * 100)
-                                  : (draft.marginRight && draft.marginRight > 1
-                                      ? draft.marginRight
-                                      : 75)
-                              )
-                            )
-                          )
-                        }
-                        onChange={(val) => {
-                          const clamped = Math.min(100, Math.max(1, Math.round(val)));
-                          const ratio = Math.round((clamped / 100) * 1000) / 1000;
-                          updateField('resetViewOffsetRatio', ratio);
-                          updateField('marginRight', clamped);
-                          updateCanvasConfig(
-                            (prev) => {
-                              const nextMargins = { ...prev.margins };
-                              delete (nextMargins as Record<string, unknown>).right;
-                              return {
-                                ...prev,
-                                margins: nextMargins,
-                              };
-                            },
-                            {}
-                          );
-                        }}
-                        className="w-20"
-                      />
-                    </div>
-                  </div>
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Line pattern for vertical session break lines">
+                            <span>Type</span>
+                          </Tooltip>
+                          <Select
+                            value={
+                              canvasExtras.sessionBreakStyle ??
+                              draft.sessionBreakStyle ??
+                              'dashed'
+                            }
+                            disabled={!sessionBreaksOn}
+                            onChange={(val) => {
+                              const style = val as 'solid' | 'dashed' | 'dotted';
+                              updateField('sessionBreakStyle', style);
+                              updateCanvasConfig((prev) => prev, {}, {
+                                sessionBreakStyle: style,
+                              });
+                            }}
+                            options={[
+                              { label: 'Solid', value: 'solid' },
+                              { label: 'Dashed', value: 'dashed' },
+                              { label: 'Dotted', value: 'dotted' },
+                            ]}
+                            className="w-28"
+                          />
+                        </div>
 
-                  <div className="border-t border-border-sub my-1" />
-                  <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
-                    Interaction
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Choose whether mouse-wheel zooming keeps the last visible candle stationary or zooms around the cursor (hold Ctrl/Cmd to zoom at cursor)">
-                      <span>Scroll Zoom Mode</span>
-                    </Tooltip>
-                    <Select
-                      value={canvasExtras.zoomMode ?? draft.zoomMode ?? 'last_candle'}
-                      onChange={(val) => {
-                        const mode = val as 'last_candle' | 'cursor';
-                        updateField('zoomMode', mode);
-                        updateCanvasConfig((prev) => prev, {}, { zoomMode: mode });
-                      }}
-                      options={[
-                        { value: 'last_candle', label: 'Anchor Last Candle' },
-                        { value: 'cursor', label: 'Zoom at Cursor' },
-                      ]}
-                      className="w-40"
-                    />
-                  </div>
+                        <div className="flex items-center justify-between">
+                          <Tooltip text="Line thickness for vertical session break lines">
+                            <span>Thickness</span>
+                          </Tooltip>
+                          <Select
+                            value={String(
+                              canvasExtras.sessionBreakWidth ??
+                                draft.sessionBreakWidth ??
+                                1
+                            )}
+                            disabled={!sessionBreaksOn}
+                            onChange={(val) => {
+                              const width = Number(val);
+                              updateField('sessionBreakWidth', width);
+                              updateCanvasConfig((prev) => prev, {}, {
+                                sessionBreakWidth: width,
+                              });
+                            }}
+                            options={[
+                              { label: '1 px', value: '1' },
+                              { label: '2 px', value: '2' },
+                              { label: '3 px', value: '3' },
+                              { label: '4 px', value: '4' },
+                            ]}
+                            className="w-28"
+                          />
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
 
-                  <div className="border-t border-border-sub my-1" />
+              {activeTab === 'Scales' && (
+                <div className="flex flex-col gap-3 select-none">
                   <div className="text-[10px] font-bold text-txt-muted uppercase tracking-wider mb-1">
                     Scales
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Position the price scale along the right or left edge of the chart canvas (Vela default is right)">
-                      <span>Price Scale Placement</span>
-                    </Tooltip>
-                    <Select
-                      value={canvasExtras.priceScalePosition ?? draft.priceScalePosition ?? 'right'}
-                      onChange={(val) => {
-                        const pos = val as 'right' | 'left';
-                        updateField('priceScalePosition', pos);
-                        updateCanvasConfig(
-                          (prev) => prev,
-                          {},
-                          { priceScalePosition: pos }
-                        );
-                      }}
-                      options={[
-                        { value: 'right', label: 'Right' },
-                        { value: 'left', label: 'Left' },
-                      ]}
-                      className="w-32"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Display prices linearly, logarithmically, or as percentage change from baseline">
-                      <span>Scale Mode</span>
-                    </Tooltip>
-                    <Select
-                      value={
-                        canvasConfig.priceScale?.log
-                          ? 'log'
-                          : canvasConfig.priceScale?.mode === 'percent'
-                          ? 'percent'
-                          : draft.scaleMode ?? 'normal'
-                      }
-                      onChange={(val) => {
-                        const mode = val as 'normal' | 'log' | 'percent';
-                        updateField('scaleMode', mode);
-                        const isLog = mode === 'log';
-                        const velaMode = mode === 'percent' ? 'percent' : 'price';
-                        updateCanvasConfig(
-                          (prev) => ({
-                            ...prev,
-                            priceScale: {
-                              ...prev.priceScale,
-                              mode: velaMode,
-                              log: isLog,
-                            },
-                          }),
-                          {
-                            priceScale: {
-                              mode: velaMode,
-                              log: isLog,
-                            },
-                          }
-                        );
-                      }}
-                      options={[
-                        { value: 'normal', label: 'Normal' },
-                        { value: 'log', label: 'Logarithmic' },
-                        { value: 'percent', label: 'Percentage' },
-                      ]}
-                      className="w-32"
-                    />
                   </div>
 
                   <div className="flex items-center justify-between">
@@ -3303,84 +4119,6 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                         label="Invert Price Scale"
                       />
                     </Tooltip>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Show or hide the separating border line along the price and time scale gutters">
-                      <VelaCheckbox
-                        checked={Boolean(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
-                        onChange={(e) => {
-                          const visible = e.target.checked;
-                          const storedColor =
-                            canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                              ? canvasExtras.scaleBorderColor
-                              : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                              ? draft.scaleBorderColor
-                              : '#262b3d';
-                          updateField('scaleBorderVisible', visible);
-                          updateField('scaleBorderColor', storedColor);
-                          updateCanvasConfig(
-                            (prev) => ({
-                              ...prev,
-                              priceScale: {
-                                ...prev.priceScale,
-                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
-                              },
-                            }),
-                            {
-                              priceScale: {
-                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
-                              },
-                            },
-                            {
-                              scaleBorderVisible: visible,
-                              scaleBorderColor: storedColor,
-                            }
-                          );
-                        }}
-                        label="Scale Border"
-                      />
-                    </Tooltip>
-                    <ColorPickerButton
-                      color={
-                        canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                          ? canvasExtras.scaleBorderColor
-                          : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
-                          ? draft.scaleBorderColor
-                          : '#262b3d'
-                      }
-                      disabled={!(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
-                      title="Scale Border Color & Opacity"
-                      fieldKey="scaleBorderColor"
-                      activeKey={activeColorField?.fieldKey ?? null}
-                      onToggle={handleToggleColorField}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <Tooltip text="Control the density and vertical spacing of price tick labels on the price scale">
-                      <span>Price Label Density</span>
-                    </Tooltip>
-                    <Select
-                      value={
-                        (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'compact'
-                          ? 'Compact'
-                          : (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'dense'
-                          ? 'Dense'
-                          : 'Normal'
-                      }
-                      onChange={(val) => {
-                        const mode = val === 'Compact' ? 'compact' : val === 'Dense' ? 'dense' : 'normal';
-                        updateField('priceLabelDensity', mode);
-                        updateCanvasConfig(
-                          (prev) => prev,
-                          {},
-                          { priceLabelDensity: mode }
-                        );
-                      }}
-                      options={['Compact', 'Normal', 'Dense']}
-                      className="w-32"
-                    />
                   </div>
 
                   <div className="flex items-center justify-between">
@@ -3544,6 +4282,150 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                         label="Countdown to Bar Close"
                       />
                     </Tooltip>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Show or hide the separating border line along the price and time scale gutters">
+                      <VelaCheckbox
+                        checked={Boolean(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
+                        onChange={(e) => {
+                          const visible = e.target.checked;
+                          const storedColor =
+                            canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                              ? canvasExtras.scaleBorderColor
+                              : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                              ? draft.scaleBorderColor
+                              : '#262b3d';
+                          updateField('scaleBorderVisible', visible);
+                          updateField('scaleBorderColor', storedColor);
+                          updateCanvasConfig(
+                            (prev) => ({
+                              ...prev,
+                              priceScale: {
+                                ...prev.priceScale,
+                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
+                              },
+                            }),
+                            {
+                              priceScale: {
+                                borderColor: visible ? storedColor : 'rgba(0, 0, 0, 0)',
+                              },
+                            },
+                            {
+                              scaleBorderVisible: visible,
+                              scaleBorderColor: storedColor,
+                            }
+                          );
+                        }}
+                        label="Scale Border"
+                      />
+                    </Tooltip>
+                    <ColorPickerButton
+                      color={
+                        canvasExtras.scaleBorderColor && canvasExtras.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                          ? canvasExtras.scaleBorderColor
+                          : draft.scaleBorderColor && draft.scaleBorderColor !== 'rgba(0, 0, 0, 0)'
+                          ? draft.scaleBorderColor
+                          : '#262b3d'
+                      }
+                      disabled={!(canvasExtras.scaleBorderVisible ?? draft.scaleBorderVisible ?? true)}
+                      title="Scale Border Color & Opacity"
+                      fieldKey="scaleBorderColor"
+                      activeKey={activeColorField?.fieldKey ?? null}
+                      onToggle={handleToggleColorField}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Position the price scale along the right or left edge of the chart canvas (Vela default is right)">
+                      <span>Price Scale Placement</span>
+                    </Tooltip>
+                    <Select
+                      value={canvasExtras.priceScalePosition ?? draft.priceScalePosition ?? 'right'}
+                      onChange={(val) => {
+                        const pos = val as 'right' | 'left';
+                        updateField('priceScalePosition', pos);
+                        updateCanvasConfig(
+                          (prev) => prev,
+                          {},
+                          { priceScalePosition: pos }
+                        );
+                      }}
+                      options={[
+                        { value: 'right', label: 'Right' },
+                        { value: 'left', label: 'Left' },
+                      ]}
+                      className="w-32"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Display prices linearly, logarithmically, or as percentage change from baseline">
+                      <span>Scale Mode</span>
+                    </Tooltip>
+                    <Select
+                      value={
+                        canvasConfig.priceScale?.log
+                          ? 'log'
+                          : canvasConfig.priceScale?.mode === 'percent'
+                          ? 'percent'
+                          : draft.scaleMode ?? 'normal'
+                      }
+                      onChange={(val) => {
+                        const mode = val as 'normal' | 'log' | 'percent';
+                        updateField('scaleMode', mode);
+                        const isLog = mode === 'log';
+                        const velaMode = mode === 'percent' ? 'percent' : 'price';
+                        updateCanvasConfig(
+                          (prev) => ({
+                            ...prev,
+                            priceScale: {
+                              ...prev.priceScale,
+                              mode: velaMode,
+                              log: isLog,
+                            },
+                          }),
+                          {
+                            priceScale: {
+                              mode: velaMode,
+                              log: isLog,
+                            },
+                          }
+                        );
+                      }}
+                      options={[
+                        { value: 'normal', label: 'Normal' },
+                        { value: 'log', label: 'Logarithmic' },
+                        { value: 'percent', label: 'Percentage' },
+                      ]}
+                      className="w-32"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <Tooltip text="Control the density and vertical spacing of price tick labels on the price scale">
+                      <span>Price Label Density</span>
+                    </Tooltip>
+                    <Select
+                      value={
+                        (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'compact'
+                          ? 'Compact'
+                          : (canvasExtras.priceLabelDensity ?? draft.priceLabelDensity ?? 'normal') === 'dense'
+                          ? 'Dense'
+                          : 'Normal'
+                      }
+                      onChange={(val) => {
+                        const mode = val === 'Compact' ? 'compact' : val === 'Dense' ? 'dense' : 'normal';
+                        updateField('priceLabelDensity', mode);
+                        updateCanvasConfig(
+                          (prev) => prev,
+                          {},
+                          { priceLabelDensity: mode }
+                        );
+                      }}
+                      options={['Compact', 'Normal', 'Dense']}
+                      className="w-32"
+                    />
                   </div>
 
                   <div className="border-t border-border-sub my-1" />
@@ -4027,6 +4909,10 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                 </div>
               )}
 
+              {activeTab === 'Shortcuts' && <ShortcutsSettingsTab favoriteTools={favoriteTools} />}
+
+              {activeTab === 'QuickMenu' && <QuickMenuSettingsTab />}
+
               {activeTab === 'Capture' && (
                 <CaptureSettingsTab
                   settings={draftCapture}
@@ -4041,7 +4927,7 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
                 <AccountSettingsTab
                   autoSwitchMt5Account={draft.autoSwitchMt5Account ?? false}
                   onChangeAutoSwitch={(enabled) => updateField('autoSwitchMt5Account', enabled)}
-                  cleanCandles={draft.cleanCandles ?? false}
+                  cleanCandles={draft.cleanCandles ?? true}
                   onChangeCleanCandles={(enabled) => updateField('cleanCandles', enabled)}
                   onSwitchAccount={async (accountId) => {
                     if (onSwitchAccount) {
@@ -4252,51 +5138,111 @@ export const ChartSettingsModal: React.FC<ChartSettingsModalProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Window Mode Resize Handles */}
+          {isWindowMode && (
+            <>
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  dragStateRef.current = {
+                    kind: 'resize-e',
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: windowOffset.x,
+                    origY: windowOffset.y,
+                    origW: windowSize.width,
+                    origH: windowSize.height,
+                  };
+                }}
+                className="absolute top-3 bottom-3 right-0 w-1.5 cursor-ew-resize z-20"
+              />
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  dragStateRef.current = {
+                    kind: 'resize-s',
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: windowOffset.x,
+                    origY: windowOffset.y,
+                    origW: windowSize.width,
+                    origH: windowSize.height,
+                  };
+                }}
+                className="absolute left-3 right-3 bottom-0 h-1.5 cursor-ns-resize z-20"
+              />
+              <div
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  dragStateRef.current = {
+                    kind: 'resize-se',
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    origX: windowOffset.x,
+                    origY: windowOffset.y,
+                    origW: windowSize.width,
+                    origH: windowSize.height,
+                  };
+                }}
+                title="Drag to resize"
+                className="absolute right-0 bottom-0 w-4 h-4 cursor-nwse-resize z-30 flex items-end justify-end p-0.5 text-txt-muted hover:text-accent"
+              >
+                <svg viewBox="0 0 10 10" className="w-2.5 h-2.5" fill="currentColor">
+                  <circle cx="8" cy="8" r="1" />
+                  <circle cx="8" cy="4.5" r="1" />
+                  <circle cx="4.5" cy="8" r="1" />
+                </svg>
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Floating Draggable Vela Color Picker Panel */}
-        {activeColorField && (
-          <div
-            ref={colorPickerPanelRef}
-            style={{ left: `${pickerPos.x}px`, top: `${pickerPos.y}px` }}
-            className="fixed w-fit max-w-[95vw] bg-modal-bg border border-border-def rounded-xl shadow-2xl p-4 flex flex-col gap-3 select-none z-[60]"
-          >
+        {/* Floating Draggable Vela Color Picker Panel (portaled to body so dialog transform never offsets fixed position) */}
+        {activeColorField &&
+          createPortal(
             <div
-              onMouseDown={handlePickerDragStart}
-              className="flex items-center justify-between pb-2 border-b border-border-sub cursor-move group/drag"
-              title="Drag to move color picker"
+              ref={colorPickerPanelRef}
+              style={{ left: `${pickerPos.x}px`, top: `${pickerPos.y}px` }}
+              className="fixed w-fit max-w-[95vw] bg-modal-bg border border-border-def rounded-xl shadow-2xl p-4 flex flex-col gap-3 select-none z-[120]"
             >
-              <div className="flex items-center gap-2 min-w-0 pointer-events-none">
-                <GripHorizontal className="w-4 h-4 text-txt-muted group-hover/drag:text-accent transition-colors flex-shrink-0" />
-                <div
-                  className="w-3.5 h-3.5 rounded border border-border-def shadow-xs flex-shrink-0"
-                  style={{ backgroundColor: resolveColorByKey(activeColorField.fieldKey) }}
-                />
-                <span className="text-xs font-semibold text-txt-primary truncate">
-                  {activeColorField.title}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleCloseColorPicker();
-                }}
-                className="text-txt-muted hover:text-txt-primary p-1 rounded-lg hover:bg-surface-hover cursor-pointer transition-colors flex-shrink-0"
-                title="Close Color Picker"
+              <div
+                onMouseDown={handlePickerDragStart}
+                className="flex items-center justify-between pb-2 border-b border-border-sub cursor-move group/drag"
+                title="Drag to move color picker"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+                <div className="flex items-center gap-2 min-w-0 pointer-events-none">
+                  <GripHorizontal className="w-4 h-4 text-txt-muted group-hover/drag:text-accent transition-colors flex-shrink-0" />
+                  <div
+                    className="w-3.5 h-3.5 rounded border border-border-def shadow-xs flex-shrink-0"
+                    style={{ backgroundColor: resolveColorByKey(activeColorField.fieldKey) }}
+                  />
+                  <span className="text-xs font-semibold text-txt-primary truncate">
+                    {activeColorField.title}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCloseColorPicker();
+                  }}
+                  className="text-txt-muted hover:text-txt-primary p-1 rounded-lg hover:bg-surface-hover cursor-pointer transition-colors flex-shrink-0"
+                  title="Close Color Picker"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-            <VelaColorPicker
-              color={resolveColorByKey(activeColorField.fieldKey)}
-              recentColors={recentColors}
-              onSaveRecentColor={onSaveRecentColor}
-              onChange={(nextColor) => applyColorByKey(activeColorField.fieldKey, nextColor)}
-            />
-          </div>
-        )}
+              <VelaColorPicker
+                color={resolveColorByKey(activeColorField.fieldKey)}
+                recentColors={recentColors}
+                onSaveRecentColor={onSaveRecentColor}
+                onChange={(nextColor) => applyColorByKey(activeColorField.fieldKey, nextColor)}
+              />
+            </div>,
+            document.body
+          )}
       </div>
     </div>
   );

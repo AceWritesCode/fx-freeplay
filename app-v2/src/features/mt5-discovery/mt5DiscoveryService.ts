@@ -210,6 +210,66 @@ export const mt5DiscoveryService = {
     };
   },
 
+  async installPython(): Promise<{ success: boolean; python_path?: string; error?: string; error_code?: string }> {
+    if (!window.mt5DiscoveryAPI?.installPython) {
+      return {
+        success: false,
+        error_code: 'UNAVAILABLE',
+        error: 'Automatic Python installation is only available inside the FX Freeplay desktop app.',
+      };
+    }
+    const res = await window.mt5DiscoveryAPI.installPython();
+    return res
+      ? { success: Boolean(res.success), python_path: res.python_path, error: res.error, error_code: res.error_code }
+      : { success: false, error_code: 'EMPTY_RESPONSE', error: 'No response received while installing Python.' };
+  },
+
+  async installMt5Terminal(): Promise<{ success: boolean; exe_path?: string; error?: string; error_code?: string }> {
+    if (!window.mt5DiscoveryAPI?.installMt5Terminal) {
+      return {
+        success: false,
+        error_code: 'UNAVAILABLE',
+        error: 'Automatic MetaTrader 5 installation is only available inside the FX Freeplay desktop app.',
+      };
+    }
+    const res = await window.mt5DiscoveryAPI.installMt5Terminal();
+    return res
+      ? { success: Boolean(res.success), exe_path: res.exe_path, error: res.error, error_code: res.error_code }
+      : { success: false, error_code: 'EMPTY_RESPONSE', error: 'No response received while installing MetaTrader 5.' };
+  },
+
+  onSetupProgress(
+    callback: (payload: { target: 'python' | 'library' | 'terminal'; stage: string; percent: number; message: string }) => void
+  ): () => void {
+    return window.mt5DiscoveryAPI?.onSetupProgress?.(callback) ?? (() => {});
+  },
+
+  async installMt5Library(
+    requestId?: string
+  ): Promise<{ success: boolean; version?: string | null; error?: string; error_code?: string }> {
+    if (!window.mt5DiscoveryAPI?.installMt5Library) {
+      return {
+        success: false,
+        error_code: 'UNAVAILABLE',
+        error: 'Automatic library installation is only available inside the FX Freeplay desktop app.',
+      };
+    }
+    const res = await window.mt5DiscoveryAPI.installMt5Library(requestId);
+    if (!res) {
+      return {
+        success: false,
+        error_code: 'EMPTY_RESPONSE',
+        error: 'No response received while installing MetaTrader5.',
+      };
+    }
+    return {
+      success: Boolean(res.success),
+      version: res.version ?? null,
+      error: res.error,
+      error_code: res.error_code,
+    };
+  },
+
   cancelDiscovery(requestId?: string): void {
     window.mt5DiscoveryAPI?.cancelDiscovery(requestId);
   },

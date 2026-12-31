@@ -14,6 +14,7 @@ import {
   DEFAULT_SLOTS,
   DEFAULT_SYNC_OPTIONS,
 } from '../features/charting-workspace/state/workspaceDefaults.ts';
+import { loadPersistedCustomLayout } from '../features/charting-workspace/state/layoutPersistence.ts';
 import {
   INITIAL_AUTO_REFRESH_STATE,
   type AutoRefreshOverlayState,
@@ -118,7 +119,7 @@ export function createInitialAppLifecycleSnapshot(): AppLifecycleSnapshot {
       committedChart: null,
       slots: DEFAULT_SLOTS.map((slot) => ({ ...slot })),
       activeSlotIndex: 0,
-      layoutType: '1',
+      layoutType: loadPersistedCustomLayout(),
       layoutSizes: { ...DEFAULT_LAYOUT_SIZES },
       sync: { ...DEFAULT_SYNC_OPTIONS },
       importedDatasets: {},

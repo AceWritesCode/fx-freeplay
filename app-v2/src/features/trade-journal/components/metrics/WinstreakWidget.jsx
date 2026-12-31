@@ -92,12 +92,12 @@ export default function WinstreakWidget() {
       className="bento-card p-4 flex flex-col justify-start gap-2.5 h-full select-none overflow-hidden"
     >
       {/* Header */}
-      <div className="flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-1.5">
-          <Flame size={13} className="text-amber fill-amber" />
-          <span className="text-[10px] font-medium text-muted uppercase tracking-wider">Winstreak & Streaks</span>
+      <div className="flex items-center justify-between gap-2 shrink-0 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Flame size={13} className="text-amber fill-amber shrink-0" />
+          <span className="text-[10px] font-medium text-muted uppercase tracking-wider truncate">Winstreak & Streaks</span>
         </div>
-        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-medium border ${
+        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-medium border whitespace-nowrap shrink-0 ${
           isTradeWin
             ? 'bg-win-muted text-win border-win-border'
             : (tradesStreak.currentType === 'loss'

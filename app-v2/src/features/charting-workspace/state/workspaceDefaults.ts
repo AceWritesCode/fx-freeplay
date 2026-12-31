@@ -40,9 +40,9 @@ export const PRESET_TIMEFRAMES: TimeframePreset[] = TimeframeService.getStandard
   });
 
 export const CHART_STYLES: Array<{ label: string; value: ChartStyle }> = [
+  { label: 'Line', value: 'line' },
   { label: 'Candles', value: 'candles' },
   { label: 'Bars', value: 'bars' },
-  { label: 'Line', value: 'line' },
   { label: 'Area', value: 'area' },
   { label: 'Baseline', value: 'baseline' },
   { label: 'Heikin Ashi', value: 'heikin_ashi' },
@@ -350,7 +350,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   animatePriceChanges: false,
   zoomMode: 'last_candle',
   autoSwitchMt5Account: false,
-  cleanCandles: false,
+  cleanCandles: true,
   revealOnLoad: false,
   symbolWatermark: false,
   replayWatermark: true,
@@ -380,6 +380,8 @@ export const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   marginRight: 75,
   showWatermark: true,
   watermarkColor: 'rgba(255, 255, 255, 0.05)',
+  autoHideCornerControls: false,
+  autoHideResetViewButton: true,
   crosshairStyle: 'dashed',
   crosshairSize: 1,
   crosshairColor: '#848e9c',
@@ -393,6 +395,7 @@ export const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   showSessionBreaks: false,
   sessionBreakColor: '#363c4e',
   sessionBreakStyle: 'dashed',
+  sessionBreakWidth: 1,
   activeChartBorderWidth: 1.5,
   activeChartBorderOpacity: 25,
   activeChartBorderColor: '#818cf8',

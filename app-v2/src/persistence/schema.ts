@@ -18,6 +18,7 @@ export const V2_STORES = {
 export const V2_PREFERENCE_KEYS = {
   APP_SETTINGS: 'app_settings',
   CHART_SETTINGS: 'chart_settings',
+  DRAWING_TOOL_TEMPLATES: 'drawing_tool_templates',
 } as const;
 
 export const V2_RELEASE_KEYS = {
@@ -38,7 +39,7 @@ export interface AppPreferences {
   hardwareAcceleration: boolean;
   autoCheckUpdates: boolean;
   notificationsEnabled: boolean;
-  defaultLaunchView: 'home';
+  defaultLaunchView: 'charts';
   multiChartInterface: 'custom' | 'vela_native';
   updatedAt: number;
 }
@@ -59,7 +60,7 @@ export const DEFAULT_APP_PREFERENCES: AppPreferences = {
   hardwareAcceleration: true,
   autoCheckUpdates: true,
   notificationsEnabled: true,
-  defaultLaunchView: 'home',
+  defaultLaunchView: 'charts',
   multiChartInterface: 'custom',
   updatedAt: 0,
 };
@@ -91,6 +92,27 @@ export interface PersistedDrawingsRecord {
   symbol: string;
   slotIndex: number;
   document: unknown;
+  updatedAt: number;
+}
+
+export type DrawingToolTemplatesMap = Record<string, unknown[]>;
+export type DrawingToolDefaultsMap = Record<string, Record<string, unknown>>;
+
+export interface DrawingTemplateSnapshot {
+  style?: Record<string, unknown>;
+  text?: Record<string, unknown>;
+  /** `null` explicitly means visible on all timeframes (`showOn = undefined`). */
+  showOn?: string[] | null;
+  props?: Record<string, unknown>;
+}
+
+export type DrawingTemplateSnapshotsMap = Record<string, DrawingTemplateSnapshot>;
+
+export interface PersistedDrawingToolTemplates {
+  version: number;
+  templates: DrawingToolTemplatesMap;
+  defaults?: DrawingToolDefaultsMap;
+  snapshots?: DrawingTemplateSnapshotsMap;
   updatedAt: number;
 }
 

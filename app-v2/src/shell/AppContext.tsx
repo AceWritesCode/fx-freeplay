@@ -314,7 +314,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (pendingSplashCompleteRef.current) {
         pendingSplashCompleteRef.current = false;
-        setCurrentView('home');
+        setCurrentView('charts');
       }
     }
 
@@ -339,7 +339,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const completeSplash = useCallback(() => {
     if (isInitialized) {
-      setCurrentView('home');
+      setCurrentView('charts');
     } else {
       pendingSplashCompleteRef.current = true;
     }
@@ -352,7 +352,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       previewSnapshotRef.current = null;
     }
     setPreferences((prev) => {
-      const optimistic = { ...prev, ...patch, defaultLaunchView: 'home' as const };
+      const optimistic = { ...prev, ...patch, defaultLaunchView: 'charts' as const };
       void preferencesService.updatePreferences(prev, patch).then((persisted) => {
         setPreferences(persisted);
       });

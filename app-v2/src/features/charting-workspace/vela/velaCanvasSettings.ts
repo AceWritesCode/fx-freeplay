@@ -4,6 +4,7 @@ import {
   getCachedCustomBackground,
   getCustomBackground,
 } from './customBackgroundStore.ts';
+import { formatBarCountdown } from './countdownFormat.ts';
 
 const VELA_CANVAS_STORAGE_KEY = 'fx_v2_vela_canvas_config';
 
@@ -45,6 +46,7 @@ export interface VelaCanvasExtras {
   showSessionBreaks?: boolean;
   sessionBreakColor?: string;
   sessionBreakStyle?: 'solid' | 'dashed' | 'dotted';
+  sessionBreakWidth?: number;
   zoomMode?: 'last_candle' | 'cursor';
   showTimeScaleCrosshairLabel?: boolean;
   timezoneAdjustmentEnabled?: boolean;
@@ -786,6 +788,11 @@ export function applyScaleSettings(
   } else if (!native._sessionBreaksStyle) {
     native._sessionBreaksStyle = 'dashed';
   }
+  if (extras?.sessionBreakWidth !== undefined) {
+    native._sessionBreaksWidth = extras.sessionBreakWidth;
+  } else if (!native._sessionBreaksWidth) {
+    native._sessionBreaksWidth = 1;
+  }
   if (extras?.zoomMode) {
     native._zoomMode = extras.zoomMode;
   } else if (!native._zoomMode) {
@@ -827,7 +834,7 @@ export function applyScaleSettings(
       ctx.save();
       ctx.globalAlpha = gridAlpha ?? 1;
       ctx.strokeStyle = native._sessionBreaksColor || '#363c4e';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = Math.max(1, Math.min(4, Number(native._sessionBreaksWidth) || 1));
       ctx.setLineDash(dash);
       ctx.beginPath();
 
@@ -1350,16 +1357,8 @@ export function applyScaleSettings(
       if (scene.showCountdown && coords.barInterval > 0) {
         const remaining = last.time + coords.barInterval - Date.now();
         if (remaining > 0) {
-          if (typeof scene.format?.duration === 'function') {
-            cdText = scene.format.duration(remaining, { style: 'countdown', surface: 'lastPrice' });
-          } else {
-            const totalSec = Math.max(0, Math.floor(remaining / 1000));
-            const h = Math.floor(totalSec / 3600);
-            const m = Math.floor((totalSec % 3600) / 60);
-            const s = totalSec % 60;
-            const pad2 = (v: number) => String(v).padStart(2, '0');
-            cdText = h > 0 ? `${h}:${pad2(m)}:${pad2(s)}` : `${pad2(m)}:${pad2(s)}`;
-          }
+          const formatted = formatBarCountdown(remaining, coords.barInterval);
+          cdText = formatted || null;
         }
       }
 
@@ -1453,6 +1452,19 @@ export function applyScaleSettings(
           const lastText = lastClose.toFixed(decimals);
           const lw = measurePriceTextWidth(lastText, boldFont);
           if (lw > maxMeasured) maxMeasured = lw;
+        }
+        const lastBar = this.scene.bars[this.scene.bars.length - 1];
+        if (
+          this.scene.showCountdown &&
+          this.coords?.barInterval > 0 &&
+          typeof lastBar?.time === 'number'
+        ) {
+          const remaining = lastBar.time + this.coords.barInterval - Date.now();
+          const cdText = remaining > 0 ? formatBarCountdown(remaining, this.coords.barInterval) : '';
+          if (cdText) {
+            const cdWidth = measurePriceTextWidth(cdText, `${fontSize}px ${fontFamily}`);
+            if (cdWidth > maxMeasured) maxMeasured = cdWidth;
+          }
         }
       }
 

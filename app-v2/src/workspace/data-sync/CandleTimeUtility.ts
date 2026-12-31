@@ -1,4 +1,5 @@
 import type { Mt5NormalizedCandle } from '../../types/electron.d.ts';
+import { resolveCustomTimeframeInfo } from '../../features/charting-workspace/state/customTimeframes.ts';
 
 /**
  * Canonical timestamp representations:
@@ -244,6 +245,7 @@ export function verifyCandleSeriesIntegrity(
   const invalidOhlcIndices: number[] = [];
   const missingBucketStartsMs: number[] = [];
 
+  const isCustomTf = resolveCustomTimeframeInfo(_canonicalTimeframe).isCustom;
   let prevTime = -Infinity;
 
   for (let i = 0; i < candles.length; i += 1) {
@@ -274,6 +276,7 @@ export function verifyCandleSeriesIntegrity(
     }
 
     if (
+      !isCustomTf &&
       options.checkFixedGaps &&
       typeof durationMs === 'number' &&
       durationMs > 0 &&

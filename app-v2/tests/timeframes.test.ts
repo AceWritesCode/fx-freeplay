@@ -109,10 +109,17 @@ test('TypeScript and Python TimeframeService produce identical resolution output
 
   assert.deepEqual(
     TimeframeService.getStandardSelectorTimeframes().map((t) => t.id),
-    ['1m', '5m', '15m', '30m', '1h', '4h', 'D', 'W', 'M']
+    [
+      '1m', '2m', '3m', '4m', '5m', '6m', '10m', '12m', '15m', '20m', '30m',
+      '1h', '2h', '3h', '4h', '6h', '8h', '12h',
+      'D', 'W', 'M',
+    ]
   );
-  for (const tf of ['2m', '3m', '4m', '6m', '10m', '12m', '20m', '2h', '3h', '6h', '8h', '12h', '45m']) {
+  for (const tf of ['7m', '45m', '5h', '2D', '3W']) {
     assert.equal(TimeframeService.isStandardSelectorSupported(tf), false);
+    const res = TimeframeService.resolve(tf);
+    assert.equal(res.valid, true);
+    assert.equal(res.is_custom, true);
   }
 });
 

@@ -27,6 +27,25 @@ export interface ElectronAPI {
   toggleMaximizeWindow: () => void;
   closeWindow: () => void;
   isMaximized: () => Promise<boolean>;
+  toggleFullScreen?: () => void;
+  reloadWindow?: () => void;
+  getUiScale?: () => Promise<{
+    mode: 'auto' | number;
+    factor: number;
+    workArea: { width: number; height: number };
+  }>;
+  setUiScale?: (mode: 'auto' | number) => Promise<{
+    mode: 'auto' | number;
+    factor: number;
+    workArea: { width: number; height: number };
+  }>;
+  onUiScaleChange?: (
+    callback: (state: {
+      mode: 'auto' | number;
+      factor: number;
+      workArea: { width: number; height: number };
+    }) => void
+  ) => () => void;
   onMaximizedChange: (callback: (isMaximized: boolean) => void) => () => void;
   logger: {
     log: (level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR', category: string, message: unknown) => void;
@@ -68,6 +87,14 @@ export interface Mt5DiscoveryAPI {
     expectedServer?: string | null,
     requestId?: string
   ) => Promise<unknown>;
+  installPython?: () => Promise<{ success: boolean; python_path?: string; error?: string; error_code?: string }>;
+  installMt5Terminal?: () => Promise<{ success: boolean; exe_path?: string; error?: string; error_code?: string }>;
+  installMt5Library?: (
+    requestId?: string
+  ) => Promise<{ success: boolean; version?: string | null; error?: string; error_code?: string }>;
+  onSetupProgress?: (
+    callback: (payload: { target: 'python' | 'library' | 'terminal'; stage: string; percent: number; message: string }) => void
+  ) => () => void;
   cancelDiscovery: (requestId?: string) => void;
 }
 
@@ -205,6 +232,8 @@ export interface Mt5ChartDatasetHandoff {
   warnings: string[];
   chart_config: Record<string, unknown>;
   environment_state: Record<string, unknown>;
+  source_timeframe?: string | null;
+  is_custom_timeframe?: boolean;
 }
 
 export interface Mt5ImportSuccessResult {

@@ -30,7 +30,7 @@ export interface UseMultiChartLiveStreamParams {
   charts: MultiChartStreamDescriptor[];
   onApplyFormingBar: (chartId: string, bar: OHLCV) => void;
   onClosedBarPersisted?: (symbol: string, timeframe: string, bar: ServerBarSnapshot) => void;
-  onRequestIncrementalSync?: (symbol: string, timeframe: string) => void;
+  onRequestIncrementalSync?: (symbol: string, timeframe: string) => Promise<boolean> | void;
 }
 
 const MAX_PERSIST_RETRY_QUEUE = 64;
@@ -83,12 +83,18 @@ export function useMultiChartLiveStream({
     [uniquePairs]
   );
 
-  // Keep latest chartIds map accessible to event listeners without re-subscribing
+  // Keep latest chartIds map and closed boundaries accessible without re-subscribing
   const chartIdsByPairRef = useRef<Map<string, string[]>>(new Map());
+  const latestUniquePairsRef = useRef(uniquePairs);
+  latestUniquePairsRef.current = uniquePairs;
   useEffect(() => {
     const map = new Map<string, string[]>();
     for (const p of uniquePairs) {
       map.set(p.key, p.chartIds);
+      const state = pairStatesRef.current.get(p.key);
+      if (state) {
+        state.syncLastHistoricalClosedMs(p.lastHistoricalClosedMs);
+      }
     }
     chartIdsByPairRef.current = map;
   }, [uniquePairs, pairsSignature]);
@@ -99,6 +105,7 @@ export function useMultiChartLiveStream({
       return;
     }
     const api = typeof window !== 'undefined' ? window.mt5DataAPI : undefined;
+    let disposed = false;
 
     const flushPending = () => {
       rafRef.current = null;
@@ -116,11 +123,28 @@ export function useMultiChartLiveStream({
       const ids = chartIdsByPairRef.current.get(pairKey) ?? [];
       if (ids.length === 0) return;
       for (const chartId of ids) {
+        const existing = pendingBarsByChartRef.current.get(chartId);
+        // Never drop an unflushed bar from an earlier candle (e.g. when rAF is paused while minimized)
+        if (existing && existing.time !== bar.time) {
+          pendingBarsByChartRef.current.delete(chartId);
+          const offsetMs = brokerTimezone ? getZoneOffsetMs(existing.time, brokerTimezone) : 0;
+          const chartBar = offsetMs !== 0 ? { ...existing, time: existing.time - offsetMs } : existing;
+          callbacksRef.current.onApplyFormingBar(chartId, chartBar);
+        }
         pendingBarsByChartRef.current.set(chartId, bar);
       }
-      if (rafRef.current === null && typeof requestAnimationFrame === 'function') {
-        rafRef.current = requestAnimationFrame(flushPending);
-      } else if (typeof requestAnimationFrame !== 'function') {
+      const isBackgrounded =
+        typeof document !== 'undefined' &&
+        (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+      if (!isBackgrounded && typeof requestAnimationFrame === 'function') {
+        if (rafRef.current === null) {
+          rafRef.current = requestAnimationFrame(flushPending);
+        }
+      } else {
+        if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
         flushPending();
       }
     };
@@ -211,15 +235,40 @@ export function useMultiChartLiveStream({
       symbol: string,
       timeframe: string,
       headTs: number | undefined
-    ) => {
+    ): boolean => {
       const guardVal = String(headTs ?? 'none');
       if (syncedHeadGuardRef.current.get(pairKey) === guardVal) {
         setStatus('live');
-        return;
+        return true;
       }
       syncedHeadGuardRef.current.set(pairKey, guardVal);
       setStatus('stale');
-      callbacksRef.current.onRequestIncrementalSync?.(symbol, timeframe);
+      const maybePromise = callbacksRef.current.onRequestIncrementalSync?.(symbol, timeframe);
+      if (maybePromise && typeof (maybePromise as Promise<boolean>).then === 'function') {
+        void (maybePromise as Promise<boolean>)
+          .then((ok) => {
+            if (disposed) return;
+            if (ok) {
+              // Re-request authoritative head now that historical gap has been synced.
+              void api.setLiveChartStreams({
+                streams: latestUniquePairsRef.current.map((p) => ({
+                  symbol: p.symbol,
+                  timeframe: p.timeframe,
+                })),
+                exePath,
+                forceHead: true,
+              });
+            } else if (syncedHeadGuardRef.current.get(pairKey) === guardVal) {
+              syncedHeadGuardRef.current.delete(pairKey);
+            }
+          })
+          .catch(() => {
+            if (!disposed && syncedHeadGuardRef.current.get(pairKey) === guardVal) {
+              syncedHeadGuardRef.current.delete(pairKey);
+            }
+          });
+      }
+      return false;
     };
 
     const unsubHead =
@@ -234,12 +283,18 @@ export function useMultiChartLiveStream({
               payload.forming
             );
             if (seeded.gapDetected) {
-              maybeTriggerGapSync(
+              const alreadySynced = maybeTriggerGapSync(
                 key,
                 payload.symbol,
                 payload.timeframe,
-                payload.latest_closed?.open_time_ms
+                payload.latest_closed?.open_time_ms ?? payload.forming?.open_time_ms
               );
+              if (alreadySynced) {
+                const formingBar = state.seedFormingBarAllowingGap(payload.forming);
+                if (formingBar) {
+                  fanOutFormingBar(key, formingBar);
+                }
+              }
             } else {
               if (seeded.formingBar) {
                 fanOutFormingBar(key, seeded.formingBar);
@@ -267,12 +322,18 @@ export function useMultiChartLiveStream({
               fanOutFormingBar(key, updated.formingBar);
             }
             if (updated.gapDetected) {
-              maybeTriggerGapSync(
+              const alreadySynced = maybeTriggerGapSync(
                 key,
                 payload.symbol,
                 payload.timeframe,
-                payload.closed_bar?.open_time_ms
+                payload.closed_bar?.open_time_ms ?? payload.forming?.open_time_ms
               );
+              if (alreadySynced) {
+                const formingBar = state.seedFormingBarAllowingGap(payload.forming);
+                if (formingBar) {
+                  fanOutFormingBar(key, formingBar);
+                }
+              }
             } else {
               if (updated.closedToPersist) {
                 void persistClosedOnce(payload.symbol, payload.timeframe, updated.closedToPersist);
@@ -317,9 +378,16 @@ export function useMultiChartLiveStream({
 
     let lastBlurAt = 0;
     const onWindowBlur = () => {
-      lastBlurAt = Date.now();
+      if (lastBlurAt === 0) {
+        lastBlurAt = Date.now();
+      }
     };
-    const onWindowFocus = () => {
+    const onWindowFocusOrVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        onWindowBlur();
+        return;
+      }
+      flushPending();
       if (lastBlurAt > 0 && Date.now() - lastBlurAt >= 5000) {
         lastBlurAt = 0;
         void api.setLiveChartStreams({
@@ -329,19 +397,26 @@ export function useMultiChartLiveStream({
         });
       }
     };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onWindowFocusOrVisible);
+    }
     if (typeof window !== 'undefined') {
       window.addEventListener('blur', onWindowBlur);
-      window.addEventListener('focus', onWindowFocus);
+      window.addEventListener('focus', onWindowFocusOrVisible);
     }
 
     return () => {
+      disposed = true;
       unsubHead();
       unsubBar();
       unsubTicks();
       unsubStatus();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onWindowFocusOrVisible);
+      }
       if (typeof window !== 'undefined') {
         window.removeEventListener('blur', onWindowBlur);
-        window.removeEventListener('focus', onWindowFocus);
+        window.removeEventListener('focus', onWindowFocusOrVisible);
       }
       if (rafRef.current !== null && typeof cancelAnimationFrame === 'function') {
         cancelAnimationFrame(rafRef.current);

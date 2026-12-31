@@ -342,11 +342,19 @@ class TestTimeframeCoordinator(unittest.TestCase):
         self.assertEqual(self._get_active_chart_timeframe(), "5m")
 
     def test_all_9_standard_timeframes_end_to_end_reject_unexposed_and_preserve_existing_db(self) -> None:
-        # Both custom/invalid timeframes AND the 12 unexposed native timeframes must be rejected
-        for bad_tf in UNEXPOSED_NATIVE_TIMEFRAMES + ("45m", "7m", "5h", "1M", "bogus"):
+        # Invalid/ambiguous/unsupported timeframes must still be rejected
+        for bad_tf in ("1M", "bogus", "0m", "3mo"):
             with self.assertRaises(TimeframeSwitchError) as rej_ctx:
                 TimeframeSwitchRequest(symbol="EURUSD", timeframe=bad_tf)
-            self.assertIn(rej_ctx.exception.code, ("TIMEFRAME_UNSUPPORTED", "AMBIGUOUS_TIMEFRAME", "INVALID_TIMEFRAME"))
+            self.assertIn(
+                rej_ctx.exception.code,
+                ("TIMEFRAME_UNSUPPORTED", "UNSUPPORTED_TIMEFRAME", "AMBIGUOUS_TIMEFRAME", "INVALID_TIMEFRAME"),
+            )
+
+        # All previously unexposed MT5 native timeframes and valid custom timeframes are now accepted
+        for valid_tf in UNEXPOSED_NATIVE_TIMEFRAMES + ("45m", "7m", "5h", "2D"):
+            req = TimeframeSwitchRequest(symbol="EURUSD", timeframe=valid_tf)
+            self.assertEqual(req.timeframe, valid_tf)
 
         t0 = _ts_sec(2026, 1, 5, 0, 0)
         self._seed_verified_dataset("5m", [t0, t0 + 300], activate=True)
@@ -458,6 +466,18 @@ class TestTimeframeCoordinator(unittest.TestCase):
         self.assertEqual(ok_events[-1]["type"], "success")
         self.assertEqual(ok_events[-1]["handoff"]["timeframe"], "4h")
         self.assertEqual(ok_events[-1]["handoff"]["bar_count"], 4)
+
+    def test_custom_timeframe_aggregates_from_coarsest_local_divisor(self) -> None:
+        t0 = _ts_sec(2026, 1, 5, 0, 0)
+        self._seed_verified_dataset("5m", [t0, t0 + 300], activate=True)
+        self._seed_verified_dataset("1h", [t0 + i * 3600 for i in range(10)], activate=False)
+        coord = TimeframeSwitchCoordinator(data_root=self.data_root, mt5_module=_FakeSwitchMT5())
+        custom_res = coord.load_local_timeframe_dataset(TimeframeSwitchRequest(symbol="EURUSD", timeframe="5h"))
+        self.assertEqual(custom_res["status"], "ready")
+        self.assertTrue(custom_res["is_custom_timeframe"])
+        self.assertEqual(custom_res["source_timeframe"], "1h")
+        self.assertEqual(custom_res["handoff"]["timeframe"], "5h")
+        self.assertEqual(custom_res["handoff"]["bar_count"], 2)
 
 
 if __name__ == "__main__":

@@ -248,11 +248,13 @@ export function createPineEditorTheme(isDark: boolean): Extension {
         fontSize: '12.5px',
         backgroundColor: isDark ? 'var(--bg-app, #000000)' : '#ffffff',
         color: isDark ? '#d4d4d4' : '#1e293b',
-        fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
+        fontFamily:
+          "Menlo, Monaco, 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'Courier New', monospace",
       },
       '.cm-scroller': {
         overflow: 'auto',
-        fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
+        fontFamily:
+          "Menlo, Monaco, 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'Courier New', monospace",
         lineHeight: '1.55',
       },
       '.cm-gutters': {

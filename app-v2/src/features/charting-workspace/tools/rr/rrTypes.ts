@@ -84,7 +84,7 @@ export const DEFAULT_POSITION_ENHANCEMENTS: PositionEnhancementProps = {
   showMarkers: true,
   showPips: true,
   showYAxisTags: true,
-  alwaysShowStats: true,
+  alwaysShowStats: false,
 };
 
 function isFinitePositive(v: unknown): v is number {

@@ -415,15 +415,76 @@ class WorkspaceRestorationService:
                 raise_if_not_found=True,
             )
 
+            from timeframes import TimeframeService
+            resolved_tf = TimeframeService.resolve(canonical_tf)
+            is_custom_tf = bool(resolved_tf.get("is_custom"))
+            source_tf = canonical_tf
+            read_max_bars = DEFAULT_CHART_WINDOW_BARS
+            if is_custom_tf:
+                from ohlcv_aggregator import (
+                    aggregate_ohlcv_candles,
+                    estimate_source_multiplier,
+                    select_optimal_source_timeframe,
+                )
+                candidates = list(resolved_tf.get("candidate_sources") or [])
+                sym_id_for_probe = str(symbol_info["symbol_id"])
+                local_sources = []
+                for cand in candidates:
+                    try:
+                        _, cand_path, _ = self.account_db.get_ohlcv_db_path(folder, cand)
+                        if not os.path.isfile(cand_path):
+                            continue
+                        b = self.account_db.get_ohlcv_series_bounds(
+                            active_account_id, folder, sym_id_for_probe, cand
+                        )
+                        if int(b.get("bar_count") or 0) > 0:
+                            local_sources.append(cand)
+                    except Exception:
+                        continue
+                picked, is_local = select_optimal_source_timeframe(resolved_tf, local_sources)
+                if not is_local or not picked:
+                    return _error_response(
+                        "MISSING_COVERAGE_REGISTRY",
+                        f"No local source divisor available to restore custom timeframe ({exact_symbol}, {canonical_tf}).",
+                        details={
+                            "account_id": active_account_id,
+                            "symbol": exact_symbol,
+                            "timeframe": canonical_tf,
+                        },
+                    )
+                source_tf = picked
+                src_spec = TimeframeService.resolve(source_tf)
+                mult = estimate_source_multiplier(
+                    resolved_tf,
+                    src_spec.get("duration_ms"),
+                    str(src_spec.get("unit") or ""),
+                )
+                read_max_bars = min(50_000, DEFAULT_CHART_WINDOW_BARS * mult)
+
             read_res = self.account_db.read_verified_ohlcv(
                 active_account_id,
                 exact_symbol,
-                canonical_tf,
+                source_tf,
                 account_folder=folder,
                 source_id=source_id,
                 full_integrity=False,
-                max_bars=DEFAULT_CHART_WINDOW_BARS,
+                max_bars=read_max_bars,
             )
+            if is_custom_tf and read_res.get("candles"):
+                agg = aggregate_ohlcv_candles(
+                    read_res["candles"],
+                    unit=str(resolved_tf["unit"]),
+                    value=int(resolved_tf["value"]),
+                    duration_ms=resolved_tf.get("duration_ms"),
+                )
+                read_res = {
+                    **read_res,
+                    "candles": agg,
+                    "bar_count": len(agg),
+                    "range_start_ms": agg[0]["open_time_ms"] if agg else None,
+                    "range_end_ms": agg[-1]["open_time_ms"] if agg else None,
+                    "is_empty": len(agg) == 0,
+                }
         except DatabaseError as exc:
             return self._map_database_error(exc, stage="account_read_verified_ohlcv")
 
@@ -442,7 +503,7 @@ class WorkspaceRestorationService:
                 ORDER BY completed_at DESC, started_at DESC
                 LIMIT 1
                 """,
-                (exact_symbol, canonical_tf),
+                (exact_symbol, source_tf),
             ).fetchone()
             if imp_row is not None:
                 latest_import_id = str(imp_row["import_id"])
@@ -450,7 +511,7 @@ class WorkspaceRestorationService:
         finally:
             s_conn.close()
 
-        if authoritative_segments and not registry_segments:
+        if not is_custom_tf and authoritative_segments and not registry_segments:
             return _error_response(
                 "MISSING_COVERAGE_REGISTRY",
                 f"Coverage registry entry is missing in environment.sqlite for verified chart ({exact_symbol}, {canonical_tf}).",
@@ -460,7 +521,7 @@ class WorkspaceRestorationService:
                     "timeframe": canonical_tf,
                 },
             )
-        if not authoritative_segments and not registry_segments and not has_completed_empty_import:
+        if not is_custom_tf and not authoritative_segments and not registry_segments and not has_completed_empty_import:
             return _error_response(
                 "MISSING_COVERAGE_REGISTRY",
                 f"No verified coverage registry entry or completed import exists for active chart ({exact_symbol}, {canonical_tf}).",

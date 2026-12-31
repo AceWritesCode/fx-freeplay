@@ -12,12 +12,20 @@ import type { WorkspaceToastInput } from './toastTypes.ts';
 export interface StandardTimeframeValidation {
   valid: boolean;
   canonicalId: string | null;
+  isCustom?: boolean;
+  sourceTimeframe?: string | null;
   errorCode?: string;
   errorMessage?: string;
 }
 
 export function validateStandardTimeframe(rawInput: string | null | undefined): StandardTimeframeValidation {
-  const res = TimeframeService.resolve(rawInput);
+  const trimmed = rawInput === null || rawInput === undefined ? '' : String(rawInput).trim();
+  // TradingView-style: bare positive integer (e.g. "45", "90", "7") means minutes unless it's a native alias (e.g. 60->1h)
+  const direct = TimeframeService.resolve(trimmed);
+  const res =
+    !direct.valid && /^\d+$/.test(trimmed)
+      ? TimeframeService.resolve(`${trimmed}m`)
+      : direct;
   if (!res.valid || !res.canonical_id) {
     return {
       valid: false,
@@ -26,17 +34,21 @@ export function validateStandardTimeframe(rawInput: string | null | undefined): 
       errorMessage: res.error_message || `Invalid timeframe '${String(rawInput ?? '')}'.`,
     };
   }
-  if (!res.mt5_native || !res.chart_engine_supported || !res.selector_supported) {
+  const isNativeOk = Boolean(res.mt5_native && res.chart_engine_supported && res.selector_supported);
+  const isCustomOk = Boolean(res.is_custom && res.chart_engine_supported && res.candidate_sources.length > 0);
+  if (!isNativeOk && !isCustomOk) {
     return {
       valid: false,
       canonicalId: null,
       errorCode: 'TIMEFRAME_UNSUPPORTED',
-      errorMessage: `Timeframe '${res.canonical_id}' is not supported by the standard timeframe selector.`,
+      errorMessage: `Timeframe '${res.canonical_id}' is not supported by the chart engine.`,
     };
   }
   return {
     valid: true,
     canonicalId: res.canonical_id,
+    isCustom: res.is_custom,
+    sourceTimeframe: res.is_custom ? res.candidate_sources[0] ?? null : null,
   };
 }
 

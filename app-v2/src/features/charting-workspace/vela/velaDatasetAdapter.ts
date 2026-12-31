@@ -320,7 +320,7 @@ function normalizeAndValidateBars(
 /**
  * Normalizes an array of raw MT5 candles into True-UTC Vela OHLCV bars.
  */
-let cleanCandlesEnabled = false;
+let cleanCandlesEnabled = true;
 
 export function setCleanCandlesEnabled(enabled: boolean): void {
   cleanCandlesEnabled = Boolean(enabled);
@@ -492,6 +492,12 @@ export function validateAndPrepareVelaDataset(
   return prepared;
 }
 
+export const TV_CHART_FONT_FAMILY =
+  "'Trebuchet MS', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif";
+
+export const TV_MONO_FONT_FAMILY =
+  "Menlo, Monaco, 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'Courier New', monospace";
+
 /**
  * Maps FX Freeplay unified `ChartSettingsState` to a partial `@luxalgo/vela` `ChartConfig`
  * for dynamic in-place updates via `chart.applyConfig(...)` without indicator re-run.
@@ -603,8 +609,7 @@ export function chartSettingsToVelaConfig(
     layout: {
       background,
       textColor: settings.canvasTextColor || '#b2b5be',
-      fontFamily:
-        "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      fontFamily: TV_CHART_FONT_FAMILY,
       fontSize: settings.canvasFontSize ?? 11,
     },
   };
@@ -651,8 +656,7 @@ export function extractVelaVisualOptions(
       borderColor: defaultBorderColor,
       upColor,
       downColor,
-      fontFamily:
-        "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      fontFamily: TV_CHART_FONT_FAMILY,
     },
     upColor,
     downColor,

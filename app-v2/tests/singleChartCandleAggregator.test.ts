@@ -97,6 +97,51 @@ describe('SingleChartCandleState & timeframe boundaries', () => {
     assert.equal(outOfOrder, null);
   });
 
+  it('seeds forming bar across verified holiday gap without advancing lastClosedMs', () => {
+    // Thu 2026-12-24 00:00 -> Fri 2026-12-25 (holiday) -> Mon 2026-12-28 00:00
+    const thuMs = Date.UTC(2026, 11, 24);
+    const monMs = Date.UTC(2026, 11, 28);
+    const state = new SingleChartCandleState('XAUUSD.pc', 'D', null, thuMs);
+
+    const thuBar = {
+      open_time_ms: thuMs,
+      open: 3600,
+      high: 3615,
+      low: 3590,
+      close: 3605,
+      tick_volume: 1000,
+    };
+    const monForming = {
+      open_time_ms: monMs,
+      open: 3606,
+      high: 3612,
+      low: 3601,
+      close: 3607.91,
+      tick_volume: 250,
+    };
+
+    const initialSeed = state.seedFromServerHead(thuBar, monForming);
+    assert.equal(initialSeed.gapDetected, true);
+    assert.equal(state.getFormingBar(), null);
+
+    // Once MT5 verification confirms no extra bars exist, accept the forming bar
+    // without moving lastClosedMs across the holiday gap.
+    const accepted = state.seedFormingBarAllowingGap(monForming);
+    assert.equal(accepted?.time, monMs);
+    assert.equal(accepted?.close, 3607.91);
+    assert.equal(state.getLastClosedMs(), thuMs);
+
+    // Subsequent intra-bar ticks must now update the forming candle live.
+    const tickBar = state.applyFallbackTick(3614.5, monMs + 6 * 3_600_000);
+    assert.equal(tickBar?.time, monMs);
+    assert.equal(tickBar?.high, 3614.5);
+    assert.equal(tickBar?.close, 3614.5);
+    assert.equal(tickBar?.volume, 250);
+
+    // Must ignore stale bars at or before lastClosedMs.
+    assert.equal(state.seedFormingBarAllowingGap(thuBar), null);
+  });
+
   it('computes fixed and calendar W1/MN1 bucket boundaries correctly', () => {
     // 2026-11-25 Wednesday 14:32:10 UTC
     const wedMs = Date.UTC(2026, 10, 25, 14, 32, 10);

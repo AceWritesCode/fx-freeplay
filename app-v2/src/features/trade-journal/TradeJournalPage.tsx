@@ -79,10 +79,10 @@ const JournalDashboardContent: React.FC = () => {
   };
 
   return (
-    <div className="fx-journal-root flex-1 h-full min-w-0 flex flex-col overflow-y-auto overflow-x-auto font-sans selection:bg-accent selection:text-white">
+    <div className="fx-journal-root flex-1 h-full min-w-0 flex flex-col overflow-y-auto overflow-x-hidden font-sans selection:bg-accent selection:text-white">
       <TopNavbar />
 
-      <main className="flex-1 w-full p-3 sm:p-4 lg:p-5 flex flex-col">
+      <main className="flex-1 w-full min-w-0 p-3 sm:p-4 lg:p-5 flex flex-col">
         {!hasTrades ? (
           <EmptySyncedTradesView />
         ) : (

@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useRef, useEffect, useCallback } from 'react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import type { LayoutType } from '../types/workspace';
 import { resolveLayoutDefinition } from './tradingViewLayouts';
 
@@ -33,8 +34,69 @@ export const WorkspaceGrid: React.FC<WorkspaceGridProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
+  const [maximizedSlotIndex, setMaximizedSlotIndex] = useState<number | null>(null);
+  const [nearMaxBtnSlot, setNearMaxBtnSlot] = useState<number | null>(null);
+
+  const handleCellPointerMove = useCallback((idx: number, e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    // Anchor proximity around the button's position in the top-right corner of the plot (left of price scale)
+    const cx = rect.right - 84;
+    const cy = rect.top + 18;
+    const isNear = Math.hypot(e.clientX - cx, e.clientY - cy) <= 110;
+    setNearMaxBtnSlot((prev) => {
+      if (isNear) return idx;
+      return prev === idx ? null : prev;
+    });
+  }, []);
+
+  const handleCellPointerLeave = useCallback((idx: number) => {
+    setNearMaxBtnSlot((prev) => (prev === idx ? null : prev));
+  }, []);
 
   const def = resolveLayoutDefinition(layoutType);
+  const isMultiLayout = def.cells.length > 1;
+  const activeMaximizedIndex =
+    isMultiLayout && maximizedSlotIndex !== null && maximizedSlotIndex < def.cells.length
+      ? maximizedSlotIndex
+      : null;
+
+  useEffect(() => {
+    if (maximizedSlotIndex !== null && (!isMultiLayout || maximizedSlotIndex >= def.cells.length)) {
+      setMaximizedSlotIndex(null);
+    }
+  }, [isMultiLayout, def.cells.length, maximizedSlotIndex]);
+
+  useEffect(() => {
+    if (activeMaximizedIndex === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (
+        activeEl &&
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          activeEl.isContentEditable)
+      ) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"], .vela-modal, .vela-dlg')) {
+        return;
+      }
+      e.preventDefault();
+      setMaximizedSlotIndex(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeMaximizedIndex]);
+
+  useEffect(() => {
+    if (!isMultiLayout) return;
+    const raf = window.requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeMaximizedIndex, isMultiLayout]);
 
   const defaultColSizes = useMemo(() => Array<number>(def.cols).fill(100 / def.cols), [def.cols]);
   const defaultRowSizes = useMemo(() => Array<number>(def.rows).fill(100 / def.rows), [def.rows]);
@@ -340,23 +402,54 @@ export const WorkspaceGrid: React.FC<WorkspaceGridProps> = ({
           gridTemplateRows: rowSizes.map((s) => `${s}fr`).join(' '),
         }}
       >
-        {def.cells.map((cell, idx) => (
-          <div
-            key={idx}
-            data-chart-slot-index={idx}
-            className="min-w-0 min-h-0 w-full h-full overflow-hidden"
-            style={{
-              gridColumn: `${cell.colStart} / ${cell.colEnd}`,
-              gridRow: `${cell.rowStart} / ${cell.rowEnd}`,
-            }}
-          >
-            {renderSlot(idx)}
-          </div>
-        ))}
+        {def.cells.map((cell, idx) => {
+          const isThisMaximized = activeMaximizedIndex === idx;
+          const isHiddenByMaximize = activeMaximizedIndex !== null && !isThisMaximized;
+          const isNearBtn = nearMaxBtnSlot === idx;
+          return (
+            <div
+              key={idx}
+              data-chart-slot-index={idx}
+              className="fx-grid-cell relative min-w-0 min-h-0 w-full h-full overflow-hidden"
+              style={{
+                gridColumn: activeMaximizedIndex !== null ? '1 / -1' : `${cell.colStart} / ${cell.colEnd}`,
+                gridRow: activeMaximizedIndex !== null ? '1 / -1' : `${cell.rowStart} / ${cell.rowEnd}`,
+                zIndex: isThisMaximized ? 20 : undefined,
+                visibility: isHiddenByMaximize ? 'hidden' : undefined,
+                pointerEvents: isHiddenByMaximize ? 'none' : undefined,
+              }}
+              onPointerMove={isMultiLayout ? (e) => handleCellPointerMove(idx, e) : undefined}
+              onPointerLeave={isMultiLayout ? () => handleCellPointerLeave(idx) : undefined}
+            >
+              {renderSlot(idx)}
+              {isMultiLayout && (
+                <button
+                  type="button"
+                  className={`fx-cell-max-btn${isThisMaximized ? ' fx-cell-max-on' : isNearBtn ? ' fx-cell-max-visible' : ''}`}
+                  title={isThisMaximized ? 'Restore multi-chart layout' : 'Maximize chart'}
+                  aria-label={isThisMaximized ? 'Restore multi-chart layout' : 'Maximize chart'}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setMaximizedSlotIndex((prev) => (prev === idx ? null : idx));
+                  }}
+                >
+                  {isThisMaximized ? (
+                    <Minimize2 className="w-3 h-3" strokeWidth={1.75} />
+                  ) : (
+                    <Maximize2 className="w-3 h-3" strokeWidth={1.75} />
+                  )}
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {/* Interactive Resizable Splitter Overlays when layout is unlocked */}
-      {isLayoutUnlocked && (
+      {isLayoutUnlocked && activeMaximizedIndex === null && (
         <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
           {/* Vertical Splitters */}
           {verticalSplitters.map(({ key, index, style }) => {

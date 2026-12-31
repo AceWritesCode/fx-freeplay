@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BookOpen, Compass, FlaskConical, Home, LineChart, Redo2, Star, Undo2 } from 'lucide-react';
+import { BookOpen, Info, LineChart, RefreshCw, Sliders, Star } from 'lucide-react';
+import { useAppContext } from '@v2/shell/useAppContext';
 import {
   getRedoShortcutLabel,
   getUndoShortcutLabel,
@@ -14,9 +15,11 @@ import {
   LockAllDrawingsIcon,
   MeasureIcon,
   NormalMagnetIcon,
+  RedoTvIcon,
   StayInDrawingModeIcon,
   StrongMagnetIcon,
   ToolIconWrapper,
+  UndoTvIcon,
   WeakMagnetIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -115,7 +118,7 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
   measureActive = false,
   showFavoritesBar,
   favoriteTools,
-  onNavigateHome,
+  onNavigateHome: _onNavigateHome,
   onSelectCursor,
   onSelectTool,
   onToggleFavorite,
@@ -136,6 +139,13 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
 }) => {
   const undoTooltip = `Undo (${getUndoShortcutLabel()})`;
   const redoTooltip = `Redo (${getRedoShortcutLabel()})`;
+  const { navigate, openSettings, mt5Connection, updateState } = useAppContext();
+  const isJournalEnabled = Boolean(mt5Connection?.connected);
+  const hasUpdateBadge =
+    updateState.status === 'available' ||
+    updateState.status === 'downloading' ||
+    updateState.status === 'downloaded';
+
   const [flyout, setFlyout] = useState<OpenFlyout>(null);
   const [groupFlyoutBounds, setGroupFlyoutBounds] = useState<{
     top: number;
@@ -197,19 +207,34 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
         <div className="group relative flex items-center bg-transparent rounded-md shrink-0">
           <button
             type="button"
-            title="Home Hub"
-            aria-label="Home Hub"
+            title="FX Freeplay Hub"
+            aria-label="FX Freeplay Hub"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              setFlyout(null);
-              onNavigateHome();
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              setFlyout((prev) =>
+                prev?.kind === 'hub'
+                  ? null
+                  : { kind: 'hub', x: rect.right, y: rect.top }
+              );
             }}
-            className="rounded-md border border-transparent text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-all flex items-center justify-center outline-none focus:outline-none focus:ring-0 focus-visible:outline-none select-none cursor-pointer"
+            className={`relative rounded-md border border-transparent transition-all flex items-center justify-center outline-none focus:outline-none focus:ring-0 focus-visible:outline-none select-none cursor-pointer ${
+              flyout?.kind === 'hub'
+                ? 'bg-accent-muted text-accent'
+                : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
             style={{ width: '33px', height: '33px' }}
           >
             <ToolIconWrapper>
               <HomeHubIcon className="w-full h-full text-current" />
             </ToolIconWrapper>
+            {hasUpdateBadge && (
+              <span
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-accent ring-2 ring-surface"
+                aria-hidden="true"
+              />
+            )}
           </button>
 
           <button
@@ -588,7 +613,7 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
           style={{ width: '33px', height: '33px' }}
         >
           <ToolIconWrapper>
-            <Undo2 className="w-[17px] h-[17px] text-current" strokeWidth={1.6} />
+            <UndoTvIcon className="w-full h-full text-current" />
           </ToolIconWrapper>
         </button>
 
@@ -611,7 +636,7 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
           style={{ width: '33px', height: '33px' }}
         >
           <ToolIconWrapper>
-            <Redo2 className="w-[17px] h-[17px] text-current" strokeWidth={1.6} />
+            <RedoTvIcon className="w-full h-full text-current" />
           </ToolIconWrapper>
         </button>
 
@@ -653,19 +678,6 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
           <div className="px-3.5 py-1 text-[10px] font-bold uppercase tracking-wider text-txt-muted">
             FX Freeplay Hub
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setFlyout(null);
-              onNavigateHome();
-            }}
-            className="w-full px-3.5 py-2 flex items-center gap-2.5 text-txt-secondary hover:text-txt-primary hover:bg-surface-hover cursor-pointer"
-          >
-            <Home className="w-4 h-4 text-accent" />
-            <span className="font-medium">Workspace Hub</span>
-          </button>
-
-          <div className="h-px bg-border-sub my-1.5" />
 
           <div className="px-3.5 py-2 flex items-center justify-between bg-accent-muted text-accent font-semibold">
             <span className="flex items-center gap-2.5">
@@ -677,24 +689,79 @@ export const VelaDrawingToolbar: React.FC<VelaDrawingToolbarProps> = ({
             </span>
           </div>
 
-          {[
-            { label: 'Journal', Icon: BookOpen },
-            { label: 'Backtesting', Icon: FlaskConical },
-            { label: 'Research', Icon: Compass },
-          ].map(({ label, Icon }) => (
-            <div
-              key={label}
-              className="px-3.5 py-2 flex items-center justify-between text-txt-muted/60 cursor-not-allowed"
-            >
-              <span className="flex items-center gap-2.5">
-                <Icon className="w-4 h-4" />
-                <span>{label}</span>
-              </span>
+          <button
+            type="button"
+            disabled={!isJournalEnabled}
+            aria-disabled={!isJournalEnabled}
+            title={
+              isJournalEnabled
+                ? 'Open Trade Journal'
+                : 'Connect MT5 in Charts to unlock Trade Journal'
+            }
+            onClick={() => {
+              if (!isJournalEnabled) return;
+              setFlyout(null);
+              navigate('journal');
+            }}
+            className={`w-full px-3.5 py-2 flex items-center justify-between transition-colors ${
+              isJournalEnabled
+                ? 'text-txt-secondary hover:text-txt-primary hover:bg-surface-hover cursor-pointer'
+                : 'text-txt-muted/60 cursor-not-allowed'
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <BookOpen className="w-4 h-4" />
+              <span className="font-medium">Journal</span>
+            </span>
+            {!isJournalEnabled && (
               <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-surface-elevated">
-                Soon
+                MT5
               </span>
-            </div>
-          ))}
+            )}
+          </button>
+
+          <div className="h-px bg-border-sub my-1.5" />
+
+          <button
+            type="button"
+            onClick={() => {
+              setFlyout(null);
+              openSettings('general');
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 text-txt-secondary hover:text-txt-primary hover:bg-surface-hover cursor-pointer transition-colors"
+          >
+            <Sliders className="w-4 h-4" />
+            <span className="font-medium">App Settings</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFlyout(null);
+              navigate('updates');
+            }}
+            className="w-full px-3.5 py-2 flex items-center justify-between text-txt-secondary hover:text-txt-primary hover:bg-surface-hover cursor-pointer transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <RefreshCw className="w-4 h-4" />
+              <span className="font-medium">Updates</span>
+            </span>
+            {hasUpdateBadge && (
+              <span className="w-2 h-2 rounded-full bg-accent" aria-label="Update available" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFlyout(null);
+              navigate('about');
+            }}
+            className="w-full px-3.5 py-2 flex items-center gap-2.5 text-txt-secondary hover:text-txt-primary hover:bg-surface-hover cursor-pointer transition-colors"
+          >
+            <Info className="w-4 h-4" />
+            <span className="font-medium">About</span>
+          </button>
         </div>
       )}
 

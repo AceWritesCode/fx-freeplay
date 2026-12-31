@@ -8,6 +8,7 @@ import type {
   WatchlistItem,
 } from '../types/workspace';
 import { VelaObjectTreePanel } from './VelaObjectTreePanel';
+import { PanelsLayersIcon, PineEditorTvIcon, WatchlistTvIcon } from '../components/ToolIcons';
 
 interface VelaRightSidebarProps {
   activeTab: RightSidebarTab | null;
@@ -31,28 +32,9 @@ interface VelaRightSidebarProps {
   chartKey?: string;
   onOpenIndicatorSettings?: (handle: IndicatorHandle) => void;
   onEditIndicatorCode?: (handle: IndicatorHandle) => void;
+  isPineEditorOpen?: boolean;
+  onTogglePineEditor?: () => void;
 }
-
-// TradingView sidebar panel icons (ported verbatim from Classic V1 WorkspaceSidebar)
-const WatchlistTabIcon: React.FC<{ className?: string }> = ({ className = 'w-full h-full' }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" className={className} aria-hidden="true">
-    <path fill="currentColor" d="M28 16H16v1h12v-1ZM28 20H16v1h12v-1ZM16 24h12v1H16v-1Z" />
-    <path
-      fill="currentColor"
-      fillRule="evenodd"
-      d="m22 30-10 4V12a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v22l-10-4Zm-9 2.52V12h18v20.52l-9-3.6-9 3.6Z"
-    />
-  </svg>
-);
-
-const ObjectTreeTabIcon: React.FC<{ className?: string }> = ({ className = 'w-full h-full' }) => (
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" className={className} aria-hidden="true">
-    <path
-      fill="currentColor"
-      d="M21.34 12.13a1 1 0 0 1 .98 0l10.41 5.93a1 1 0 0 1 0 1.73l-10.4 5.93a1 1 0 0 1-.99 0L10.78 19.8a1 1 0 0 1 0-1.75l10.56-5.92Zm.49.87-10.56 5.93 10.56 5.93 10.4-5.93L21.84 13ZM33.5 24.86l-11.66 6.8L10 25l.5-.87 11.33 6.38L32.99 24l.5.87Z"
-    />
-  </svg>
-);
 
 export const VelaRightSidebar: React.FC<VelaRightSidebarProps> = ({
   activeTab,
@@ -76,6 +58,8 @@ export const VelaRightSidebar: React.FC<VelaRightSidebarProps> = ({
   chartKey,
   onOpenIndicatorSettings,
   onEditIndicatorCode,
+  isPineEditorOpen = false,
+  onTogglePineEditor,
 }) => {
   const [isResizingRightPanel, setIsResizingRightPanel] = useState(false);
 
@@ -277,7 +261,7 @@ export const VelaRightSidebar: React.FC<VelaRightSidebarProps> = ({
           title="Watchlist Panel"
           aria-label="Watchlist Panel"
         >
-          <WatchlistTabIcon className="w-[20px] h-[20px]" />
+          <WatchlistTvIcon className="w-[22px] h-[22px]" />
         </button>
         <button
           type="button"
@@ -290,8 +274,26 @@ export const VelaRightSidebar: React.FC<VelaRightSidebarProps> = ({
           title="Object Tree Panel"
           aria-label="Object Tree Panel"
         >
-          <ObjectTreeTabIcon className="w-[20px] h-[20px]" />
+          <PanelsLayersIcon className="w-[22px] h-[22px]" />
         </button>
+
+        {onTogglePineEditor && (
+          <button
+            type="button"
+            onClick={onTogglePineEditor}
+            data-testid="pine-editor-toggle"
+            aria-pressed={isPineEditorOpen}
+            className={`w-[33px] h-[33px] rounded-md transition-all flex items-center justify-center outline-none cursor-pointer ${
+              isPineEditorOpen
+                ? 'bg-accent-muted text-accent'
+                : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
+            title="Pine Editor"
+            aria-label="Toggle Pine Editor"
+          >
+            <PineEditorTvIcon className="w-[22px] h-[22px]" />
+          </button>
+        )}
       </div>
     </div>
   );

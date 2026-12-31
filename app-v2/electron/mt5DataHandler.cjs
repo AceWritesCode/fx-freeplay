@@ -9,6 +9,7 @@ const { lifecycleManager } = require('./lifecycleManager.cjs');
 const { LiveTickStreamManager } = require('./liveTickStreamManager.cjs');
 const { PersistentDataBridgeWorker } = require('./persistentDataBridge.cjs');
 const { resolveUnpackedPath } = require('./resolveUnpackedPath.cjs');
+const { resolvePythonCommandCached } = require('./pythonRuntime.cjs');
 
 const DATA_BRIDGE_SCRIPT = resolveUnpackedPath(__dirname, '..', 'mt5-bridge', 'mt5_data_bridge.py');
 const TIMEFRAMES_SPEC_PATH = resolveUnpackedPath(__dirname, '..', 'shared', 'timeframes.spec.json');
@@ -58,7 +59,6 @@ function safeWriteStdin(child, text) {
   }
 }
 
-let cachedPythonCmd = null;
 let cachedTimeframeAliases = null;
 let activeDestructiveOp = null;
 const activeDataProcesses = new Set();
@@ -148,45 +148,6 @@ function killChildSafely(child, signal) {
       child.kill();
     }
   } catch (_) {}
-}
-
-function resolvePythonCommandCached() {
-  if (cachedPythonCmd) {
-    return Promise.resolve(cachedPythonCmd);
-  }
-
-  const candidates = [];
-  if (process.env.FX_FREEPLAY_PYTHON) {
-    candidates.push({ cmd: process.env.FX_FREEPLAY_PYTHON, prefixArgs: [] });
-  }
-  candidates.push({ cmd: 'python', prefixArgs: [] });
-  candidates.push({ cmd: 'py', prefixArgs: ['-3'] });
-  candidates.push({ cmd: 'python3', prefixArgs: [] });
-
-  return new Promise((resolve) => {
-    let idx = 0;
-    const tryNext = () => {
-      if (idx >= candidates.length) {
-        resolve(null);
-        return;
-      }
-      const cand = candidates[idx++];
-      execFile(
-        cand.cmd,
-        [...cand.prefixArgs, '--version'],
-        { timeout: 3000, windowsHide: true },
-        (err, stdout) => {
-          if (!err && String(stdout || '').trim().toLowerCase().includes('python')) {
-            cachedPythonCmd = cand;
-            resolve(cand);
-          } else {
-            tryNext();
-          }
-        }
-      );
-    };
-    tryNext();
-  });
 }
 
 function cancelStreamingById(operationId, options = {}, meta = {}) {
@@ -1259,14 +1220,28 @@ async function loadTimeframeDatasetBridge(params = {}, deps = {}) {
       recoverable: true,
     };
   }
-  const res = await runDataBridge(
-    {
-      ...params,
-      cmd: 'load_timeframe_dataset',
-      data_root: typeof params?.dataRoot === 'string' ? params.dataRoot : undefined,
-    },
-    { timeoutMs: 45000, ...deps }
-  );
+  const retryDelaysMs = [450, 900];
+  let res = null;
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+    res = await runDataBridge(
+      {
+        ...params,
+        cmd: 'load_timeframe_dataset',
+        data_root: typeof params?.dataRoot === 'string' ? params.dataRoot : undefined,
+      },
+      { timeoutMs: 45000, ...deps }
+    );
+    const isTransientWriteRace =
+      res?.status === 'error' && res?.error_code === 'DATABASE_INTEGRITY_FAILED';
+    if (!isTransientWriteRace || attempt === retryDelaysMs.length) {
+      break;
+    }
+    centralLogger.warn(
+      'TimeframeSwitch',
+      `Retrying load_timeframe_dataset after transient DATABASE_INTEGRITY_FAILED (attempt ${attempt + 1}/${retryDelaysMs.length})`
+    );
+    await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+  }
   centralLogger.info(
     'TimeframeSwitch',
     `load_timeframe_dataset status=${res?.status || (res?.ok ? 'ok' : 'error')} symbol=${res?.symbol || res?.handoff?.symbol || 'NONE'} tf=${res?.timeframe || res?.handoff?.timeframe || 'NONE'} code=${res?.error_code || 'NONE'}`

@@ -14,6 +14,18 @@ contextBridge.exposeInMainWorld('mt5DiscoveryAPI', {
       expectedServer,
       requestId,
     }),
+  installPython: () => ipcRenderer.invoke('v2:mt5-install-python'),
+  installMt5Terminal: () => ipcRenderer.invoke('v2:mt5-install-terminal'),
+  installMt5Library: (requestId) =>
+    ipcRenderer.invoke('v2:mt5-install-library', { requestId }),
+  onSetupProgress: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, payload) => {
+      if (payload && typeof payload === 'object') callback(payload);
+    };
+    ipcRenderer.on('v2:mt5-setup-progress', listener);
+    return () => ipcRenderer.removeListener('v2:mt5-setup-progress', listener);
+  },
   cancelDiscovery: (requestId) => ipcRenderer.send('v2:mt5-cancel-discovery', requestId || 'all'),
 });
 
@@ -310,6 +322,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toggleMaximizeWindow: () => ipcRenderer.send('v2:window-maximize-toggle'),
   closeWindow: () => ipcRenderer.send('v2:window-close'),
   isMaximized: () => ipcRenderer.invoke('v2:window-is-maximized'),
+  toggleFullScreen: () => ipcRenderer.send('v2:window-toggle-fullscreen'),
+  reloadWindow: () => ipcRenderer.send('v2:window-reload'),
+  getUiScale: () => ipcRenderer.invoke('v2:get-ui-scale'),
+  setUiScale: (mode) => ipcRenderer.invoke('v2:set-ui-scale', mode),
+  onUiScaleChange: (callback) => {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('v2:ui-scale-changed', listener);
+    return () => ipcRenderer.removeListener('v2:ui-scale-changed', listener);
+  },
   onMaximizedChange: (callback) => {
     const listener = (_event, isMax) => callback(Boolean(isMax));
     ipcRenderer.on('v2:window-maximized-changed', listener);

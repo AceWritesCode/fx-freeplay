@@ -116,7 +116,7 @@ export class PreferencesService {
     const next: AppPreferences = {
       ...current,
       ...patch,
-      defaultLaunchView: 'home',
+      defaultLaunchView: 'charts',
       updatedAt: Date.now(),
     };
 

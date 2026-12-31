@@ -33,7 +33,14 @@ export interface PositionEnhancedMetrics {
   enhancements: PositionEnhancementProps;
 }
 
+interface ControllerLike {
+  selectedIds?: Set<string>;
+  hoveredId?: string | null;
+  interaction?: { state?: { kind?: string; draft?: unknown } };
+}
+
 const PAINTER_CONTEXT_MAP = new WeakMap<object, VelaPositionLayerContext>();
+const PAINTER_CONTROLLER_MAP = new WeakMap<object, ControllerLike>();
 const DRAWING_CONTEXT_MAP = new WeakMap<object, VelaPositionLayerContext>();
 const SHIFT_RR_LOCK_MAP = new WeakMap<
   object,
@@ -45,6 +52,7 @@ let lastLayerContext: VelaPositionLayerContext | null = null;
 let positionProtoPatched = false;
 let painterProtoPatched = false;
 let interactionProtoPatched = false;
+let layerHoverProtoPatched = false;
 let popupProtoPatched = false;
 let panelProtoPatched = false;
 let toolbarProtoPatched = false;
@@ -336,17 +344,128 @@ export function installVelaPositionEnhancements(): void {
     };
   }
 
-  // Support Short Position toolbar tool initial orientation while keeping full Long/Short interchangeability
+  const origResolved = (proto as unknown as {
+    resolved?: () => Array<{ time: number; price: number }> | null;
+  }).resolved;
+
+  const DEFAULT_RR = 2;
+  const MIN_DRAG_PX = 6;
+  const DEFAULT_RISK_PX = 64;
+  const DEFAULT_WIDTH_PX = 150;
+  const MIN_WIDTH_PX = 48;
+
+  // Smart first-interaction preview:
+  // On the first move away from entry, `_fxAttachedAnchor` locks to 'tp' (anchor 2) or 'sl' (anchor 6):
+  //   Long RR:  first move UP -> 'tp', first move DOWN -> 'sl'
+  //   Short RR: first move DOWN -> 'tp', first move UP -> 'sl'
+  // Once locked, the cursor stays attached to that anchor so crossing back over entry flips direction!
+  if (typeof origResolved === 'function') {
+    (proto as unknown as {
+      resolved: () => Array<{ time: number; price: number }> | null;
+    }).resolved = function (
+      this: {
+        _fxInitialDirection?: 'long' | 'short';
+        _fxAttachedAnchor?: 'tp' | 'sl';
+        anchors?: Array<{ time: number; price: number }>;
+      }
+    ) {
+      if (!this.anchors || this.anchors.length !== 2) {
+        return origResolved.call(this);
+      }
+      const e = this.anchors[0];
+      const c = this.anchors[1];
+      if (!e || !c) return null;
+      const isLong = this._fxInitialDirection !== 'short';
+      const attached: 'tp' | 'sl' =
+        this._fxAttachedAnchor ??
+        (isLong
+          ? (c.price >= e.price ? 'tp' : 'sl')
+          : (c.price <= e.price ? 'tp' : 'sl'));
+      if (attached === 'tp') {
+        const stop = {
+          time: c.time,
+          price: e.price - (c.price - e.price) / DEFAULT_RR,
+        };
+        return [e, stop, c];
+      }
+      const target = {
+        time: c.time,
+        price: e.price + (e.price - c.price) * DEFAULT_RR,
+      };
+      return [e, c, target];
+    };
+  }
+
+  // Smart first-interaction placement:
+  // Respects the anchor locked on first move (`_fxAttachedAnchor`) so crossing entry flips direction naturally.
   const origOnPlaced = (proto as unknown as { onPlaced?: (proj: unknown) => void }).onPlaced;
   if (typeof origOnPlaced === 'function') {
     (proto as unknown as { onPlaced: (proj: unknown) => void }).onPlaced = function (
-      this: { _fxInitialDirection?: 'long' | 'short'; direction?: 'long' | 'short' },
+      this: {
+        paneId?: string;
+        _fxInitialDirection?: 'long' | 'short';
+        _fxAttachedAnchor?: 'tp' | 'sl';
+        anchors?: Array<{ time: number; price: number }>;
+      },
       proj: unknown
     ) {
-      origOnPlaced.call(this, proj);
-      if (this._fxInitialDirection === 'short' && this.direction !== 'short') {
-        this.direction = 'short';
+      const p = proj as {
+        xOf?: (t: number) => number;
+        yOf?: (pr: number, paneId: string) => number | null;
+        pxToPoint?: (x: number, y: number, paneId: string) => { time: number; price: number };
+      };
+      const e = this.anchors?.[0];
+      if (!e || !p?.xOf || !p?.yOf || !p?.pxToPoint) {
+        origOnPlaced.call(this, proj);
+        return;
       }
+      const paneId = this.paneId ?? 'price';
+      const ex = p.xOf(e.time);
+      const ey = p.yOf(e.price, paneId);
+      if (ey == null) return;
+
+      const c = this.anchors?.[1];
+      const cy = c ? p.yOf(c.price, paneId) : null;
+      const isLong = this._fxInitialDirection !== 'short';
+
+      let targetPx: number;
+      let stopPx: number;
+      let endPx: number;
+
+      if (c && cy != null && Math.abs(cy - ey) >= MIN_DRAG_PX) {
+        endPx = ex + Math.max(Math.abs(p.xOf(c.time) - ex), MIN_WIDTH_PX);
+        // Pixel Y increases downward: cy <= ey means cursor is ABOVE entry (UP)
+        const attached: 'tp' | 'sl' =
+          this._fxAttachedAnchor ??
+          (isLong
+            ? (cy <= ey ? 'tp' : 'sl')
+            : (cy >= ey ? 'tp' : 'sl'));
+        if (attached === 'tp') {
+          // Cursor stays attached to TP (anchor 2); SL mirrors to opposite side of entry
+          targetPx = cy;
+          stopPx = ey - (cy - ey) / DEFAULT_RR;
+        } else {
+          // Cursor stays attached to SL (anchor 6); TP mirrors to opposite side of entry
+          stopPx = cy;
+          targetPx = ey - (cy - ey) * DEFAULT_RR;
+        }
+      } else {
+        endPx = ex + DEFAULT_WIDTH_PX;
+        if (isLong) {
+          stopPx = ey + DEFAULT_RISK_PX;
+          targetPx = ey - DEFAULT_RISK_PX * DEFAULT_RR;
+        } else {
+          stopPx = ey - DEFAULT_RISK_PX;
+          targetPx = ey + DEFAULT_RISK_PX * DEFAULT_RR;
+        }
+      }
+
+      const endTime = p.pxToPoint(endPx, ey, paneId).time;
+      this.anchors = [
+        { time: e.time, price: e.price },
+        { time: endTime, price: p.pxToPoint(ex, stopPx, paneId).price },
+        { time: endTime, price: p.pxToPoint(ex, targetPx, paneId).price },
+      ];
     };
   }
 
@@ -505,13 +624,17 @@ export function registerVelaPositionLayerContext(
   }
 
   PAINTER_CONTEXT_MAP.set(painter, ctx);
-  // Associate existing position drawings on this chart with the symbol context for precision & lot sizing
+  // Associate existing position drawings and controller (hover/selection state) with this painter
   const c = chart as {
-    rendererPort?: { userDrawings?: { drawings?: object[] } };
-    renderer?: { renderer?: { userDrawings?: { drawings?: object[] } } };
+    rendererPort?: { userDrawings?: ControllerLike & { drawings?: object[] } };
+    renderer?: { renderer?: { userDrawings?: ControllerLike & { drawings?: object[] } } };
   } | null | undefined;
-  const drawings =
-    c?.rendererPort?.userDrawings?.drawings ?? c?.renderer?.renderer?.userDrawings?.drawings;
+  const userDrawings =
+    c?.rendererPort?.userDrawings ?? c?.renderer?.renderer?.userDrawings ?? null;
+  if (userDrawings) {
+    PAINTER_CONTROLLER_MAP.set(painter, userDrawings);
+  }
+  const drawings = userDrawings?.drawings;
   if (Array.isArray(drawings)) {
     for (const d of drawings) {
       if (d && typeof d === 'object') DRAWING_CONTEXT_MAP.set(d, ctx);
@@ -554,9 +677,69 @@ export function registerVelaPositionLayerContext(
 
   painterProtoPatched = true;
   injectNoOverlayShadowStyle();
+  installInstantHoverRepaint(chart);
   installShiftRrLockOnChart(chart);
   installPopupEnhancements(chart);
   installToolbarPositionSplit(chart);
+}
+
+/**
+ * Ensures RR label hover/selection changes repaint interleaved cached slices immediately
+ * instead of lingering until the next chart tick or pan/zoom.
+ */
+function installInstantHoverRepaint(chart: unknown): void {
+  if (layerHoverProtoPatched) return;
+  const c = chart as {
+    rendererPort?: { userDrawings?: object };
+    renderer?: { renderer?: { userDrawings?: object }; userDrawings?: object };
+  } | null | undefined;
+  const layer =
+    c?.rendererPort?.userDrawings ??
+    c?.renderer?.renderer?.userDrawings ??
+    c?.renderer?.userDrawings;
+  if (!layer) return;
+
+  const proto = Object.getPrototypeOf(layer) as {
+    hoveredId?: string | null;
+    drawings?: Array<{ id?: string; type?: string }>;
+    updateHover?: (x: number, y: number, mod?: boolean) => void;
+    clearHover?: () => void;
+    invalidateSlices?: () => void;
+    render?: () => void;
+  };
+  if (!proto) return;
+
+  const isPositionId = (inst: typeof proto, id: string | null | undefined): boolean => {
+    if (!id || !Array.isArray(inst.drawings)) return false;
+    return inst.drawings.some((d) => d.id === id && d.type === 'position');
+  };
+
+  if (typeof proto.updateHover === 'function') {
+    const origUpdateHover = proto.updateHover;
+    proto.updateHover = function (this: typeof proto, x, y, mod = false) {
+      const prev = this.hoveredId ?? null;
+      origUpdateHover.call(this, x, y, mod);
+      const next = this.hoveredId ?? null;
+      if (prev !== next && (isPositionId(this, prev) || isPositionId(this, next))) {
+        this.invalidateSlices?.();
+        this.render?.();
+      }
+    };
+  }
+
+  if (typeof proto.clearHover === 'function') {
+    const origClearHover = proto.clearHover;
+    proto.clearHover = function (this: typeof proto) {
+      const prev = this.hoveredId ?? null;
+      origClearHover.call(this);
+      if (prev && isPositionId(this, prev)) {
+        this.invalidateSlices?.();
+        this.render?.();
+      }
+    };
+  }
+
+  layerHoverProtoPatched = true;
 }
 
 function installToolbarPositionSplit(chart: unknown): void {
@@ -778,8 +961,84 @@ function installPopupEnhancements(chart: unknown): void {
             () => {
               const blk = origRichBlock.call(this, title, fill) as HTMLElement;
               const grid = (blk.querySelector('.vela-dsp-grid') as HTMLElement | null) ?? blk;
-              // Remove trailing summary & divider line below the last checkbox
-              grid.querySelector('.vela-field-span')?.remove();
+              // Remove trailing summary & divider line below the last checkbox (without touching boolean toggles)
+              for (const span of Array.from(grid.querySelectorAll('.vela-field-span')) as HTMLElement[]) {
+                if (
+                  span.parentElement === grid &&
+                  !span.classList.contains('vela-field-bool') &&
+                  !span.classList.contains('vela-field-section') &&
+                  span === grid.lastElementChild
+                ) {
+                  span.remove();
+                }
+              }
+
+              // Remove individual label toggles (Show direction & ratio, Show target label, Show stop label)
+              const removedLabels = new Set([
+                'show direction & ratio',
+                'show target label',
+                'show stop label',
+              ]);
+              let showTextRow: HTMLElement | null = null;
+              for (const row of Array.from(grid.querySelectorAll('.vela-field-bool')) as HTMLElement[]) {
+                if (row.parentElement !== grid) continue;
+                const txt = (row.textContent ?? '').trim().toLowerCase();
+                if (removedLabels.has(txt)) {
+                  row.remove();
+                } else if (txt === 'show text') {
+                  showTextRow = row;
+                }
+              }
+
+              // Add single "Always show labels" toggle matching the dialog's custom checkmark style:
+              // ON  -> labels always stay visible even when inactive
+              // OFF -> labels only show on hover or while selected
+              if (!grid.querySelector('[data-fx-always-show-labels]')) {
+                const liveAny = bRef.live() as {
+                  fxPosition?: Record<string, unknown>;
+                  showText?: boolean;
+                };
+                const initialChecked = getPositionEnhancements(liveAny).alwaysShowStats;
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.dataset.fxAlwaysShowLabels = '1';
+                row.className = 'fx-dsp-chk-row vela-field-span vela-field-bool';
+                row.style.cssText = 'grid-column: 1 / -1; width: 100%; padding: 0; gap: 8px; min-height: 22px; font-size: inherit;';
+                row.setAttribute('role', 'checkbox');
+                row.setAttribute('aria-checked', String(initialChecked));
+                row.title = 'When off, labels only appear on hover or while the RR box is selected';
+
+                const box = document.createElement('span');
+                box.className = 'fx-dsp-chk-box';
+                const checkSvg =
+                  '<svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 6.3 2.3 2.3 4.7-5"/></svg>';
+                box.innerHTML = initialChecked ? checkSvg : '';
+
+                const lbl = document.createElement('span');
+                lbl.className = 'fx-dsp-chk-label vela-field-label';
+                lbl.textContent = 'Always show labels';
+
+                row.addEventListener('click', () => {
+                  const target = bRef.live() as {
+                    fxPosition?: Record<string, unknown>;
+                    showText?: boolean;
+                  };
+                  const curEnh = getPositionEnhancements(target);
+                  const nextChecked = !curEnh.alwaysShowStats;
+                  target.fxPosition = { ...curEnh, alwaysShowStats: nextChecked };
+                  row.setAttribute('aria-checked', String(nextChecked));
+                  box.innerHTML = nextChecked ? checkSvg : '';
+                  const actionsObj = (bRef as { actions?: { patch?: (p: Record<string, unknown>) => void } }).actions;
+                  actionsObj?.patch?.({ showText: target.showText !== false });
+                });
+                row.append(box, lbl);
+                if (showTextRow) {
+                  showTextRow.after(row);
+                } else {
+                  grid.appendChild(row);
+                }
+              }
+
               return [grid];
             }
           );
@@ -967,15 +1226,60 @@ function installShiftRrLockOnChart(chart: unknown): void {
   const proto = Object.getPrototypeOf(interaction) as {
     move?: (x: number, y: number, mode: unknown, shift: boolean) => void;
     up?: (x: number, y: number) => void;
+    ghost?: () => (object & {
+      _fxInitialDirection?: 'long' | 'short';
+      _fxAttachedAnchor?: 'tp' | 'sl';
+    }) | null;
   };
   if (!proto || typeof proto.move !== 'function' || typeof proto.up !== 'function') return;
 
   const origMove = proto.move;
   const origUp = proto.up;
+  const origGhost = proto.ghost;
+
+  if (typeof origGhost === 'function') {
+    proto.ghost = function (
+      this: {
+        state?: {
+          kind?: string;
+          draft?: {
+            type?: string;
+            _fxInitialDirection?: 'long' | 'short';
+            _fxAttachedAnchor?: 'tp' | 'sl';
+          };
+        };
+      }
+    ) {
+      const g = origGhost.call(this);
+      const draft = this.state?.kind === 'placing' ? this.state.draft : null;
+      if (g && draft?.type === 'position') {
+        if (draft._fxInitialDirection) {
+          g._fxInitialDirection = draft._fxInitialDirection;
+        }
+        if (draft._fxAttachedAnchor) {
+          g._fxAttachedAnchor = draft._fxAttachedAnchor;
+        }
+      }
+      return g;
+    };
+  }
 
   proto.move = function (
     this: {
-      state?: { kind?: string; id?: string; handle?: number; moved?: boolean };
+      state?: {
+        kind?: string;
+        id?: string;
+        handle?: number;
+        moved?: boolean;
+        draft?: {
+          type?: string;
+          paneId?: string;
+          anchors?: Array<{ time: number; price: number }>;
+          _fxInitialDirection?: 'long' | 'short';
+          _fxAttachedAnchor?: 'tp' | 'sl';
+        };
+        cursor?: { time: number; price: number } | null;
+      };
       byId?: (id: string) => (object & {
         type?: string;
         paneId?: string;
@@ -985,7 +1289,10 @@ function installShiftRrLockOnChart(chart: unknown): void {
         constrainHandleDrag?: (idx: number) => void;
       }) | undefined;
       resolve?: (x: number, y: number, paneId: string, mode: unknown) => { time: number; price: number };
-      deps?: { changed?: () => void };
+      deps?: {
+        changed?: () => void;
+        projector?: () => { yOf?: (p: number, paneId: string) => number | null };
+      };
     },
     x: number,
     y: number,
@@ -1035,6 +1342,36 @@ function installShiftRrLockOnChart(chart: unknown): void {
     }
 
     origMove.call(this, x, y, mode, shift);
+
+    // Lock the attached anchor ('tp' or 'sl') ONCE on the first meaningful move away from entry
+    // during 2-click placement. Once locked, crossing back over entry flips direction naturally.
+    if (
+      this.state?.kind === 'placing' &&
+      this.state.draft?.type === 'position' &&
+      !this.state.draft._fxAttachedAnchor &&
+      this.state.draft.anchors?.length === 1 &&
+      this.state.cursor
+    ) {
+      const draft = this.state.draft;
+      const entry = draft.anchors?.[0];
+      const cursor = this.state.cursor;
+      if (!entry) return;
+      const proj = this.deps?.projector?.();
+      const paneId = draft.paneId ?? 'price';
+      const ey = proj?.yOf?.(entry.price, paneId);
+      const cy = proj?.yOf?.(cursor.price, paneId);
+      const movedFarEnough =
+        ey != null && cy != null
+          ? Math.abs(cy - ey) >= 4
+          : Math.abs(cursor.price - entry.price) > 0;
+      if (movedFarEnough) {
+        const isInitialLong = draft._fxInitialDirection !== 'short';
+        const cursorAboveEntry = cursor.price > entry.price;
+        draft._fxAttachedAnchor = isInitialLong
+          ? (cursorAboveEntry ? 'tp' : 'sl')
+          : (cursorAboveEntry ? 'sl' : 'tp');
+      }
+    }
 
     // Keep right edge vertical when dragging handles 1 (SL_R) or 2 (TP_R)
     if (this.state?.kind === 'pressed' && this.state.id && (this.state.handle === 1 || this.state.handle === 2)) {
@@ -1215,7 +1552,9 @@ function paintEnhancedPosition(
   layerCtx: VelaPositionLayerContext | null
 ): void {
   const d = drawing as {
+    id?: string;
     paneId: string;
+    anchors?: Array<{ time: number; price: number }>;
     profitColor: string;
     lossColor: string;
     showText: boolean;
@@ -1250,6 +1589,18 @@ function paintEnhancedPosition(
   const w = x2 - x1;
   const enh = getPositionEnhancements(d);
   const metrics = computePositionMetrics(d, layerCtx);
+
+  // Label visibility:
+  // When alwaysShowStats is ON -> always visible (respecting global showText)
+  // When alwaysShowStats is OFF -> only visible on hover, when selected, or while placing this box
+  const ctrl = PAINTER_CONTROLLER_MAP.get(painter);
+  const isSelected = Boolean(d.id && ctrl?.selectedIds?.has?.(d.id));
+  const isHovered = Boolean(d.id && ctrl?.hoveredId === d.id);
+  const isPlacingThis =
+    !Array.isArray(d.anchors) ||
+    d.anchors.length < 3 ||
+    ctrl?.interaction?.state?.draft === d;
+  const shouldShowLabels = d.showText && (enh.alwaysShowStats || isSelected || isHovered || isPlacingThis);
 
   // 1. Base profit & loss zones
   const fillZone = (yA: number, yB: number, color: string, alphaFactor: number) => {
@@ -1372,7 +1723,7 @@ function paintEnhancedPosition(
       const ly = proj.yOf(lvl.price, d.paneId);
       if (ly == null) continue;
       strokeLine(ctx2d, x1, ly, x2, ly, withAlpha(d.profitColor, 0.8), 1, 'dashed');
-      if (d.showText) {
+      if (shouldShowLabels) {
         ctx2d.save();
         ctx2d.font = `600 10px ${theme.fontFamily}`;
         ctx2d.fillStyle = d.text?.color ?? theme.textColor;
@@ -1396,7 +1747,7 @@ function paintEnhancedPosition(
     if (effY != null) {
       const beColor = '#f59e0b';
       strokeLine(ctx2d, x1, effY, x2, effY, beColor, 1, 'dashed');
-      if (d.showText) {
+      if (shouldShowLabels) {
         ctx2d.save();
         ctx2d.font = `600 10px ${theme.fontFamily}`;
         ctx2d.fillStyle = beColor;
@@ -1441,7 +1792,8 @@ function drawTextBadge(
 }
 
   // 5. Text readouts (Clean 3-badge V1 layout: TP on ty, SL on sy, R:R + Lot Size on ey)
-  if (d.showText && metrics) {
+  // Individual header/target/stop toggles were replaced by the single auto-show/hide control.
+  if (shouldShowLabels && metrics) {
     const fs =
       d.text?.size === 'tiny'
         ? 10
@@ -1474,22 +1826,20 @@ function drawTextBadge(
     const headerFont = `600 ${fs}px ${theme.fontFamily}`;
     const subFont = `600 ${Math.max(10, fs - 0.5)}px ${theme.fontFamily}`;
 
-    if (d.showHeader) {
-      const estMark = metrics.sizing.isConversionEstimated ? '~' : '';
-      const sizePart = d.showLossSize ? ` · ${estMark}${metrics.sizing.displaySizeLabel}` : '';
-      const headerText = `${d.directionLabel()} · R:R ${effectiveRR.toFixed(2)}${sizePart}${statusSuffix}`;
-      drawTextBadge(
-        ctx2d,
-        cx,
-        ey,
-        headerText,
-        '#455a64',
-        badgeTextColor,
-        headerFont
-      );
-    }
+    const estMark = metrics.sizing.isConversionEstimated ? '~' : '';
+    const sizePart = d.showLossSize ? ` · ${estMark}${metrics.sizing.displaySizeLabel}` : '';
+    const headerText = `${d.directionLabel()} · R:R ${effectiveRR.toFixed(2)}${sizePart}${statusSuffix}`;
+    drawTextBadge(
+      ctx2d,
+      cx,
+      ey,
+      headerText,
+      '#455a64',
+      badgeTextColor,
+      headerFont
+    );
 
-    if (d.showTargetLabel) {
+    {
       const distStr = enh.showPips
         ? `${formatDistanceValue(metrics.distances.targetDistanceUnits, metrics.distances.distanceUnit)} `
         : '';
@@ -1512,7 +1862,7 @@ function drawTextBadge(
       );
     }
 
-    if (d.showStopLabel) {
+    {
       const distStr = enh.showPips
         ? `${formatDistanceValue(metrics.distances.stopDistanceUnits, metrics.distances.distanceUnit)} `
         : '';

@@ -18,6 +18,17 @@ import {
 } from './capture/coordinator/useVideoCoordinator';
 import { useGifCoordinator } from './capture/coordinator/useGifCoordinator';
 import { FavoriteDrawingToolbar } from './components/FavoriteDrawingToolbar';
+import { getCustomBackground } from './vela/customBackgroundStore';
+import {
+  sampleEdgeLuminancesFromMediaUrl,
+  type MediaEdgeLuminances,
+} from './settings/mediaThemeExtractor';
+import {
+  ReplayToolbar,
+  loadReplayToolbarState,
+  saveReplayToolbarState,
+  type ReplayToolbarState,
+} from './components/ReplayToolbar';
 import { validateChartDatasetHandoff } from './import/importWizardLogic';
 import { VelaBridgeWizardModal } from './import/VelaBridgeWizardModal';
 import { VelaChartCanvas } from './layout/VelaChartCanvas';
@@ -29,8 +40,10 @@ import {
   type AccountMismatchPromptState,
 } from './modals/AccountMismatchModal';
 import { SymbolSearchModal } from './modals/SymbolSearchModal';
+import { TimeframeSearchModal } from './modals/TimeframeSearchModal';
+import { RadialQuickMenu } from './quick-menu/RadialQuickMenu';
 import type { IndicatorHandle } from '@luxalgo/vela';
-import { IndicatorsModal } from '../pine-script/IndicatorsModal';
+import { IndicatorsModal, type IndicatorsModalTab } from '../pine-script/IndicatorsModal';
 import { IndicatorSettingsModal } from '../pine-script/IndicatorSettingsModal';
 import {
   attachIndicatorPersistence,
@@ -118,9 +131,38 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   const [nativeActiveCell, setNativeActiveCell] = useState<{ id: string; symbol: string; timeframe: string } | null>(null);
   const [nativeActiveChart, setNativeActiveChart] = useState<VelaChartInstanceLike | null>(null);
   const [isIndicatorsOpen, setIsIndicatorsOpen] = useState(false);
+  const [indicatorsInitialTab, setIndicatorsInitialTab] = useState<IndicatorsModalTab>('builtin');
+  const [indicatorsShowSaveTemplate, setIndicatorsShowSaveTemplate] = useState(false);
   const [settingsIndicatorHandle, setSettingsIndicatorHandle] = useState<IndicatorHandle | null>(null);
   const restoredIndicatorChartRef = useRef<WeakSet<object>>(new WeakSet());
   const [isPineEditorOpen, setIsPineEditorOpen] = useState(false);
+  const [replayToolbarState, setReplayToolbarState] = useState<ReplayToolbarState>(() =>
+    loadReplayToolbarState()
+  );
+  const [isReplayDockPreviewing, setIsReplayDockPreviewing] = useState(false);
+
+  const handleChangeReplayToolbarPos = useCallback((pos: { x: number; y: number }) => {
+    setReplayToolbarState((prev) => {
+      const next: ReplayToolbarState = { ...prev, position: pos };
+      saveReplayToolbarState(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeReplayToolbarDocked = useCallback(
+    (docked: boolean, nextPos?: { x: number; y: number }) => {
+      setIsReplayDockPreviewing(false);
+      setReplayToolbarState((prev) => {
+        const next: ReplayToolbarState = {
+          docked,
+          position: nextPos ?? prev.position,
+        };
+        saveReplayToolbarState(next);
+        return next;
+      });
+    },
+    []
+  );
   const [pineEditorDock, setPineEditorDock] = useState<PineEditorDock>(() => {
     try {
       const saved = window.localStorage.getItem('fx_v2_pine_editor_dock');
@@ -213,10 +255,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     }
   }, [appCtx?.mt5Connection?.activeAccountId, ws.invalidateSymbolCatalog]);
 
-  setCleanCandlesEnabled(Boolean(ws.chartSettings.cleanCandles));
+  setCleanCandlesEnabled(ws.chartSettings.cleanCandles !== false);
 
   useEffect(() => {
-    setCleanCandlesEnabled(Boolean(ws.chartSettings.cleanCandles));
+    setCleanCandlesEnabled(ws.chartSettings.cleanCandles !== false);
   }, [ws.chartSettings.cleanCandles]);
 
   const handleSwitchAccount = useCallback(
@@ -581,6 +623,230 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     }
   }, []);
 
+  // Sync corner controls auto-hide preference to root attribute for CSS control
+  useEffect(() => {
+    document.documentElement.dataset.fxAutohideCornerControls = String(
+      Boolean(ws.chartSettings.autoHideCornerControls)
+    );
+  }, [ws.chartSettings.autoHideCornerControls]);
+
+  // Full App Glass wallpaper mode: load background media and sync frosted chrome CSS variables
+  const [fullAppBgMedia, setFullAppBgMedia] = useState<{
+    url: string;
+    kind: 'image' | 'video';
+    edges?: MediaEdgeLuminances;
+  } | null>(null);
+  const isFullMediaBgActive =
+    ws.chartSettings.backgroundType === 'Custom Image' &&
+    ws.chartSettings.appThemeMatchMode === 'full_media' &&
+    Boolean(ws.chartSettings.backgroundImageId);
+
+  useEffect(() => {
+    const mediaId = ws.chartSettings.backgroundImageId;
+    if (!isFullMediaBgActive || !mediaId) {
+      setFullAppBgMedia(null);
+      return;
+    }
+    let cancelled = false;
+    void getCustomBackground(mediaId).then((loaded) => {
+      if (cancelled) return;
+      if (loaded?.url) {
+        const kind: 'image' | 'video' = loaded.kind === 'video' ? 'video' : 'image';
+        setFullAppBgMedia({ url: loaded.url, kind });
+        void sampleEdgeLuminancesFromMediaUrl(loaded.url, kind)
+          .then((edges) => {
+            if (!cancelled) {
+              setFullAppBgMedia((prev) =>
+                prev && prev.url === loaded.url ? { ...prev, edges } : prev
+              );
+            }
+          })
+          .catch(() => {
+            /* keep default contrast fallback */
+          });
+      } else {
+        setFullAppBgMedia(null);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFullMediaBgActive, ws.chartSettings.backgroundImageId]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (isFullMediaBgActive && fullAppBgMedia?.url) {
+      root.dataset.fxFullMediaBg = 'true';
+      root.dataset.fxChromeEffect = ws.chartSettings.chromeGlassEffect ?? 'glass';
+      const op = Math.max(0, Math.min(1, (ws.chartSettings.chromeGlassOpacity ?? 13) / 100));
+      const bl = Math.max(0, Math.min(40, ws.chartSettings.chromeGlassBlur ?? 18));
+      root.style.setProperty('--fx-chrome-opacity', String(op));
+      root.style.setProperty('--fx-chrome-blur', `${bl}px`);
+
+      // Compute auto-contrast text/icon colors for each edge based on wallpaper luminance + overlay opacity.
+      // Read theme surface luminance directly from React state first so it's never stale during a theme switch.
+      const themeMode = ws.chartSettings.uiThemeMode || 'dark';
+      const isDarkMode = themeMode === 'dark' || themeMode === 'amoled';
+      const hexToLum = (hex: string): number | null => {
+        const m = hex.trim().match(/^#([0-9a-f]{6})$/i);
+        if (!m) return null;
+        const n = parseInt(m[1], 16);
+        return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+      };
+      const paletteSurfaceHex = ws.chartSettings.customPalette?.bgSurface;
+      const surfaceLum =
+        (paletteSurfaceHex ? hexToLum(paletteSurfaceHex) : null) ??
+        hexToLum(getComputedStyle(root).getPropertyValue('--bg-surface')) ??
+        (isDarkMode ? 0.12 : 0.96);
+
+      // Keep solid popovers/dropdowns nested inside glass chrome using the panel surface's true contrast
+      const panelIsDark = surfaceLum < 0.5;
+      root.style.setProperty(
+        '--fx-panel-fg',
+        ws.chartSettings.customPalette?.textPrimary ?? (panelIsDark ? '#f8fafc' : '#0f172a')
+      );
+      root.style.setProperty(
+        '--fx-panel-secondary',
+        ws.chartSettings.customPalette?.textSecondary ?? (panelIsDark ? '#cbd5e1' : '#334155')
+      );
+      root.style.setProperty(
+        '--fx-panel-muted',
+        ws.chartSettings.customPalette?.textMuted ?? (panelIsDark ? '#94a3b8' : '#64748b')
+      );
+
+      const fallbackLum = isDarkMode ? 0.2 : 0.9;
+      const edges = fullAppBgMedia.edges ?? {
+        top: fallbackLum,
+        left: fallbackLum,
+        right: fallbackLum,
+        bottom: fallbackLum,
+      };
+      // Pill buttons inside header render on bg-app-bg/60 over the top edge, so compute their contrast separately
+      const paletteAppHex = ws.chartSettings.customPalette?.bgApp;
+      const appBgLum =
+        (paletteAppHex ? hexToLum(paletteAppHex) : null) ??
+        hexToLum(getComputedStyle(root).getPropertyValue('--bg-app')) ??
+        surfaceLum;
+      const topEffectiveLum = edges.top * (1 - op) + surfaceLum * op;
+      const pillEffectiveLum = topEffectiveLum * 0.4 + appBgLum * 0.6;
+      const pillLightText = pillEffectiveLum < 0.56;
+      root.style.setProperty('--fx-pill-fg', pillLightText ? '#f8fafc' : '#0f172a');
+      root.style.setProperty(
+        '--fx-pill-muted',
+        pillLightText ? 'rgba(248, 250, 252, 0.90)' : 'rgba(15, 23, 42, 0.85)'
+      );
+      const applyEdge = (name: 'top' | 'left' | 'right' | 'bottom', rawLum: number) => {
+        const effectiveLum = rawLum * (1 - op) + surfaceLum * op;
+        const useLightText = effectiveLum < 0.58;
+        root.style.setProperty(`--fx-edge-fg-${name}`, useLightText ? '#f8fafc' : '#0f172a');
+        root.style.setProperty(
+          `--fx-edge-muted-${name}`,
+          useLightText ? 'rgba(248, 250, 252, 0.92)' : 'rgba(15, 23, 42, 0.88)'
+        );
+        root.style.setProperty(
+          `--fx-edge-shadow-${name}`,
+          useLightText ? 'drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45))' : 'none'
+        );
+      };
+      applyEdge('top', edges.top);
+      applyEdge('left', edges.left);
+      applyEdge('right', edges.right);
+      applyEdge('bottom', edges.bottom);
+    } else {
+      delete root.dataset.fxFullMediaBg;
+      delete root.dataset.fxChromeEffect;
+      root.style.removeProperty('--fx-chrome-opacity');
+      root.style.removeProperty('--fx-chrome-blur');
+      root.style.removeProperty('--fx-panel-fg');
+      root.style.removeProperty('--fx-panel-secondary');
+      root.style.removeProperty('--fx-panel-muted');
+      root.style.removeProperty('--fx-pill-fg');
+      root.style.removeProperty('--fx-pill-muted');
+      for (const name of ['top', 'left', 'right', 'bottom'] as const) {
+        root.style.removeProperty(`--fx-edge-fg-${name}`);
+        root.style.removeProperty(`--fx-edge-muted-${name}`);
+        root.style.removeProperty(`--fx-edge-shadow-${name}`);
+      }
+    }
+    return () => {
+      delete root.dataset.fxFullMediaBg;
+      delete root.dataset.fxChromeEffect;
+    };
+  }, [
+    isFullMediaBgActive,
+    fullAppBgMedia,
+    ws.chartSettings.chromeGlassEffect,
+    ws.chartSettings.chromeGlassOpacity,
+    ws.chartSettings.chromeGlassBlur,
+    ws.chartSettings.uiThemeMode,
+    ws.chartSettings.customPalette,
+  ]);
+
+  // Prevent Vela's broken collapsed+maximized blank chart state and inject the
+  // missing Delete indicator button into each indicator sub-pane control cluster.
+  useEffect(() => {
+    const DELETE_SVG =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M18 7h5v1h-2.01l-1.33 14.64a1.5 1.5 0 0 1-1.5 1.36H9.84a1.5 1.5 0 0 1-1.49-1.36L7.01 8H5V7h5V6c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v1Zm-6-2a1 1 0 0 0-1 1v1h6V6a1 1 0 0 0-1-1h-4ZM8.02 8l1.32 14.54a.5.5 0 0 0 .5.46h8.33a.5.5 0 0 0 .5-.46L19.99 8H8.02Z"/></svg>';
+
+    const injectDeleteButtons = () => {
+      const clusters = document.querySelectorAll<HTMLElement>(
+        "div:not([style*='top: 4px']):has(> .vela-pc-btn)"
+      );
+      clusters.forEach((cluster) => {
+        if (cluster.querySelector(':scope > .fx-pane-delete-btn')) return;
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'vela-pc-btn fx-pane-delete-btn';
+        delBtn.dataset.role = 'delete';
+        delBtn.title = 'Remove indicator pane';
+        delBtn.setAttribute('aria-label', 'Remove indicator pane');
+        delBtn.innerHTML = DELETE_SVG;
+        delBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+        delBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          const activeChart = isVelaNativeMode
+            ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
+            : ws.activeChartInstance;
+          const indicators = (
+            activeChart as { indicators?: () => Array<{ paneId?: string; remove?: () => void }> } | null
+          )?.indicators?.();
+          if (!Array.isArray(indicators) || indicators.length === 0) return;
+          // Remove the sub-pane indicator matching this cluster (fallback to last sub-pane indicator).
+          const subIndicators = indicators.filter((ind) => ind.paneId && ind.paneId !== 'main' && ind.paneId !== '0');
+          const target = subIndicators[subIndicators.length - 1] ?? indicators[indicators.length - 1];
+          target?.remove?.();
+        });
+        const collapseBtn = cluster.querySelector(':scope > .vela-pc-btn[data-role="collapse"]');
+        if (collapseBtn) {
+          cluster.insertBefore(delBtn, collapseBtn);
+        } else {
+          cluster.appendChild(delBtn);
+        }
+      });
+    };
+
+    const onCaptureClick = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      const maxBtn = target?.closest?.('.vela-pc-btn[data-role="maximize"]') as HTMLButtonElement | null;
+      if (!maxBtn) return;
+      const cluster = maxBtn.parentElement;
+      const collapseBtn = cluster?.querySelector<HTMLButtonElement>('.vela-pc-btn[data-role="collapse"].vela-pc-on');
+      if (collapseBtn) {
+        collapseBtn.click();
+      }
+    };
+
+    injectDeleteButtons();
+    const observer = new MutationObserver(() => injectDeleteButtons());
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('click', onCaptureClick, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('click', onCaptureClick, true);
+    };
+  }, [isVelaNativeMode, nativeActiveChart, ws.activeChartInstance]);
+
   // Discover stored timeframes for the active symbol and reset Step Interval when chart symbol/tf/layout changes
   useEffect(() => {
     let cancelled = false;
@@ -656,6 +922,40 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   const hasReplayData = Boolean(
     preparedDataset && preparedDataset.bars.length > 0
   );
+
+  const remainingReplayBars = useMemo<number | null>(() => {
+    if (!ws.isReplayMode) return null;
+    const activeChart = isVelaNativeMode
+      ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
+      : ws.activeChartInstance;
+    const nativeRem = (
+      activeChart as { replay?: { state?: { remaining?: number } } } | null
+    )?.replay?.state?.remaining;
+    if (typeof nativeRem === 'number' && Number.isFinite(nativeRem)) {
+      return Math.max(0, nativeRem);
+    }
+    const bars = preparedDataset?.bars;
+    const ts = ws.replayTimestamp;
+    if (!bars || bars.length === 0 || typeof ts !== 'number' || !Number.isFinite(ts)) {
+      return null;
+    }
+    let lo = 0;
+    let hi = bars.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const barTime = bars[mid]?.time ?? 0;
+      if (barTime <= ts) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, bars.length - lo);
+  }, [
+    ws.isReplayMode,
+    ws.replayTimestamp,
+    ws.activeChartInstance,
+    isVelaNativeMode,
+    nativeActiveChart,
+    preparedDataset?.bars,
+  ]);
 
   const notifyDisconnected = (featureName: string) => {
     ws.showNotice(`${featureName}: Backend & chart engine integration is not connected yet.`);
@@ -751,9 +1051,15 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   );
 
   const singleChartTfInfo = resolveStepTimeframeInfo(effectiveTimeframe);
-  const handleLiveIncrementalSync = useCallback(() => {
-    void ws.handleRefreshChart();
-  }, [ws.handleRefreshChart]);
+  const handleLiveIncrementalSync = useCallback(
+    (symbol?: string, timeframe?: string): Promise<boolean> | void => {
+      if (symbol && timeframe) {
+        return ws.handleRefreshPair(symbol, timeframe);
+      }
+      void ws.handleRefreshChart();
+    },
+    [ws.handleRefreshPair, ws.handleRefreshChart]
+  );
 
   const multiChartDescriptors: MultiChartStreamDescriptor[] = useMemo(() => {
     if (isVelaNativeMode) {
@@ -821,8 +1127,12 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   );
 
   const missingChartHandleLoggedRef = useRef<Set<string>>(new Set());
+  const isReplayModeRef = useRef(ws.isReplayMode);
+  isReplayModeRef.current = ws.isReplayMode;
+
   const applyFormingBarToChartId = useCallback(
     (chartId: string, bar: OHLCV, resolvedSlotIndex?: number) => {
+      if (isReplayModeRef.current) return;
       if (isVelaNativeMode) {
         if (!nativeMultiChartRef.current) {
           if (!isLegacyArchitecture && !missingChartHandleLoggedRef.current.has(chartId)) {
@@ -858,7 +1168,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   );
 
   // Single-chart live streaming (preserved untouched when <= 1 chart is active)
-  useSingleChartLiveStream({
+  const singleStreamStatus = useSingleChartLiveStream({
     enabled: isLegacyArchitecture,
     isActiveView: appCtx?.currentView === 'charts' && !isMultiChartLive,
     suppressDeactivateClear: isMultiChartLive,
@@ -876,7 +1186,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
   });
 
   // Multi-chart live streaming (gated until layoutInit confirms all charts are ready)
-  useMultiChartLiveStream({
+  const multiStreamStatus = useMultiChartLiveStream({
     enabled: isLegacyArchitecture,
     isActiveView: appCtx?.currentView === 'charts' && isMultiChartLive && layoutInit.snapshot.isLiveAllowed,
     suppressDeactivateClear: !isMultiChartLive && Boolean(effectiveSymbol && effectiveTimeframe),
@@ -909,6 +1219,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     onApplyWatchlistTicks: ws.applyWatchlistLiveQuotes,
     onApplyFormingBar: applyFormingBarToChartId,
     onApplyVerifiedChartDataset: async (chartId, handoff) => {
+      ws.recordVerifiedHandoff(handoff);
       if (isVelaNativeMode) {
         await nativeMultiChartRef.current?.applyCellVerifiedDataset(chartId, handoff);
       }
@@ -953,6 +1264,23 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       unifiedRuntime.notifyLayoutRendered(ws.layoutType);
     }
   }, [isLegacyArchitecture, ws.layoutType, unifiedRuntime.notifyLayoutRendered]);
+
+  const activeMt5Account =
+    appCtx?.mt5Connection?.accounts?.find(
+      (a) => a.accountId === appCtx?.mt5Connection?.activeAccountId
+    ) ??
+    appCtx?.mt5Connection?.accounts?.[0] ??
+    null;
+  const activeBrokerName = (
+    activeMt5Account?.brokerName ||
+    activeMt5Account?.server ||
+    ''
+  ).trim();
+  const isLiveStreamConnected = Boolean(appCtx?.mt5Connection?.connected) && (
+    isLegacyArchitecture
+      ? (isMultiChartLive ? multiStreamStatus === 'live' : singleStreamStatus === 'live')
+      : (unifiedRuntime.streamStatus === 'connected' || unifiedRuntime.streamStatus === 'live')
+  );
 
   const activeIndicatorChartKey = isVelaNativeMode
     ? `cell:${nativeActiveCell?.id || 'c1'}`
@@ -1315,6 +1643,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
         console.log(`[VelaReplay] Starting animated replay at ${ts} across ${charts.length} chart slot(s)`);
         await executeAnimatedReplayCutOnCharts(charts, getCutTimeForChart, resetRatio);
+        handles.forEach((handle, idx) => {
+          const cutTs = idx === ws.activeSlotIndex ? ts : getCutTimeForChart(charts[idx], idx);
+          handle.syncReplayCutPoint?.(cutTs);
+        });
         syncOtherChartsToTimestamp(ws.activeSlotIndex, ts);
       }
     },
@@ -1397,7 +1729,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     const stepped = activeChart.replay.step();
     if (!stepped) return;
 
-    const newCursorTime = activeChart.replay?.state?.cursorTime;
+    const newCursorTime =
+      activeHandle?.getCanonicalReplayCursor?.() ?? activeChart.replay?.state?.cursorTime;
     if (typeof newCursorTime !== 'number') return;
 
     ws.setReplayTimestamp(newCursorTime);
@@ -1437,7 +1770,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       if (coords && coords.barCount > 1) {
         const prevBarTime = coords.logicalToTime(coords.barCount - 2);
         if (typeof prevBarTime === 'number') {
-          ws.setReplayTimestamp(prevBarTime);
+          const resolvedPrevCursor =
+            activeHandle?.resolveReplayStepBackwardCursor?.(prevBarTime) ?? prevBarTime;
+          activeHandle?.syncReplayCutPoint?.(resolvedPrevCursor, { preserveSource: true });
+          ws.setReplayTimestamp(resolvedPrevCursor);
           const handles = ws.getAllChartHandles();
           const charts = handles.map((h) => h.getChart()).filter(Boolean);
           const resetRatio = ws.resetViewOffsetRatio ?? 0.75;
@@ -1461,15 +1797,15 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
             const dataset = handle.getDataset?.();
             const secondaryBars = dataset?.bars ?? [];
-            const bucketInfo = findBucketBar(prevBarTime, secondaryBars);
+            const bucketInfo = findBucketBar(resolvedPrevCursor, secondaryBars);
             if (bucketInfo) {
               return bucketInfo.current.time - 1;
             }
-            return prevBarTime;
+            return resolvedPrevCursor;
           };
 
           await executeAnimatedReplayCutOnCharts(charts, getCutTimeForChart, resetRatio);
-          syncOtherChartsToTimestamp(ws.activeSlotIndex, prevBarTime);
+          syncOtherChartsToTimestamp(ws.activeSlotIndex, resolvedPrevCursor);
         }
       }
     }
@@ -1493,6 +1829,45 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
     ws.setReplayTimestamp(null);
   }, [clearLtfPlayTimer, isVelaNativeMode, ws]);
 
+  ws.externalShortcutHandlersRef.current = {
+    onOpenIndicators: () => {
+      setIndicatorsInitialTab('builtin');
+      setIndicatorsShowSaveTemplate(false);
+      setIsIndicatorsOpen(true);
+    },
+    onRefreshChart: () => {
+      void ws.handleRefreshChart();
+    },
+    onTakeScreenshot: () => {
+      void screenshotCoordinator.executeScreenshot();
+    },
+    onReplayToggleMode: () => {
+      if (ws.isReplayMode) {
+        void handleReplayStop();
+      } else {
+        ws.setIsReplayMode(true);
+        ws.setIsSelectingCutPoint(true);
+        ws.setReplayAutoShift(true);
+      }
+    },
+    onReplayPlayPause: () => {
+      if (!ws.isReplayMode) return;
+      if (ws.isReplayPlaying) {
+        handleReplayPause();
+      } else {
+        handleReplayPlay(ws.replaySpeed);
+      }
+    },
+    onReplayStepForward: () => {
+      if (!ws.isReplayMode) return;
+      handleReplayStep();
+    },
+    onReplayStepBackward: () => {
+      if (!ws.isReplayMode) return;
+      void handleReplayStepBackward();
+    },
+  };
+
   const handleSelectSlot = useCallback(
     (index: number) => {
       if (ws.activeSlotIndex === index) return;
@@ -1511,6 +1886,76 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
   return (
     <div className="h-full w-full min-h-0 min-w-0 relative bg-app-bg text-txt-secondary flex flex-col overflow-hidden select-none">
+      {/* Full App Glass Wallpaper Layer (fixed across whole window including behind TitleBar).
+          Applies the material's blur, saturation, tint opacity, and grain directly on the
+          backdrop stack so it always works regardless of nested overflow/stacking contexts. */}
+      {isFullMediaBgActive && fullAppBgMedia?.url && (() => {
+        const eff = ws.chartSettings.chromeGlassEffect ?? 'glass';
+        const op = Math.max(0, Math.min(1, (ws.chartSettings.chromeGlassOpacity ?? 13) / 100));
+        const bl = Math.max(0, Math.min(40, ws.chartSettings.chromeGlassBlur ?? 18));
+        const satMap: Record<string, number> = {
+          transparent: 100,
+          blur: 100,
+          opaque: 100,
+          glass: 175,
+          acrylic: 145,
+          mica: 118,
+          matte: 72,
+          liquid: 190,
+        };
+        const sat = satMap[eff] ?? 120;
+        const showGrain = eff === 'acrylic' || eff === 'mica' || eff === 'matte';
+        const isLiquid = eff === 'liquid';
+        const mediaStyle: React.CSSProperties = {
+          filter: `blur(${bl}px) saturate(${sat}%)`,
+          transform: bl > 0 ? 'scale(1.08)' : undefined,
+        };
+        return (
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+            style={{ backgroundColor: ws.chartSettings.background || '#131722' }}
+          >
+            {fullAppBgMedia.kind === 'video' ? (
+              <video
+                src={fullAppBgMedia.url}
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="w-full h-full object-cover"
+                style={mediaStyle}
+              />
+            ) : (
+              <img
+                src={fullAppBgMedia.url}
+                alt=""
+                className="w-full h-full object-cover"
+                style={mediaStyle}
+              />
+            )}
+            <div
+              className="absolute inset-0"
+              style={{
+                backgroundColor: `color-mix(in srgb, var(--bg-surface) ${Math.round(op * 100)}%, transparent)`,
+                boxShadow: isLiquid ? 'inset 0 0 80px rgba(255, 255, 255, 0.25)' : undefined,
+                border: isLiquid ? '1px solid rgba(255, 255, 255, 0.18)' : undefined,
+              }}
+            />
+            {showGrain && (
+              <div
+                className="absolute inset-0"
+                style={{
+                  opacity: 0.055,
+                  backgroundImage:
+                    'url("data:image/svg+xml,%3Csvg viewBox=\'0 0 180 180\' xmlns=\'http://www.w3.org/2000/svg\'%3E%3Cfilter id=\'n\'%3E%3CfeTurbulence type=\'fractalNoise\' baseFrequency=\'.9\' numOctaves=\'3\' stitchTiles=\'stitch\'/%3E%3C/filter%3E%3Crect width=\'100%25\' height=\'100%25\' filter=\'url(%23n)\' opacity=\'.7\'/%3E%3C/svg%3E")',
+                }}
+              />
+            )}
+          </div>
+        );
+      })()}
+
       {/* Top Vela Header */}
       <VelaHeader
         activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}
@@ -1527,11 +1972,35 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         onSelectChartStyle={(style) => {
           ws.handleSelectChartStyle(style);
         }}
-        onOpenIndicators={() => setIsIndicatorsOpen(true)}
+        onOpenIndicators={(opts) => {
+          setIndicatorsInitialTab(opts?.tab ?? 'builtin');
+          setIndicatorsShowSaveTemplate(Boolean(opts?.showSaveTemplate));
+          setIsIndicatorsOpen(true);
+        }}
+        indicatorsChart={
+          isVelaNativeMode
+            ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
+            : ws.activeChartInstance
+        }
+        indicatorsChartKey={
+          isVelaNativeMode
+            ? `cell:${nativeActiveCell?.id || 'c1'}`
+            : `slot:${ws.activeSlotIndex}`
+        }
         onRefreshChart={() => void ws.handleRefreshChart()}
         onCancelRefresh={() => void ws.cancelRefreshChart()}
         isRefreshing={ws.isRefreshing}
         hasActiveDataset={ws.hasActiveDataset}
+        isReplayMode={ws.isReplayMode}
+        onToggleReplayMode={() => {
+          if (ws.isReplayMode) {
+            handleReplayStop();
+          } else {
+            ws.setIsReplayMode(true);
+            ws.setIsSelectingCutPoint(true);
+            ws.setReplayAutoShift(true);
+          }
+        }}
         onSelectLayout={(nextLayout) => {
           if (!isLegacyArchitecture) {
             void unifiedRuntime.selectLayout(nextLayout);
@@ -1621,6 +2090,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
             pineEditorDock === 'right' ? 'flex-row' : 'flex-col'
           }`}
         >
+        {/* Chart Column: Chart Viewport + Docked Replay Toolbar */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         {/* Center Chart Viewport */}
         <main
           ref={setChartAreaEl}
@@ -1667,6 +2138,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
               onVisibleSymbolsChange={setNativeVisibleSymbols}
               onCellsChange={setNativeCells}
               onChartLifecycleChange={handleCoordinatedChartLifecycle}
+              brokerName={activeBrokerName}
+              isLiveStreamConnected={isLiveStreamConnected}
               syncInterval={ws.sync.interval}
               syncSymbol={ws.sync.symbol}
               syncDateRange={ws.sync.dateRange}
@@ -1791,6 +2264,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
                     onRetryChartInit={ws.retryChartInitialization}
                     onChartLifecycleChange={handleCoordinatedChartLifecycle}
                     onChartHandleChange={ws.handleChartHandleChange}
+                    brokerName={activeBrokerName}
+                    isLiveStreamConnected={isLiveStreamConnected}
                   />
                 );
               }}
@@ -1867,6 +2342,72 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
             />
           )}
 
+          {/* Floating Draggable Replay Toolbar (when active & not docked) */}
+          {ws.isReplayMode && !replayToolbarState.docked && (
+            <ReplayToolbar
+              variant="floating"
+              position={replayToolbarState.position}
+              onChangePosition={handleChangeReplayToolbarPos}
+              onDockChange={handleChangeReplayToolbarDocked}
+              onDockPreviewChange={setIsReplayDockPreviewing}
+              containerEl={chartAreaEl}
+              timezone={ws.timezone}
+              timeFormat={ws.chartSettings.timeFormat}
+              activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}
+              activeTimeframe={isVelaNativeMode && nativeActiveCell?.timeframe ? nativeActiveCell.timeframe : ws.activeSlot.timeframe}
+              isReplayPlaying={ws.isReplayPlaying}
+              isSelectingCutPoint={ws.isSelectingCutPoint}
+              replaySpeed={ws.replaySpeed}
+              replayMaxDuration={ws.chartSettings.replayMaxDuration}
+              replayMinDuration={ws.chartSettings.replayMinDuration}
+              replayAutoShift={ws.replayAutoShift}
+              replayTimestamp={ws.replayTimestamp}
+              remainingBars={remainingReplayBars}
+              dataMinTimestamp={replayMinTimestamp}
+              dataMaxTimestamp={replayMaxTimestamp}
+              hasReplayData={hasReplayData}
+              datasetCandles={preparedDataset?.bars ?? null}
+              stepIntervalOptions={stepIntervalOptions}
+              selectedStepInterval={selectedStepInterval}
+              isSingleChartLayout={isSingleChartLayout}
+              onToggleReplayMode={() => handleReplayStop()}
+              onTogglePlayPause={() => {
+                if (ws.isReplayPlaying) {
+                  handleReplayPause();
+                } else {
+                  handleReplayPlay(ws.replaySpeed);
+                }
+              }}
+              onStepForward={handleReplayStep}
+              onStepBackward={handleReplayStepBackward}
+              onToggleCutPoint={() => ws.setIsSelectingCutPoint((prev) => !prev)}
+              onChangeReplaySpeed={(speed) => {
+                ws.setReplaySpeed(speed);
+                if (ws.isReplayPlaying) {
+                  handleReplayPlay(speed);
+                }
+              }}
+              onToggleAutoShift={() => ws.setReplayAutoShift((prev) => !prev)}
+              onSelectReplayTimestamp={(ts) => {
+                ws.setIsSelectingCutPoint(false);
+                void handleReplayStart(ts);
+              }}
+              onSelectStepInterval={(tf) => {
+                void handleSelectStepInterval(tf);
+              }}
+            />
+          )}
+
+          {/* Subtle dock preview highlight when dragging floating Replay Toolbar near bottom of chart area */}
+          {ws.isReplayMode && !replayToolbarState.docked && isReplayDockPreviewing && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-9 bg-accent/15 border-t-2 border-accent flex items-center justify-center text-[11px] font-semibold text-accent select-none z-30"
+            >
+              Release to dock Replay Toolbar
+            </div>
+          )}
+
           {/* Unified Workspace Toast Queue (Errors, Progress Outcomes, Notices) */}
           <WorkspaceToastContainer
             toasts={ws.toasts}
@@ -1874,6 +2415,63 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
             onAction={ws.handleToastAction}
           />
         </main>
+
+        {/* Secondary Docked Replay Toolbar anchored inside the exact highlighted chart-area strip */}
+        {ws.isReplayMode && replayToolbarState.docked && (
+          <ReplayToolbar
+            variant="docked"
+            position={replayToolbarState.position}
+            onChangePosition={handleChangeReplayToolbarPos}
+            onDockChange={handleChangeReplayToolbarDocked}
+            onDockPreviewChange={setIsReplayDockPreviewing}
+            containerEl={chartAreaEl}
+            timezone={ws.timezone}
+            timeFormat={ws.chartSettings.timeFormat}
+            activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}
+            activeTimeframe={isVelaNativeMode && nativeActiveCell?.timeframe ? nativeActiveCell.timeframe : ws.activeSlot.timeframe}
+            isReplayPlaying={ws.isReplayPlaying}
+            isSelectingCutPoint={ws.isSelectingCutPoint}
+            replaySpeed={ws.replaySpeed}
+            replayMaxDuration={ws.chartSettings.replayMaxDuration}
+            replayMinDuration={ws.chartSettings.replayMinDuration}
+            replayAutoShift={ws.replayAutoShift}
+            replayTimestamp={ws.replayTimestamp}
+            remainingBars={remainingReplayBars}
+            dataMinTimestamp={replayMinTimestamp}
+            dataMaxTimestamp={replayMaxTimestamp}
+            hasReplayData={hasReplayData}
+            datasetCandles={preparedDataset?.bars ?? null}
+            stepIntervalOptions={stepIntervalOptions}
+            selectedStepInterval={selectedStepInterval}
+            isSingleChartLayout={isSingleChartLayout}
+            onToggleReplayMode={() => handleReplayStop()}
+            onTogglePlayPause={() => {
+              if (ws.isReplayPlaying) {
+                handleReplayPause();
+              } else {
+                handleReplayPlay(ws.replaySpeed);
+              }
+            }}
+            onStepForward={handleReplayStep}
+            onStepBackward={handleReplayStepBackward}
+            onToggleCutPoint={() => ws.setIsSelectingCutPoint((prev) => !prev)}
+            onChangeReplaySpeed={(speed) => {
+              ws.setReplaySpeed(speed);
+              if (ws.isReplayPlaying) {
+                handleReplayPlay(speed);
+              }
+            }}
+            onToggleAutoShift={() => ws.setReplayAutoShift((prev) => !prev)}
+            onSelectReplayTimestamp={(ts) => {
+              ws.setIsSelectingCutPoint(false);
+              void handleReplayStart(ts);
+            }}
+            onSelectStepInterval={(tf) => {
+              void handleSelectStepInterval(tf);
+            }}
+          />
+        )}
+        </div>
 
         <PineEditorPane
           isOpen={isPineEditorOpen}
@@ -1957,6 +2555,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
               });
             }
           }}
+          isPineEditorOpen={isPineEditorOpen}
+          onTogglePineEditor={() => setIsPineEditorOpen((v) => !v)}
         />
       </div>
 
@@ -1964,62 +2564,9 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
       <VelaFooter
         timezone={ws.timezone}
         timeFormat={ws.chartSettings.timeFormat}
-        activeSymbol={isVelaNativeMode && nativeActiveCell?.symbol ? nativeActiveCell.symbol : ws.activeSlot.symbol}
-        activeTimeframe={isVelaNativeMode && nativeActiveCell?.timeframe ? nativeActiveCell.timeframe : ws.activeSlot.timeframe}
-        isReplayMode={ws.isReplayMode}
-        isReplayPlaying={ws.isReplayPlaying}
-        isSelectingCutPoint={ws.isSelectingCutPoint}
-        replaySpeed={ws.replaySpeed}
-        replayMaxDuration={ws.chartSettings.replayMaxDuration}
-        replayMinDuration={ws.chartSettings.replayMinDuration}
-        replayAutoShift={ws.replayAutoShift}
-        replayTimestamp={ws.replayTimestamp}
         onChangeTimezone={(tz) => {
           ws.setTimezone(tz);
         }}
-        onToggleReplayMode={() => {
-          if (ws.isReplayMode) {
-            handleReplayStop();
-          } else {
-            ws.setIsReplayMode(true);
-            ws.setIsSelectingCutPoint(true);
-            ws.setReplayAutoShift(true);
-          }
-        }}
-        onTogglePlayPause={() => {
-          if (ws.isReplayPlaying) {
-            handleReplayPause();
-          } else {
-            handleReplayPlay(ws.replaySpeed);
-          }
-        }}
-        onStepForward={handleReplayStep}
-        onStepBackward={handleReplayStepBackward}
-        onToggleCutPoint={() => ws.setIsSelectingCutPoint((prev) => !prev)}
-        onChangeReplaySpeed={(speed) => {
-          ws.setReplaySpeed(speed);
-          if (ws.isReplayPlaying) {
-            handleReplayPlay(speed);
-          }
-        }}
-        onToggleAutoShift={() => ws.setReplayAutoShift((prev) => !prev)}
-        onSelectReplayTimestamp={(ts) => {
-          ws.setIsSelectingCutPoint(false);
-          void handleReplayStart(ts);
-        }}
-        onReplayActionNotice={(action) => notifyDisconnected(action)}
-        dataMinTimestamp={replayMinTimestamp}
-        dataMaxTimestamp={replayMaxTimestamp}
-        hasReplayData={hasReplayData}
-        datasetCandles={preparedDataset?.bars ?? null}
-        stepIntervalOptions={stepIntervalOptions}
-        selectedStepInterval={selectedStepInterval}
-        onSelectStepInterval={(tf) => {
-          void handleSelectStepInterval(tf);
-        }}
-        isSingleChartLayout={isSingleChartLayout}
-        isPineEditorOpen={isPineEditorOpen}
-        onTogglePineEditor={() => setIsPineEditorOpen((v) => !v)}
       />
 
       {/* Vela Modals (MT5-Only Data Architecture) */}
@@ -2046,6 +2593,125 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         onSelectSymbol={ws.handleSelectSearchSymbol}
         onClose={() => ws.setActiveModal(null)}
         onOpenBridgeWizard={() => ws.setActiveModal('bridgeWizard')}
+      />
+
+      <TimeframeSearchModal
+        isOpen={ws.activeModal === 'timeframeSearch'}
+        initialQuery={ws.timeframeSearchInitialQuery}
+        onSelectTimeframe={(tf) => {
+          void ws.handleSelectTimeframe(tf);
+        }}
+        onInvalidTimeframe={(rawInput, reason) => {
+          ws.pushToast({
+            dedupeKey: 'timeframe:quick-invalid',
+            severity: 'warning',
+            title: 'Invalid Timeframe',
+            message: reason || `Timeframe "${rawInput}" is not supported.`,
+            autoDismissMs: 3500,
+          });
+        }}
+        onClose={() => ws.setActiveModal(null)}
+      />
+
+      <RadialQuickMenu
+        disabled={Boolean(
+          ws.activeModal ||
+            isIndicatorsOpen ||
+            ws.isSelectingCutPoint ||
+            ws.activeTool
+        )}
+        activeSymbol={
+          isVelaNativeMode && nativeActiveCell?.symbol
+            ? nativeActiveCell.symbol
+            : ws.activeSlot.symbol
+        }
+        activeTimeframe={
+          isVelaNativeMode && nativeActiveCell?.timeframe
+            ? nativeActiveCell.timeframe
+            : ws.activeSlot.timeframe
+        }
+        favoriteTools={ws.favoriteTools}
+        allTools={VELA_DRAWING_TOOLS}
+        watchlistSymbols={ws.watchlistSymbols}
+        isReplayMode={ws.isReplayMode}
+        isReplayPlaying={ws.isReplayPlaying}
+        drawingsLocked={ws.drawingsLocked}
+        drawingsHidden={ws.drawingsHidden}
+        stayInDrawingMode={ws.stayInDrawingMode}
+        magnetMode={ws.magnetMode}
+        showFavoritesBar={ws.showFavoritesBar}
+        onSelectTimeframe={(tf) => {
+          void ws.handleSelectTimeframe(tf);
+        }}
+        onSelectTool={(group, toolId) => {
+          ws.handleSelectTool(group, toolId);
+        }}
+        onSelectCursor={() => {
+          ws.handleSelectCursor('cross');
+        }}
+        onSelectSymbol={(sym) => {
+          void ws.handleSelectWatchlistSymbol(sym);
+        }}
+        onOpenSymbolSearch={() => ws.openSymbolSearch('chart', '')}
+        onToggleWatchlist={() => ws.handleToggleRightTab('watchlist')}
+        onToggleObjectTree={() => ws.handleToggleRightTab('objectTree')}
+        onToggleFavoritesBar={() => ws.setShowFavoritesBar((prev) => !prev)}
+        onOpenIndicators={() => {
+          setIndicatorsInitialTab('builtin');
+          setIndicatorsShowSaveTemplate(false);
+          setIsIndicatorsOpen(true);
+        }}
+        onOpenSettings={() => ws.setActiveModal('settings')}
+        onToggleReplayMode={() => {
+          if (ws.isReplayMode) {
+            void handleReplayStop();
+          } else {
+            ws.setIsReplayMode(true);
+            ws.setIsSelectingCutPoint(true);
+            ws.setReplayAutoShift(true);
+          }
+        }}
+        onToggleReplayPlayPause={() => {
+          if (!ws.isReplayMode) return;
+          if (ws.isReplayPlaying) {
+            handleReplayPause();
+          } else {
+            handleReplayPlay(ws.replaySpeed);
+          }
+        }}
+        onReplayStepForward={() => {
+          if (!ws.isReplayMode) return;
+          handleReplayStep();
+        }}
+        onReplayStepBackward={() => {
+          if (!ws.isReplayMode) return;
+          void handleReplayStepBackward();
+        }}
+        onReplayGoToStart={() => {
+          if (!ws.isReplayMode || replayMinTimestamp === null) return;
+          void handleReplayStart(replayMinTimestamp);
+        }}
+        onReplayGoToEnd={() => {
+          if (!ws.isReplayMode) return;
+          void handleReplayStop();
+        }}
+        onReplaySelectCutPoint={() => {
+          if (!ws.isReplayMode) return;
+          ws.setIsSelectingCutPoint(true);
+        }}
+        onToggleMagnet={() => {
+          ws.setMagnetMode((prev) =>
+            prev === 'normal' ? 'weak' : prev === 'weak' ? 'strong' : 'normal'
+          );
+        }}
+        onToggleStayInDrawingMode={() => ws.setStayInDrawingMode((prev) => !prev)}
+        onToggleLockDrawings={ws.handleToggleLockDrawings}
+        onToggleHideDrawings={ws.handleToggleHideDrawings}
+        onUndo={() => ws.handleUndo()}
+        onRedo={() => ws.handleRedo()}
+        onResetView={() => ws.resetAllChartsView(undefined, false)}
+        onRefreshChart={() => void ws.handleRefreshChart()}
+        onTakeScreenshot={() => void screenshotCoordinator.executeScreenshot()}
       />
 
       <DataManagementModal
@@ -2255,6 +2921,7 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
         captureSettings={ws.captureSettings}
         recentColors={ws.recentColors}
         customPresets={ws.customPresets}
+        favoriteTools={ws.favoriteTools}
         onSaveRecentColor={handleSaveRecentColor}
         onUpdateCustomPresets={ws.setCustomPresets}
         onLiveVelaConfig={(velaPatch, target, extras) => {
@@ -2307,6 +2974,8 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
 
       <IndicatorsModal
         isOpen={isIndicatorsOpen}
+        initialTab={indicatorsInitialTab}
+        initialShowSaveTemplate={indicatorsShowSaveTemplate}
         chart={
           isVelaNativeMode
             ? (nativeActiveChart ?? nativeMultiChartRef.current?.getActiveChart() ?? null)
@@ -2317,7 +2986,10 @@ export const ChartingWorkspacePage: React.FC<ChartingWorkspacePageProps> = ({
             ? `cell:${nativeActiveCell?.id || 'c1'}`
             : `slot:${ws.activeSlotIndex}`
         }
-        onClose={() => setIsIndicatorsOpen(false)}
+        onClose={() => {
+          setIsIndicatorsOpen(false);
+          setIndicatorsShowSaveTemplate(false);
+        }}
         onOpenPineEditor={(req) => openPineEditorWith(req)}
       />
 

@@ -44,6 +44,12 @@ import {
   type ChartHistoryUiState,
 } from './chartHistoryController.ts';
 import {
+  getEffectiveShortcutDefinitions,
+  loadShortcutBindings,
+  matchesShortcutEvent,
+  subscribeShortcutBindings,
+} from '../settings/shortcutsConfig.ts';
+import {
   DrawingHistorySession,
   removeAllDrawingsWithHistory,
   type DrawingHistoryChartLike,
@@ -100,6 +106,7 @@ import {
   getSlotCountForLayout,
   VELA_DRAWING_TOOLS,
 } from './workspaceDefaults';
+import { savePersistedCustomLayout } from './layoutPersistence.ts';
 
 export type WorkspaceRestorationStatus = 'restoring' | 'restored' | 'empty' | 'error';
 
@@ -312,13 +319,40 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   const [drawingsLocked, setDrawingsLocked] = useState(false);
   const [drawingsHidden, setDrawingsHidden] = useState(false);
   const [showFavoritesBar, setShowFavoritesBar] = useState(false);
-  const [favoriteTools, setFavoriteTools] = useState<string[]>([
-    'trendline',
-    'hline',
-    'fibretracement',
-    'box',
-    'text',
-  ]);
+  const [favoriteTools, setFavoriteTools] = useState<string[]>(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem('fx_v2_favorite_drawing_tools_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            return parsed.filter((id): id is string => typeof id === 'string');
+          }
+        }
+      }
+    } catch {
+      /* ignore localStorage access failure */
+    }
+    return ['trendline', 'hline', 'fibretracement', 'box', 'text'];
+  });
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem('fx_v2_favorite_drawing_tools_v1', JSON.stringify(favoriteTools));
+      }
+    } catch {
+      /* ignore localStorage write failure */
+    }
+  }, [favoriteTools]);
+  const externalShortcutHandlersRef = useRef<{
+    onOpenIndicators?: () => void;
+    onRefreshChart?: () => void;
+    onTakeScreenshot?: () => void;
+    onReplayToggleMode?: () => void;
+    onReplayPlayPause?: () => void;
+    onReplayStepForward?: () => void;
+    onReplayStepBackward?: () => void;
+  }>({});
   const [favoritesBarPos, setFavoritesBarPos] = useState<{ x: number; y: number }>({ x: 84, y: 18 });
 
   // Right Sidebar (Watchlist | Object Tree) — expanded Watchlist default matching Classic V1,
@@ -791,6 +825,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   }, [activeModal]);
   const [symbolSearchMode, setSymbolSearchMode] = useState<SymbolSearchMode>('chart');
   const [symbolSearchInitialQuery, setSymbolSearchInitialQuery] = useState('');
+  const [timeframeSearchInitialQuery, setTimeframeSearchInitialQuery] = useState('');
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const catalogSyncSeqRef = useRef(0);
@@ -1268,6 +1303,9 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   // Handlers
   const handleSelectLayout = useCallback((nextLayout: LayoutType) => {
     setLayoutType(nextLayout);
+    if (!isVelaNativeMode) {
+      savePersistedCustomLayout(nextLayout);
+    }
     const maxSlots = getSlotCountForLayout(nextLayout);
     setActiveSlotIndex((prev) => (prev >= maxSlots ? 0 : prev));
 
@@ -1302,7 +1340,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return slot;
       });
     });
-  }, [effectiveActiveSlotIndex, setActiveSlotIndex, setLayoutType, setSlots]);
+  }, [effectiveActiveSlotIndex, isVelaNativeMode, setActiveSlotIndex, setLayoutType, setSlots]);
 
   const [isLayoutUnlocked, setIsLayoutUnlocked] = useState<boolean>(() => {
     try {
@@ -1486,6 +1524,11 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     setSymbolSearchMode(mode);
     setSymbolSearchInitialQuery(initialQuery);
     setActiveModal('symbolSearch');
+  }, []);
+
+  const openTimeframeSearch = useCallback((initialQuery = '') => {
+    setTimeframeSearchInitialQuery(initialQuery);
+    setActiveModal('timeframeSearch');
   }, []);
 
   const invalidateSymbolCatalog = useCallback(() => {
@@ -2293,8 +2336,13 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     };
   }, [activeChartInstance]);
 
-  // Central chart keyboard shortcuts (Undo/Redo, Ctrl+K, Alt+T/H/J/V/F/B/N, Escape)
+  // Central chart keyboard shortcuts (configurable via Shortcuts tab)
   useEffect(() => {
+    let shortcutBindings = loadShortcutBindings();
+    const unsubShortcuts = subscribeShortcutBindings(() => {
+      shortcutBindings = loadShortcutBindings();
+    });
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isEditableEventTarget(e.target) || e.isComposing) {
         return;
@@ -2305,7 +2353,15 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         doc: typeof document !== 'undefined' ? document : null,
       });
 
-      const historyAction = matchHistoryShortcut(e);
+      const undoMatch = matchesShortcutEvent(e, shortcutBindings.undo);
+      const redoMatch = matchesShortcutEvent(e, shortcutBindings.redo);
+      const historyAction = undoMatch
+        ? 'undo'
+        : redoMatch
+        ? 'redo'
+        : shortcutBindings.undo === 'Ctrl+Z' && shortcutBindings.redo === 'Ctrl+Y'
+        ? matchHistoryShortcut(e)
+        : null;
       if (historyAction) {
         // Always consume global Undo/Redo shortcuts on non-editable targets so
         // Vela's internal DrawingKeys / keymap handlers never run behind our back
@@ -2329,9 +2385,105 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return;
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if (matchesShortcutEvent(e, shortcutBindings.symbolSearch)) {
         e.preventDefault();
         openSymbolSearch('chart', '');
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.openSettings)) {
+        e.preventDefault();
+        setActiveModal('settings');
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.openIndicators)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onOpenIndicators?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.refreshChart)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onRefreshChart?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.resetView)) {
+        e.preventDefault();
+        resetAllChartsView(undefined, false);
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.takeScreenshot)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onTakeScreenshot?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleWatchlist)) {
+        e.preventDefault();
+        handleToggleRightTab('watchlist');
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleObjectTree)) {
+        e.preventDefault();
+        handleToggleRightTab('objectTree');
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleFavoritesBar)) {
+        e.preventDefault();
+        setShowFavoritesBar((prev) => !prev);
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleMagnet)) {
+        e.preventDefault();
+        setMagnetMode((prev) => (prev === 'normal' ? 'weak' : prev === 'weak' ? 'strong' : 'normal'));
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleStayInDrawingMode)) {
+        e.preventDefault();
+        setStayInDrawingMode((prev) => !prev);
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleLockDrawings)) {
+        e.preventDefault();
+        handleToggleLockDrawings();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.toggleHideDrawings)) {
+        e.preventDefault();
+        handleToggleHideDrawings();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayToggleMode)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayToggleMode?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayPlayPause)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayPlayPause?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayStepForward)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayStepForward?.();
+        return;
+      }
+
+      if (matchesShortcutEvent(e, shortcutBindings.replayStepBackward)) {
+        e.preventDefault();
+        externalShortcutHandlersRef.current.onReplayStepBackward?.();
         return;
       }
 
@@ -2343,37 +2495,53 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
         return;
       }
 
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[a-zA-Z0-9]$/.test(e.key)) {
+      const effectiveDefs = getEffectiveShortcutDefinitions(favoriteTools, VELA_DRAWING_TOOLS);
+      for (const def of effectiveDefs) {
+        if (!def.toolId) continue;
+        const binding = shortcutBindings[def.id];
+        if (!binding) continue;
+        if (matchesShortcutEvent(e, binding)) {
+          const tool = VELA_DRAWING_TOOLS.find((item) => item.id === def.toolId);
+          if (tool) {
+            e.preventDefault();
+            handleSelectTool(tool.group, tool.id);
+            return;
+          }
+        }
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
+        e.stopPropagation();
         openSymbolSearch('chart', e.key.toUpperCase());
         return;
       }
 
-      if (e.altKey && !e.ctrlKey && !e.metaKey) {
-        const keyUpper = e.key.toUpperCase();
-        const shortcutMap: Record<string, string> = {
-          T: 'trendline',
-          H: 'hline',
-          J: 'hray',
-          V: 'vline',
-          F: 'fibretracement',
-          B: 'box',
-          N: 'text',
-        };
-        const toolId = shortcutMap[keyUpper];
-        if (toolId) {
-          const tool = VELA_DRAWING_TOOLS.find((item) => item.id === toolId);
-          if (tool) {
-            e.preventDefault();
-            handleSelectTool(tool.group, tool.id);
-          }
-        }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && /^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        openTimeframeSearch(e.key);
+        return;
       }
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [activeModal, handleSelectTool, openSymbolSearch, pendingDeleteSymbol]);
+    return () => {
+      unsubShortcuts();
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [
+    activeModal,
+    favoriteTools,
+    handleSelectTool,
+    handleToggleHideDrawings,
+    handleToggleLockDrawings,
+    handleToggleRightTab,
+    openSymbolSearch,
+    openTimeframeSearch,
+    pendingDeleteSymbol,
+    resetAllChartsView,
+  ]);
 
   const getSlotDataset = useCallback(
     (slot: ChartSlotState): Mt5ChartDatasetHandoff | null => {
@@ -2395,6 +2563,18 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
   const retryWorkspaceRestoration = useCallback(() => {
     void chartOperationCoordinator.restoreWorkspace({ force: true, markRestoring: true });
   }, []);
+
+  const recordVerifiedHandoff = useCallback(
+    (handoff: Mt5ChartDatasetHandoff) => {
+      if (!validateChartDatasetHandoff(handoff)) return;
+      const key = makeDatasetKey(handoff.symbol, handoff.timeframe);
+      setImportedDatasets((prev) => {
+        if (prev[key] === handoff) return prev;
+        return { ...prev, [key]: handoff };
+      });
+    },
+    [setImportedDatasets]
+  );
 
   const handleCompleteImportHandoff = useCallback(
     (handoff: Mt5ChartDatasetHandoff): boolean => {
@@ -2501,6 +2681,10 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
       resetAllChartsView(undefined, false);
     }, 150);
   }, [executeRefresh, resetAllChartsView]);
+
+  const handleRefreshPair = useCallback(async (symbol: string, timeframe: string): Promise<boolean> => {
+    return await chartOperationCoordinator.refreshPair(symbol, timeframe);
+  }, []);
 
   const executeDatasetSwitch = useCallback(
     async ({
@@ -3083,6 +3267,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     measureActive,
     showFavoritesBar,
     favoriteTools,
+    externalShortcutHandlersRef,
     favoritesBarPos,
     setMagnetMode,
     setStayInDrawingMode,
@@ -3169,9 +3354,11 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     setActiveModal,
     symbolSearchMode,
     symbolSearchInitialQuery,
+    timeframeSearchInitialQuery,
     isLoadingCatalog,
     catalogError,
     openSymbolSearch,
+    openTimeframeSearch,
     ensureSymbolCatalogLoaded,
     invalidateSymbolCatalog,
     searchSymbolCatalogInSqlite,
@@ -3190,6 +3377,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     isRefreshing,
     autoRefreshState,
     handleRefreshChart,
+    handleRefreshPair,
     cancelRefreshChart,
     restorationStatus,
     restorationError,
@@ -3199,6 +3387,7 @@ export function useWorkspaceState(options: UseWorkspaceStateOptions = {}) {
     getSlotDataset,
     retryWorkspaceRestoration,
     handleCompleteImportHandoff,
+    recordVerifiedHandoff,
     handleChartLifecycleChange,
     retryChartInitialization,
     handleDataManagementMutation,

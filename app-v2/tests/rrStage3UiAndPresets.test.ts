@@ -117,10 +117,11 @@ describe('Stage 3 — Account Profiles & Position Templates Persistence', () => 
   });
 });
 
+const sharedPainterProto = { paintPosition() {} };
+
 describe('Stage 3 — High-Contrast Pill Badges & Multi-Chart Sync Serialization', () => {
   it('draws high-contrast pill badges in both Light and Dark themes', () => {
-    const fakePainterProto = { paintPosition() {} };
-    const fakePainter = Object.create(fakePainterProto);
+    const fakePainter = Object.create(sharedPainterProto);
     registerVelaPositionLayerContext(
       { rendererPort: { userDrawings: { painter: fakePainter } } },
       { symbol: 'EURUSD', mintick: 0.00001, pricescale: 100000, accountCurrency: 'USD' }
@@ -135,6 +136,7 @@ describe('Stage 3 — High-Contrast Pill Badges & Multi-Chart Sync Serialization
       ],
     });
     assert.ok(pos);
+    setPositionEnhancements(pos, { alwaysShowStats: true });
 
     const proj = {
       width: 600,
@@ -301,5 +303,190 @@ describe('Stage 3 — High-Contrast Pill Badges & Multi-Chart Sync Serialization
     assert.equal(shortPos.direction, 'long');
     assert.ok(shortPos.stopPrice < shortPos.entryPrice);
     assert.ok(shortPos.targetPrice > shortPos.entryPrice);
+  });
+
+  it('attaches cursor to TP or SL smartly on first interaction for Long and Short', () => {
+    installVelaPositionEnhancements();
+    const proj = {
+      xOf: (t: number) => t / 10,
+      yOf: (p: number) => 200 - (p - 1.1) * 10000,
+      pxToPoint: (x: number, y: number) => ({
+        time: x * 10,
+        price: 1.1 + (200 - y) / 10000,
+      }),
+    };
+
+    // Long + cursor UP -> cursor attaches to TP (anchor 2), SL derived below
+    const longUp = createDrawing('position', {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.11 },
+      ],
+    }) as any;
+    const prevLongUp = longUp.resolved();
+    assert.ok(Math.abs(prevLongUp[2].price - 1.11) < 1e-9);
+    assert.ok(prevLongUp[1].price < 1.1);
+    longUp.onPlaced(proj);
+    assert.equal(longUp.direction, 'long');
+    assert.ok(Math.abs(longUp.anchors[2].price - 1.11) < 1e-6);
+    assert.ok(Math.abs(longUp.anchors[1].price - 1.095) < 1e-6);
+
+    // Long + cursor DOWN -> cursor attaches to SL (anchor 6), TP derived above
+    const longDown = createDrawing('position', {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.095 },
+      ],
+    }) as any;
+    const prevLongDown = longDown.resolved();
+    assert.ok(Math.abs(prevLongDown[1].price - 1.095) < 1e-9);
+    assert.ok(Math.abs(prevLongDown[2].price - 1.11) < 1e-9);
+    longDown.onPlaced(proj);
+    assert.equal(longDown.direction, 'long');
+    assert.ok(Math.abs(longDown.anchors[1].price - 1.095) < 1e-6);
+    assert.ok(Math.abs(longDown.anchors[2].price - 1.11) < 1e-6);
+
+    // Short + cursor DOWN -> cursor attaches to TP (anchor 2), SL derived above
+    const shortDown = createDrawing('position_short' as any, {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.09 },
+      ],
+    }) as any;
+    const prevShortDown = shortDown.resolved();
+    assert.ok(Math.abs(prevShortDown[2].price - 1.09) < 1e-9);
+    assert.ok(Math.abs(prevShortDown[1].price - 1.105) < 1e-9);
+    shortDown.onPlaced(proj);
+    assert.equal(shortDown.direction, 'short');
+    assert.ok(Math.abs(shortDown.anchors[2].price - 1.09) < 1e-6);
+    assert.ok(Math.abs(shortDown.anchors[1].price - 1.105) < 1e-6);
+
+    // Short + cursor UP -> cursor attaches to SL (anchor 6), TP derived below
+    const shortUp = createDrawing('position_short' as any, {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.105 },
+      ],
+    }) as any;
+    const prevShortUp = shortUp.resolved();
+    assert.ok(Math.abs(prevShortUp[1].price - 1.105) < 1e-9);
+    assert.ok(Math.abs(prevShortUp[2].price - 1.09) < 1e-9);
+    shortUp.onPlaced(proj);
+    assert.equal(shortUp.direction, 'short');
+    assert.ok(Math.abs(shortUp.anchors[1].price - 1.105) < 1e-6);
+    assert.ok(Math.abs(shortUp.anchors[2].price - 1.09) < 1e-6);
+
+    // Once locked on first move, crossing back over entry flips direction naturally:
+    // Long locked to SL (moved down first), then dragged UP past entry -> flips to SHORT!
+    const longFlipped = createDrawing('position', {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.105 },
+      ],
+    }) as any;
+    longFlipped._fxAttachedAnchor = 'sl';
+    const flippedPreview = longFlipped.resolved();
+    assert.ok(Math.abs(flippedPreview[1].price - 1.105) < 1e-9); // SL is now above entry
+    assert.ok(Math.abs(flippedPreview[2].price - 1.09) < 1e-9);  // TP flipped below entry
+    longFlipped.onPlaced(proj);
+    assert.equal(longFlipped.direction, 'short');
+    assert.ok(Math.abs(longFlipped.anchors[1].price - 1.105) < 1e-6);
+    assert.ok(Math.abs(longFlipped.anchors[2].price - 1.09) < 1e-6);
+
+    // Short locked to TP (moved down first), then dragged UP past entry -> flips to LONG!
+    const shortFlipped = createDrawing('position_short' as any, {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 2000, price: 1.11 },
+      ],
+    }) as any;
+    shortFlipped._fxAttachedAnchor = 'tp';
+    const shortFlippedPreview = shortFlipped.resolved();
+    assert.ok(Math.abs(shortFlippedPreview[2].price - 1.11) < 1e-9); // TP is now above entry
+    assert.ok(Math.abs(shortFlippedPreview[1].price - 1.095) < 1e-9); // SL flipped below entry
+    shortFlipped.onPlaced(proj);
+    assert.equal(shortFlipped.direction, 'long');
+    assert.ok(Math.abs(shortFlipped.anchors[2].price - 1.11) < 1e-6);
+    assert.ok(Math.abs(shortFlipped.anchors[1].price - 1.095) < 1e-6);
+  });
+
+  it('auto-hides RR labels when inactive and shows on hover, selection, or when alwaysShowStats is on', () => {
+    const painterCtrlRef = {
+      hoveredId: null as string | null,
+      selectedIds: new Set<string>(),
+    };
+    const fakePainter = Object.create(sharedPainterProto);
+    registerVelaPositionLayerContext(
+      { rendererPort: { userDrawings: Object.assign(painterCtrlRef, { painter: fakePainter }) } },
+      { symbol: 'EURUSD', mintick: 0.00001, pricescale: 100000, accountCurrency: 'USD' }
+    );
+
+    const pos = createDrawing('position', {
+      paneId: 'price',
+      anchors: [
+        { time: 1000, price: 1.1 },
+        { time: 4000, price: 1.0975 },
+        { time: 4000, price: 1.105 },
+      ],
+    })!;
+    const proj = {
+      width: 600,
+      xOf: (t: number) => 100 + (t - 1000) / 10,
+      yOf: (p: number) => 200 - (p - 1.1) * 10000,
+      barsInRange: () => [],
+    };
+    const paintAndCount = () => {
+      let roundRects = 0;
+      const ctx = {
+        globalAlpha: 1,
+        fillStyle: '#000',
+        strokeStyle: '#000',
+        lineWidth: 1,
+        font: '',
+        textAlign: 'left',
+        textBaseline: 'alphabetic',
+        save() {},
+        restore() {},
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        stroke() {},
+        fill() {},
+        fillRect() {},
+        roundRect() { roundRects += 1; },
+        arc() {},
+        setLineDash() {},
+        measureText: (t: string) => ({ width: t.length * 6 }),
+        fillText() {},
+      } as unknown as CanvasRenderingContext2D;
+      fakePainter.paintPosition(ctx, pos, proj, { textColor: '#131722', fontFamily: 'Inter' });
+      return roundRects;
+    };
+
+    // Default: inactive -> hidden
+    assert.equal(getPositionEnhancements(pos).alwaysShowStats, false);
+    assert.equal(paintAndCount(), 0);
+
+    // Hover -> visible
+    painterCtrlRef.hoveredId = pos.id;
+    assert.equal(paintAndCount(), 3);
+    painterCtrlRef.hoveredId = null;
+    assert.equal(paintAndCount(), 0);
+
+    // Selected -> visible
+    painterCtrlRef.selectedIds.add(pos.id);
+    assert.equal(paintAndCount(), 3);
+    painterCtrlRef.selectedIds.clear();
+    assert.equal(paintAndCount(), 0);
+
+    // Always show labels ON -> visible even when inactive
+    setPositionEnhancements(pos, { alwaysShowStats: true });
+    assert.equal(paintAndCount(), 3);
   });
 });

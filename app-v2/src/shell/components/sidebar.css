@@ -1,0 +1,182 @@
+/* ==========================================================================
+   FX Freeplay V2 App Sidebar Styles
+   Extracted from legacy home.css — bound to global theme tokens
+   ========================================================================== */
+
+.fx-home-sidebar {
+  --w-bg-deep: var(--bg-app);
+  --w-bg-surface: var(--bg-surface);
+  --w-bg-surface-elevated: var(--bg-surface-elevated);
+  --w-border-accent: color-mix(in srgb, var(--accent-primary) 28%, transparent);
+  --w-border-accent-subtle: color-mix(in srgb, var(--accent-primary) 14%, transparent);
+  --w-accent: var(--accent-primary);
+  --w-accent-bright: var(--accent-hover);
+  --w-text-primary: var(--text-primary);
+  --w-text-secondary: var(--text-secondary);
+  --w-text-muted: var(--text-muted);
+  --radius-md: 12px;
+
+  --sidebar-w: clamp(58px, 4.6vw, 76px);
+  --nav-size: clamp(32px, 5vh, 46px);
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(8px, 1.6vh, 18px) 0 clamp(6px, 1.2vh, 14px);
+  border-right: 1px solid var(--w-border-accent-subtle);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--w-bg-surface) 60%, transparent),
+    color-mix(in srgb, var(--w-bg-deep) 40%, transparent)
+  );
+  height: 100%;
+  overflow: visible;
+  z-index: 20;
+}
+
+.fx-sidebar-logo {
+  width: clamp(30px, 4.2vh, 36px);
+  height: clamp(30px, 4.2vh, 36px);
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--w-bg-surface-elevated) 85%, transparent);
+  border: 1px solid var(--w-border-accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 16px color-mix(in srgb, var(--w-accent) 25%, transparent);
+  margin-bottom: clamp(8px, 2vh, 28px);
+  cursor: pointer;
+  padding: 3px;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fx-sidebar-logo:hover {
+  transform: scale(1.05);
+  border-color: var(--w-accent-bright);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--w-accent) 45%, transparent);
+}
+
+.fx-sidebar-logo svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.fx-nav-top {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(2px, 0.55vh, 6px);
+  width: 100%;
+  align-items: center;
+}
+
+.fx-nav-item {
+  width: var(--nav-size);
+  height: var(--nav-size);
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--w-text-secondary);
+  text-decoration: none;
+  position: relative;
+  transition: background 0.18s ease, color 0.18s ease;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+}
+
+.fx-nav-item svg {
+  width: clamp(17px, 2.5vh, 20px);
+  height: clamp(17px, 2.5vh, 20px);
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.6;
+}
+
+.fx-nav-item:hover:not(:disabled) {
+  color: var(--w-text-primary);
+  background: color-mix(in srgb, var(--w-accent) 8%, transparent);
+}
+
+.fx-nav-item.active {
+  color: var(--w-accent-bright);
+  background: color-mix(in srgb, var(--w-accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--w-accent) 35%, transparent);
+}
+
+.fx-nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: calc((var(--sidebar-w) - var(--nav-size)) / -2);
+  width: 3px;
+  height: clamp(16px, 2.6vh, 22px);
+  border-radius: 2px;
+  background: var(--w-accent-bright);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--w-accent) 80%, transparent);
+}
+
+.fx-nav-item-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.fx-nav-label {
+  position: absolute;
+  left: calc(var(--nav-size) + 12px);
+  background: var(--w-bg-surface-elevated);
+  border: 1px solid var(--w-border-accent);
+  color: var(--w-text-primary);
+  font-size: 12px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-4px);
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  z-index: 50;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.fx-nav-item:hover .fx-nav-label {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.fx-sidebar-spacer {
+  flex: 1 1 8px;
+  min-height: 4px;
+}
+
+.fx-nav-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(2px, 0.55vh, 6px);
+  align-items: center;
+  margin-bottom: clamp(2px, 0.9vh, 14px);
+  flex-shrink: 0;
+}
+
+.fx-explore-text {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  transform: rotate(180deg);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.26em;
+  color: var(--w-text-muted);
+  user-select: none;
+  margin-bottom: 6px;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+@media (max-height: 860px) {
+  .fx-explore-text {
+    display: none;
+  }
+}

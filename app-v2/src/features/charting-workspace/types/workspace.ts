@@ -186,9 +186,12 @@ export type ChartSettingsTab =
   | 'Symbol'
   | 'StatusLine'
   | 'Canvas'
+  | 'CrosshairGrid'
   | 'Scales'
   | 'Timezone'
   | 'Replay'
+  | 'Shortcuts'
+  | 'QuickMenu'
   | 'Capture'
   | 'Account'
   | 'Advanced';
@@ -262,6 +265,24 @@ export interface ChartSettingsState {
   // Watermark (Vela Symbol / Canvas)
   symbolWatermark?: boolean;
   replayWatermark?: boolean;
+  // Controls Visibility
+  autoHideCornerControls?: boolean;
+  autoHideResetViewButton?: boolean;
+  autoMatchThemeToBackground?: boolean;
+  autoMatchCandlesToBackground?: boolean;
+  candleMatchVariant?: number;
+  savedCandleColorsBeforeMatch?: {
+    bullColor: string;
+    bearColor: string;
+    bullBorderColor: string;
+    bearBorderColor: string;
+    bullWickColor: string;
+    bearWickColor: string;
+  };
+  appThemeMatchMode?: 'color' | 'full_media';
+  chromeGlassEffect?: 'transparent' | 'blur' | 'opaque' | 'glass' | 'acrylic' | 'mica' | 'matte' | 'liquid';
+  chromeGlassOpacity?: number;
+  chromeGlassBlur?: number;
   // Status Line
   statusLineSymbol?: boolean;
   statusLineMarketStatus?: boolean;
@@ -294,6 +315,7 @@ export interface ChartSettingsState {
   showSessionBreaks?: boolean;
   sessionBreakColor?: string;
   sessionBreakStyle?: 'solid' | 'dashed' | 'dotted';
+  sessionBreakWidth?: number;
   crosshairStyle: 'solid' | 'dashed' | 'dotted';
   crosshairSize: 1 | 2 | 3;
   crosshairColor: string;
@@ -351,6 +373,7 @@ export type WorkspaceModalType =
   | null
   | 'bridgeWizard'
   | 'symbolSearch'
+  | 'timeframeSearch'
   | 'dataManagement'
   | 'settings'
   | 'captureModal';

@@ -97,34 +97,34 @@ export default function LeftSummarySidebar() {
 
   // Reusable KPI card (Win rate, Avg R:R, Profit factor, Expectancy, Breakeven bar)
   const renderKpiCard = () => (
-    <div className="bg-surface-inset/90 p-3 rounded-xl border border-border/70 space-y-2.5 shadow-inner">
-      <div className="flex items-start justify-between">
-        <div className="text-left">
-          <span className="text-[10px] text-muted block font-medium">Win rate</span>
-          <span className="font-mono text-base font-bold text-primary mt-0.5 block">
+    <div className="bg-surface-inset/90 p-2.5 rounded-xl border border-border/70 space-y-2 shadow-inner">
+      <div className="flex items-start justify-between gap-1.5">
+        <div className="text-left min-w-0">
+          <span className="text-[10px] text-muted block font-medium whitespace-nowrap">Win rate</span>
+          <span className="font-mono text-sm xl:text-base font-bold text-primary mt-0.5 block whitespace-nowrap">
             {winRate.toFixed(1)}%
           </span>
         </div>
 
-        <div className="text-center">
+        <div className="text-center min-w-0">
           <span className="text-[10px] text-muted block font-medium truncate" title="Average Risk:Reward Ratio">Avg R:R</span>
-          <span className="font-mono text-base font-bold text-primary mt-0.5 block">
+          <span className="font-mono text-sm xl:text-base font-bold text-primary mt-0.5 block whitespace-nowrap">
             1:{(metrics.winLossRatio || 0).toFixed(2)}
           </span>
         </div>
 
-        <div className="text-center">
-          <span className="text-[10px] text-muted block font-medium">Profit factor</span>
-          <span className={`font-mono text-base font-bold mt-0.5 block ${
+        <div className="text-center min-w-0">
+          <span className="text-[10px] text-muted block font-medium whitespace-nowrap">Profit factor</span>
+          <span className={`font-mono text-sm xl:text-base font-bold mt-0.5 block whitespace-nowrap ${
             metrics.profitFactor >= 1.5 ? 'text-win' : (metrics.profitFactor >= 1.0 ? 'text-amber' : 'text-loss')
           }`}>
             {(metrics.profitFactor || 0).toFixed(2)}
           </span>
         </div>
 
-        <div className="text-right">
-          <span className="text-[10px] text-muted block font-medium">Expectancy</span>
-          <span className={`font-mono text-base font-bold mt-0.5 block truncate ${
+        <div className="text-right min-w-0">
+          <span className="text-[10px] text-muted block font-medium whitespace-nowrap">Expectancy</span>
+          <span className={`font-mono text-sm xl:text-base font-bold mt-0.5 block truncate ${
             metrics.expectancy >= 0 ? 'text-win' : 'text-loss'
           }`}>
             {formatAccountCurrency(metrics.expectancy, curr)}
@@ -365,14 +365,14 @@ export default function LeftSummarySidebar() {
               <div className="h-full bg-loss transition-all duration-300" style={{ width: `${100 - winSplitPct}%` }} />
             </div>
 
-            <div className="grid grid-cols-2 gap-4 pt-1.5 border-t border-border/40 text-[10.5px] font-mono">
-              <div className="flex items-center justify-between pr-2 border-r border-border/30">
-                <span className="text-muted">Largest Win:</span>
-                <span className="text-win font-semibold">+{formatAccountCurrency(largestWinTrade, curr)}</span>
+            <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-border/40 text-[10px] font-mono">
+              <div className="flex items-center justify-between flex-wrap gap-x-1 pr-2 border-r border-border/30 min-w-0">
+                <span className="text-muted whitespace-nowrap">Largest Win:</span>
+                <span className="text-win font-semibold whitespace-nowrap">+{formatAccountCurrency(largestWinTrade, curr)}</span>
               </div>
-              <div className="flex items-center justify-between pl-2">
-                <span className="text-muted">Largest Loss:</span>
-                <span className="text-loss font-semibold">{formatAccountCurrency(largestLossTrade, curr)}</span>
+              <div className="flex items-center justify-between flex-wrap gap-x-1 pl-1 min-w-0">
+                <span className="text-muted whitespace-nowrap">Largest Loss:</span>
+                <span className="text-loss font-semibold whitespace-nowrap">{formatAccountCurrency(largestLossTrade, curr)}</span>
               </div>
             </div>
           </div>

@@ -1,19 +1,39 @@
 import React, { useState } from 'react';
 import {
   ChevronDown,
-  Database,
-  LayoutGrid,
-  RefreshCw,
-  Search,
-  Settings,
-  UserCog,
 } from 'lucide-react';
 import { CaptureButton } from '../capture/CaptureButton';
-import { ChartStyleIcon } from '../components/ToolIcons';
-import { ChartTypePopover } from '../menus/ChartTypePopover';
+import {
+  AccountTvIcon,
+  ChartStyleIcon,
+  DatabaseTvIcon,
+  LayoutGridTvIcon,
+  RefreshTvIcon,
+  ReplayStepBackIcon,
+  SearchTvIcon,
+  SettingsTvIcon,
+} from '../components/ToolIcons';
+import {
+  ChartTypePopover,
+  loadFavoriteChartStyles,
+  saveFavoriteChartStyles,
+} from '../menus/ChartTypePopover';
+import { CHART_STYLES, PRESET_TIMEFRAMES } from '../state/workspaceDefaults';
 import { LayoutPopover } from '../menus/LayoutPopover';
-import { TimeframePopover } from '../menus/TimeframePopover';
-import { HEADER_TIMEFRAMES } from '../state/workspaceDefaults';
+import {
+  TimeframePopover,
+  loadFavoriteTimeframes,
+  saveFavoriteTimeframes,
+} from '../menus/TimeframePopover';
+import {
+  loadCustomTimeframes,
+  resolveCustomTimeframeInfo,
+  saveCustomTimeframes,
+} from '../state/customTimeframes';
+import {
+  IndicatorsQuickMenu,
+  type IndicatorsOpenOptions,
+} from '../../pine-script/IndicatorsQuickMenu';
 import type {
   CaptureSettingsState,
   CaptureType,
@@ -36,7 +56,9 @@ interface VelaHeaderProps {
   onSelectTimeframe: (tf: string) => void;
   onAddCustomTimeframe?: unknown;
   onSelectChartStyle: (style: ChartStyle) => void;
-  onOpenIndicators?: () => void;
+  onOpenIndicators?: (opts?: IndicatorsOpenOptions) => void;
+  indicatorsChart?: unknown;
+  indicatorsChartKey?: string;
   onRefreshChart: () => void;
   onCancelRefresh?: () => void;
   isRefreshing?: boolean;
@@ -53,6 +75,8 @@ interface VelaHeaderProps {
   onOpenSettings: () => void;
   multiChartInterface?: 'custom' | 'vela_native';
   onOpenNativeLayoutPicker?: (triggerEl: HTMLElement) => void;
+  isReplayMode?: boolean;
+  onToggleReplayMode?: () => void;
 }
 
 type OpenMenu = 'tf' | 'style' | 'layout' | null;
@@ -69,6 +93,8 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   onSelectTimeframe,
   onSelectChartStyle,
   onOpenIndicators,
+  indicatorsChart,
+  indicatorsChartKey = '',
   onRefreshChart,
   onCancelRefresh,
   isRefreshing = false,
@@ -85,8 +111,92 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
   onOpenSettings,
   multiChartInterface = 'custom',
   onOpenNativeLayoutPicker,
+  isReplayMode = false,
+  onToggleReplayMode,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [favoriteTimeframes, setFavoriteTimeframes] = useState<string[]>(() =>
+    loadFavoriteTimeframes()
+  );
+  const [customTimeframes, setCustomTimeframes] = useState<string[]>(() =>
+    loadCustomTimeframes()
+  );
+  const [favoriteChartStyles, setFavoriteChartStyles] = useState<ChartStyle[]>(() =>
+    loadFavoriteChartStyles()
+  );
+
+  const handleToggleFavoriteTimeframe = (tf: string) => {
+    setFavoriteTimeframes((prev) => {
+      const next = prev.includes(tf) ? prev.filter((item) => item !== tf) : [...prev, tf];
+      saveFavoriteTimeframes(next);
+      return next;
+    });
+  };
+
+  const handleAddCustomTimeframe = (tf: string) => {
+    setCustomTimeframes((prev) => {
+      if (prev.includes(tf)) return prev;
+      const next = [...prev, tf];
+      saveCustomTimeframes(next);
+      return next;
+    });
+  };
+
+  const handleRemoveCustomTimeframe = (tf: string) => {
+    setCustomTimeframes((prev) => {
+      const next = prev.filter((item) => item !== tf);
+      saveCustomTimeframes(next);
+      return next;
+    });
+    setFavoriteTimeframes((prev) => {
+      if (!prev.includes(tf)) return prev;
+      const next = prev.filter((item) => item !== tf);
+      saveFavoriteTimeframes(next);
+      return next;
+    });
+  };
+
+  const handleToggleFavoriteChartStyle = (style: ChartStyle) => {
+    setFavoriteChartStyles((prev) => {
+      const next = prev.includes(style) ? prev.filter((s) => s !== style) : [...prev, style];
+      saveFavoriteChartStyles(next);
+      return next;
+    });
+  };
+
+  const getTimeframeSortMs = (tf: string): number => {
+    const info = resolveCustomTimeframeInfo(tf);
+    if (info.durationMs && info.durationMs > 0) return info.durationMs;
+    const val = info.value ?? 1;
+    if (info.unit === 'm') return val * 60_000;
+    if (info.unit === 'h') return val * 3_600_000;
+    if (info.unit === 'D') return val * 86_400_000;
+    if (info.unit === 'W') return val * 7 * 86_400_000;
+    if (info.unit === 'M') return val * 30 * 86_400_000;
+    return Number.MAX_SAFE_INTEGER;
+  };
+
+  const allSelectableByValue = new Map<string, { label: string; value: string; group: 'minutes' | 'hours' | 'days' | 'custom' }>();
+  for (const tf of PRESET_TIMEFRAMES) {
+    allSelectableByValue.set(tf.value, tf);
+  }
+  for (const tf of customTimeframes) {
+    if (!allSelectableByValue.has(tf)) {
+      allSelectableByValue.set(tf, { label: tf, value: tf, group: 'custom' });
+    }
+  }
+  // Ensure the active timeframe always appears temporarily even if it's an unsaved custom interval
+  if (activeTimeframe && !allSelectableByValue.has(activeTimeframe)) {
+    const activeInfo = resolveCustomTimeframeInfo(activeTimeframe);
+    const label = activeInfo.canonicalId || activeTimeframe;
+    allSelectableByValue.set(activeTimeframe, { label, value: activeTimeframe, group: 'custom' });
+  }
+  const visibleTimeframes = Array.from(allSelectableByValue.values())
+    .filter((tf) => favoriteTimeframes.includes(tf.value) || tf.value === activeTimeframe)
+    .sort((a, b) => getTimeframeSortMs(a.value) - getTimeframeSortMs(b.value));
+  const visibleChartStyles = CHART_STYLES.filter(
+    (opt) => favoriteChartStyles.includes(opt.value) || opt.value === activeChartStyle
+  );
 
   const toggleMenu = (menu: Exclude<OpenMenu, null>) => {
     setOpenMenu((prev) => (prev === menu ? null : menu));
@@ -105,27 +215,27 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
           <span className={activeSymbol ? 'text-txt-primary' : 'text-txt-muted font-semibold'}>
             {activeSymbol ?? 'Select Symbol'}
           </span>
-          <Search className="w-3.5 h-3.5 text-txt-muted" />
+          <SearchTvIcon className="w-[18px] h-[18px] text-txt-muted" />
         </button>
       </div>
 
       {/* Center: Timeframes + Chart Type + Refresh */}
       <div className="flex items-center gap-1.5 min-w-0">
-        <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5">
-          {HEADER_TIMEFRAMES.map((tf) => {
-            const isActive = activeTimeframe === tf;
+        <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5 shrink-0">
+          {visibleTimeframes.map((tf) => {
+            const isActive = activeTimeframe === tf.value;
             return (
               <button
-                key={tf}
+                key={tf.value}
                 type="button"
-                onClick={() => onSelectTimeframe(tf)}
+                onClick={() => onSelectTimeframe(tf.value)}
                 className={`px-2 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
                   isActive
                     ? 'bg-accent text-txt-inverse shadow-xs'
                     : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
                 }`}
               >
-                {tf}
+                {tf.value}
               </button>
             );
           })}
@@ -141,16 +251,18 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             }`}
             title="More Timeframes"
           >
-            {!HEADER_TIMEFRAMES.includes(activeTimeframe as (typeof HEADER_TIMEFRAMES)[number]) && (
-              <span className="text-accent" data-testid="active-extra-timeframe">{activeTimeframe}</span>
-            )}
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
 
           {openMenu === 'tf' && (
             <TimeframePopover
               activeTimeframe={activeTimeframe}
+              favoriteTimeframes={favoriteTimeframes}
+              customTimeframes={customTimeframes}
               onSelectTimeframe={onSelectTimeframe}
+              onToggleFavorite={handleToggleFavoriteTimeframe}
+              onAddCustomTimeframe={handleAddCustomTimeframe}
+              onRemoveCustomTimeframe={handleRemoveCustomTimeframe}
               onClose={() => setOpenMenu(null)}
             />
           )}
@@ -159,25 +271,46 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
         <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
 
         {/* Chart Type */}
-        <div className="relative shrink-0">
+        <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5 shrink-0">
+          {visibleChartStyles.map((opt) => {
+            const isSelected = activeChartStyle === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onSelectChartStyle(opt.value)}
+                className={`px-2 py-1 rounded-md flex items-center justify-center transition-all cursor-pointer shrink-0 ${
+                  isSelected
+                    ? 'bg-accent text-txt-inverse shadow-xs'
+                    : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                }`}
+                title={opt.label}
+                aria-label={opt.label}
+                aria-pressed={isSelected}
+              >
+                <ChartStyleIcon styleType={opt.value} className="w-[18px] h-[18px]" />
+              </button>
+            );
+          })}
           <button
             type="button"
             onClick={() => toggleMenu('style')}
-            className={`h-8 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`px-1.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
               openMenu === 'style'
-                ? 'bg-accent-muted border-accent text-accent'
-                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                ? 'bg-surface-elevated text-txt-primary'
+                : 'text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
             }`}
             title="Chart Style"
           >
-            <ChartStyleIcon styleType={activeChartStyle} className="w-4 h-4" />
-            <ChevronDown className="w-3 h-3 opacity-75" />
+            <ChevronDown className="w-3.5 h-3.5" />
           </button>
 
           {openMenu === 'style' && (
             <ChartTypePopover
               activeStyle={activeChartStyle}
+              favoriteStyles={favoriteChartStyles}
               onSelectStyle={onSelectChartStyle}
+              onToggleFavorite={handleToggleFavoriteChartStyle}
               onClose={() => setOpenMenu(null)}
             />
           )}
@@ -187,16 +320,23 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
 
         {onOpenIndicators && (
           <>
-            <button
-              type="button"
-              onClick={onOpenIndicators}
-              data-testid="indicators-button"
-              className="h-8 px-2.5 rounded-lg border border-transparent hover:border-border-def flex items-center gap-1.5 text-xs font-semibold text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
-              title="Indicators & Pine Scripts"
-            >
-              <span className="font-serif italic text-[14px] leading-none text-accent">fx</span>
-              <span className="hidden lg:inline">Indicators</span>
-            </button>
+            <div className="relative flex items-center gap-0.5 bg-app-bg/60 border border-border-sub rounded-lg p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenIndicators()}
+                data-testid="indicators-button"
+                className="h-7 px-2 rounded-md flex items-center gap-1.5 text-xs font-semibold text-txt-muted hover:text-txt-primary hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+                title="Indicators & Pine Scripts"
+              >
+                <span className="font-serif italic text-[14px] leading-none text-accent">fx</span>
+                <span className="hidden lg:inline">Indicators</span>
+              </button>
+              <IndicatorsQuickMenu
+                chart={indicatorsChart}
+                chartKey={indicatorsChartKey}
+                onOpenIndicators={onOpenIndicators}
+              />
+            </div>
             <div className="h-5 w-px bg-border-sub mx-0.5 shrink-0" />
           </>
         )}
@@ -224,12 +364,30 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
                 : 'Import chart data before refreshing'
           }
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+          <RefreshTvIcon className={`w-[18px] h-[18px] ${isRefreshing ? 'animate-spin' : ''}`} />
         </button>
       </div>
 
-      {/* Right: Layout Grid + Capture (Original single Camera icon) + Data Management + Settings */}
+      {/* Right: Replay + Layout Grid + Capture + Data Management + Settings */}
       <div className="flex items-center gap-1.5 shrink-0">
+        {onToggleReplayMode && (
+          <button
+            type="button"
+            onClick={onToggleReplayMode}
+            data-testid="header-replay-button"
+            aria-pressed={isReplayMode}
+            className={`h-8 px-2 rounded-lg border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+              isReplayMode
+                ? 'bg-accent-muted border-accent text-accent'
+                : 'bg-app-bg/60 border-border-sub hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+            }`}
+            title={isReplayMode ? 'Exit Bar Replay' : 'Bar Replay'}
+          >
+            <ReplayStepBackIcon className="w-[18px] h-[18px]" />
+            <span className="hidden xl:inline">Replay</span>
+          </button>
+        )}
+
         <div className="relative">
           <button
             type="button"
@@ -243,11 +401,11 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
             className={`h-8 px-2 rounded-lg border flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer ${
               openMenu === 'layout'
                 ? 'bg-accent-muted border-accent text-accent'
-                : 'border-transparent hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
+                : 'bg-app-bg/60 border-border-sub hover:border-border-def text-txt-muted hover:text-txt-primary hover:bg-surface-hover'
             }`}
             title="Select Layout & Chart Sync"
           >
-            <LayoutGrid className="w-4 h-4" />
+            <LayoutGridTvIcon className="w-[18px] h-[18px]" />
             <ChevronDown className="w-3 h-3 opacity-75" />
           </button>
 
@@ -274,30 +432,30 @@ export const VelaHeader: React.FC<VelaHeaderProps> = ({
         <button
           type="button"
           onClick={onOpenDataManagement}
-          className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+          className="h-8 w-8 rounded-lg border border-border-sub bg-app-bg/60 hover:border-border-def hover:bg-surface-hover text-txt-muted hover:text-txt-primary flex items-center justify-center transition-colors cursor-pointer"
           title="Storage & Data Management"
         >
-          <Database className="w-4 h-4" />
+          <DatabaseTvIcon className="w-[18px] h-[18px]" />
         </button>
 
         {onOpenAccountSettings && (
           <button
             type="button"
             onClick={onOpenAccountSettings}
-            className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+            className="h-8 w-8 rounded-lg border border-border-sub bg-app-bg/60 hover:border-border-def hover:bg-surface-hover text-txt-muted hover:text-txt-primary flex items-center justify-center transition-colors cursor-pointer"
             title="MT5 Account Management"
           >
-            <UserCog className="w-4 h-4" />
+            <AccountTvIcon className="w-[18px] h-[18px]" />
           </button>
         )}
 
         <button
           type="button"
           onClick={onOpenSettings}
-          className="p-2 rounded-lg border border-border-sub bg-surface hover:bg-surface-hover text-txt-muted hover:text-txt-primary transition-colors cursor-pointer"
+          className="h-8 w-8 rounded-lg border border-border-sub bg-app-bg/60 hover:border-border-def hover:bg-surface-hover text-txt-muted hover:text-txt-primary flex items-center justify-center transition-colors cursor-pointer"
           title="Chart Settings"
         >
-          <Settings className="w-4 h-4" />
+          <SettingsTvIcon className="w-[18px] h-[18px]" />
         </button>
       </div>
     </header>
